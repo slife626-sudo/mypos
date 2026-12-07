@@ -1,5 +1,6 @@
 import { requirePerm } from "@/lib/auth";
-import { allowedWarehouses, partyOptions, todayDhaka } from "@/lib/docs";
+import { partyOptionsWithBalance } from "@/lib/accounting";
+import { allowedWarehouses, todayDhaka } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
 import { DocEditor } from "@/components/DocEditor";
 import { NoWarehouse } from "@/components/NoWarehouse";
@@ -10,7 +11,7 @@ export const metadata = { title: "New purchase" };
 export default async function NewPurchase() {
   const user = await requirePerm("purchases.create");
   const { lang } = await getT();
-  const [warehouses, parties] = await Promise.all([allowedWarehouses(user), partyOptions("supplier")]);
+  const [warehouses, parties] = await Promise.all([allowedWarehouses(user), partyOptionsWithBalance("supplier")]);
   if (!warehouses.length) return <NoWarehouse lang={lang} />;
 
   return (

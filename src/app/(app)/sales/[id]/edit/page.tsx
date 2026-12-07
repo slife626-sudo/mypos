@@ -5,7 +5,8 @@ import { db } from "@/db";
 import { saleLines, saleReturns, sales } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { prettyQty } from "@/lib/amount";
-import { allowedWarehouses, docNo, itemInfo, partyOptions } from "@/lib/docs";
+import { partyOptionsWithBalance } from "@/lib/accounting";
+import { allowedWarehouses, docNo, itemInfo } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
 import { DocEditor } from "@/components/DocEditor";
 import { updateSale } from "../../actions";
@@ -34,9 +35,13 @@ export default async function EditSale({ params }: { params: Promise<{ id: strin
 
   const [warehouses, parties, info] = await Promise.all([
     allowedWarehouses(user),
-    partyOptions("customer"),
+    partyOptionsWithBalance("customer"),
     itemInfo(lines.map((l) => l.itemId)),
   ]);
+
+  // এই ইনভয়েসের নিজের বাকি বাদ দিয়ে "পূর্বের জের" (ফর্মে নতুন বাকি আবার যোগ হবে)
+  const ownDue = Number(s.total) - Number(s.paid);
+  const partiesPrev = parties.map((p) => (p.id === s.customerId ? { ...p, balance: p.balance - ownDue } : p));
 
   return (
     <div className="space-y-4">
@@ -48,7 +53,7 @@ export default async function EditSale({ params }: { params: Promise<{ id: strin
         lang={lang}
         action={updateSale.bind(null, id)}
         warehouses={warehouses}
-        parties={parties}
+        parties={partiesPrev}
         initial={{
           docDate: s.docDate,
           warehouseId: s.warehouseId,

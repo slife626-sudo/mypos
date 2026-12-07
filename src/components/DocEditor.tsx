@@ -2,10 +2,12 @@
 
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import type { ItemHit } from "@/lib/item-hit";
+import { quickAddParty } from "@/app/(app)/parties/actions";
 
 export type DocMode = "sale" | "purchase" | "transfer" | "adjust";
 export type ActionState = { error?: string } | null;
 type Opt = { id: number; name: string };
+export type PartyOpt = Opt & { phone?: string | null; balance?: number };
 
 export type EditorLine = {
   itemId: number;
@@ -81,7 +83,7 @@ export function DocEditor({
   lang: "bn" | "en";
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
   warehouses: Opt[];
-  parties?: (Opt & { phone?: string | null })[];
+  parties?: PartyOpt[];
   initial: EditorInitial;
 }) {
   const t = L[lang];
@@ -91,7 +93,7 @@ export function DocEditor({
   const [warehouseId, setWarehouseId] = useState<number | null>(initial.warehouseId ?? warehouses[0]?.id ?? null);
   const [toWarehouseId, setToWarehouseId] = useState<number | null>(initial.toWarehouseId ?? null);
   const [partyId, setPartyId] = useState<number | null>(initial.partyId ?? null);
-  const [partyFilter, setPartyFilter] = useState("");
+  const [partyList, setPartyList] = useState<PartyOpt[]>(parties);
   const [supplierRef, setSupplierRef] = useState(initial.supplierRef ?? "");
   const [discount, setDiscount] = useState(initial.discount ?? "0");
   const [paid, setPaid] = useState(initial.paid ?? "0");
@@ -205,11 +207,6 @@ export function DocEditor({
   const setLine = (i: number, patch: Partial<EditorLine>) =>
     setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
-  const filteredParties = useMemo(() => {
-    const f = partyFilter.trim().toLowerCase();
-    if (!f) return parties;
-    return parties.filter((p) => p.name.toLowerCase().includes(f) || (p.phone ?? "").includes(f) || p.id === partyId);
-  }, [parties, partyFilter, partyId]);
 
   const payload = JSON.stringify({
     docDate,
@@ -234,12 +231,12 @@ export function DocEditor({
       {state?.error && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{state.error}</p>}
 
       {/* হেডার */}
-      <div className="card grid grid-cols-1 gap-4 md:grid-cols-4">
-        <div>
+      <div className="card grid grid-cols-1 gap-4 md:grid-cols-12">
+        <div className="md:col-span-2">
           <label className="label">{t.date}</label>
           <input type="date" value={docDate} onChange={(e) => setDocDate(e.target.value)} className="input" required />
         </div>
-        <div>
+        <div className={hasMoney ? "md:col-span-2" : "md:col-span-3"}>
           <label className="label">{mode === "transfer" ? t.from : t.warehouse}</label>
           <select value={warehouseId ?? ""} onChange={(e) => setWarehouseId(Number(e.target.value) || null)} className="input" required>
             {warehouses.map((w) => (
@@ -248,7 +245,7 @@ export function DocEditor({
           </select>
         </div>
         {mode === "adjust" && (
-          <div className="md:col-span-2">
+          <div className="md:col-span-7">
             <label className="label">{lang === "bn" ? "ধরন" : "Kind"}</label>
             <select value={adjustKind} onChange={(e) => setAdjustKind(e.target.value as "opening" | "adjust")} className="input">
               <option value="adjust">{lang === "bn" ? "স্টক সমন্বয় (গণনার পর কম/বেশি, নষ্ট, হারানো)" : "Adjustment (count difference, damage, loss)"}</option>
@@ -257,7 +254,7 @@ export function DocEditor({
           </div>
         )}
         {mode === "transfer" && (
-          <div>
+          <div className="md:col-span-3">
             <label className="label">{t.to}</label>
             <select value={toWarehouseId ?? ""} onChange={(e) => setToWarehouseId(Number(e.target.value) || null)} className="input" required>
               <option value="">—</option>
@@ -268,23 +265,20 @@ export function DocEditor({
           </div>
         )}
         {hasMoney && (
-          <div className="md:col-span-2">
-            <label className="label">{mode === "sale" ? t.customer : t.supplier}</label>
-            <div className="flex gap-2">
-              <input value={partyFilter} onChange={(e) => setPartyFilter(e.target.value)} placeholder={t.filter} className="input w-40 shrink-0" />
-              <select value={partyId ?? ""} onChange={(e) => setPartyId(Number(e.target.value) || null)} className="input">
-                <option value="">{mode === "sale" ? t.walkIn : t.noSupplier}</option>
-                {filteredParties.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}{p.phone ? ` — ${p.phone}` : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
+          <div className={mode === "sale" ? "md:col-span-8" : "md:col-span-6"}>
+            <PartyPicker
+              kind={mode === "sale" ? "customer" : "supplier"}
+              lang={lang}
+              parties={partyList}
+              partyId={partyId}
+              setPartyId={setPartyId}
+              onAdded={(p) => setPartyList((ls) => (ls.some((x) => x.id === p.id) ? ls : [...ls, p].sort((a, b) => a.name.localeCompare(b.name))))}
+              due={due}
+            />
           </div>
         )}
         {mode === "purchase" && (
-          <div>
+          <div className="md:col-span-2">
             <label className="label">{t.supplierRef}</label>
             <input value={supplierRef} onChange={(e) => setSupplierRef(e.target.value)} maxLength={64} className="input" />
           </div>
@@ -452,6 +446,258 @@ function Row({ label, value, strong, className }: { label: string; value: string
     <div className={`flex items-center justify-between ${strong ? "border-t pt-2 text-base font-bold" : ""} ${className ?? ""}`}>
       <span>{label}</span>
       <span className="tabular-nums">{value}</span>
+    </div>
+  );
+}
+
+const PL = {
+  bn: {
+    customer: "কাস্টমার", supplier: "সাপ্লায়ার", search: "নাম বা মোবাইল দিয়ে খুঁজুন…", walkIn: "সাধারণ (নগদ) কাস্টমার", noSupplier: "— সাপ্লায়ার বাছুন —",
+    mobile: "মোবাইল নম্বর", notFound: "পাওয়া যায়নি", addNew: "নতুন যোগ করুন", name: "নাম", address: "ঠিকানা", save: "যোগ করুন", cancel: "বাতিল",
+    prev: "পূর্বের জের", recv: "পাওনা", adv: "অগ্রিম", pay: "দেনা", noBal: "কোনো জের নেই", after: "এই বিলসহ", noMatch: "এই নম্বরে কেউ নেই",
+    existed: "এই মোবাইলে আগে থেকেই আছে — বাছাই করা হলো",
+  },
+  en: {
+    customer: "Customer", supplier: "Supplier", search: "Search name or mobile…", walkIn: "Walk-in (cash) customer", noSupplier: "— Select supplier —",
+    mobile: "Mobile number", notFound: "not found", addNew: "Add new", name: "Name", address: "Address", save: "Add", cancel: "Cancel",
+    prev: "Previous balance", recv: "receivable", adv: "advance", pay: "payable", noBal: "No balance", after: "With this bill", noMatch: "No one with this number",
+    existed: "Already exists with this mobile — selected",
+  },
+};
+
+const last10 = (s: string | null | undefined) => (s ?? "").replace(/\D/g, "").slice(-10);
+
+/** কাস্টমার/সাপ্লায়ার বাছাই: খোঁজা + নতুন যোগ + মোবাইল দিয়ে পূর্বের জের */
+function PartyPicker({
+  kind,
+  lang,
+  parties,
+  partyId,
+  setPartyId,
+  onAdded,
+  due,
+}: {
+  kind: "customer" | "supplier";
+  lang: "bn" | "en";
+  parties: PartyOpt[];
+  partyId: number | null;
+  setPartyId: (id: number | null) => void;
+  onAdded: (p: PartyOpt) => void;
+  due: number;
+}) {
+  const t = PL[lang];
+  const cust = kind === "customer";
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const [adding, setAdding] = useState<null | { name: string; phone: string; address: string; err?: string; busy?: boolean }>(null);
+  const [mobile, setMobile] = useState("");
+  const [note, setNote] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  const sel = parties.find((p) => p.id === partyId) ?? null;
+
+  // বাছাই বদলালে মোবাইল বক্সে তার নম্বর
+  useEffect(() => {
+    setMobile(sel?.phone ?? "");
+  }, [sel?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+
+  const hits = useMemo(() => {
+    const f = q.trim().toLowerCase();
+    if (!f) return parties.slice(0, 50);
+    const d = f.replace(/\D/g, "");
+    return parties.filter((p) => p.name.toLowerCase().includes(f) || (d.length >= 3 && (p.phone ?? "").replace(/\D/g, "").includes(d))).slice(0, 50);
+  }, [parties, q]);
+
+  const pick = (p: PartyOpt | null) => {
+    setPartyId(p ? p.id : null);
+    setQ("");
+    setOpen(false);
+    setNote("");
+  };
+
+  const startAdd = () => {
+    const f = q.trim();
+    const isNum = /^[\d+\-\s]{6,}$/.test(f);
+    setAdding({ name: isNum ? "" : f, phone: isNum ? f : mobile && !sel ? mobile : "", address: "" });
+    setOpen(false);
+  };
+
+  const saveAdd = async () => {
+    if (!adding) return;
+    if (!adding.name.trim()) {
+      setAdding({ ...adding, err: t.name + "?" });
+      return;
+    }
+    setAdding({ ...adding, busy: true, err: undefined });
+    const r = await quickAddParty(kind, { name: adding.name, phone: adding.phone, address: adding.address });
+    if (!r.ok) {
+      setAdding({ ...adding, busy: false, err: r.error });
+      return;
+    }
+    const existing = parties.find((p) => p.id === r.id);
+    const p: PartyOpt = existing ?? { id: r.id, name: r.name, phone: r.phone, balance: 0 };
+    onAdded(p);
+    setPartyId(p.id);
+    setAdding(null);
+    setQ("");
+    setNote(r.existed ? t.existed : "");
+  };
+
+  const onMobile = (v: string) => {
+    setMobile(v);
+    setNote("");
+    const d = last10(v);
+    if (d.length < 10) return;
+    const m = parties.find((p) => last10(p.phone) === d);
+    if (m) setPartyId(m.id);
+    else setNote(t.noMatch);
+  };
+
+  // জের: কাস্টমারে + = পাওনা, − = অগ্রিম; সাপ্লায়ারে + = দেনা, − = অগ্রিম
+  const bal = sel?.balance ?? 0;
+  const theyOwe = cust ? bal > 0.004 : bal < -0.004; // ওরা আমাদের দেবে → সবুজ
+  const weOwe = cust ? bal < -0.004 : bal > 0.004; // আমরা দেব → লাল
+  const balWord = cust ? (bal > 0 ? t.recv : t.adv) : bal > 0 ? t.pay : t.adv;
+  const fmtB = (v: number) => "৳ " + Math.abs(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const after = bal + due;
+
+  return (
+    <div>
+      <label className="label">{cust ? t.customer : t.supplier}</label>
+      <div className="grid grid-cols-1 gap-2 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.1fr)]">
+        {/* খোঁজা + তালিকা */}
+        <div ref={box} className="relative">
+          <div className="flex">
+            <input
+              value={open ? q : sel ? sel.name : q}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setOpen(true);
+                setHi(0);
+              }}
+              onFocus={() => {
+                setQ("");
+                setOpen(true);
+              }}
+              onKeyDown={(e) => {
+                if (!open) return;
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setHi((h) => Math.min(h + 1, hits.length - 1));
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setHi((h) => Math.max(h - 1, 0));
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (hits[hi]) pick(hits[hi]);
+                  else if (q.trim()) startAdd();
+                } else if (e.key === "Escape") setOpen(false);
+              }}
+              placeholder={t.search}
+              className={`input rounded-r-none ${sel && !open ? "font-semibold" : ""}`}
+            />
+            <button type="button" onClick={startAdd} title={t.addNew} aria-label={t.addNew} className="shrink-0 rounded-r-lg border border-l-0 border-gray-300 bg-gray-50 px-3 text-lg leading-none font-bold text-brand hover:bg-brand hover:text-white">
+              +
+            </button>
+          </div>
+          {open && (
+            <div className="absolute z-40 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-gray-200 bg-white text-sm shadow-lg">
+              {cust && (
+                <button type="button" onMouseDown={(e) => {
+                    e.preventDefault();
+                    pick(null);
+                  }} className="block w-full px-3 py-2 text-left text-gray-600 hover:bg-gray-50">
+                  — {t.walkIn} —
+                </button>
+              )}
+              {hits.map((p, i) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    pick(p);
+                  }}
+                  onMouseEnter={() => setHi(i)}
+                  className={`flex w-full justify-between gap-2 px-3 py-2 text-left ${i === hi ? "bg-blue-50" : ""} ${p.id === partyId ? "font-semibold" : ""}`}
+                >
+                  <span className="truncate">{p.name}</span>
+                  <span className="shrink-0 text-xs text-gray-500">{p.phone}</span>
+                </button>
+              ))}
+              {q.trim() && hits.length === 0 && <div className="px-3 py-2 text-gray-500">&ldquo;{q.trim()}&rdquo; {t.notFound}</div>}
+              {q.trim() && (
+                <button type="button" onMouseDown={(e) => {
+                  e.preventDefault();
+                  startAdd();
+                }} className="flex w-full items-center gap-2 border-t px-3 py-2 text-left font-semibold text-brand hover:bg-blue-50">
+                  <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-brand text-white">+</span>
+                  {t.addNew}: &ldquo;{q.trim()}&rdquo;
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* সাধারণ কাস্টমার / বাছাই করা */}
+        <select value={partyId ?? ""} onChange={(e) => pick(parties.find((p) => p.id === Number(e.target.value)) ?? null)} className="input">
+          <option value="">{cust ? t.walkIn : t.noSupplier}</option>
+          {sel && <option value={sel.id}>{sel.name}</option>}
+        </select>
+
+        {/* মোবাইল → পূর্বের জের */}
+        <div
+          className={`flex items-center overflow-hidden rounded-lg border ${
+            !sel ? "border-gray-300 bg-white" : theyOwe ? "border-green-500 bg-green-50" : weOwe ? "border-red-500 bg-red-50" : "border-gray-300 bg-gray-50"
+          }`}
+        >
+          <input value={mobile} onChange={(e) => onMobile(e.target.value)} placeholder={t.mobile} inputMode="tel" className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm outline-none" />
+          {sel && (
+            <span className={`shrink-0 px-3 text-right text-xs leading-tight ${theyOwe ? "text-green-700" : weOwe ? "text-red-700" : "text-gray-500"}`}>
+              {Math.abs(bal) < 0.005 ? (
+                t.noBal
+              ) : (
+                <>
+                  {t.prev} ({balWord})
+                  <b className="block text-sm tabular-nums">{fmtB(bal)}</b>
+                </>
+              )}
+            </span>
+          )}
+        </div>
+      </div>
+      {(note || (sel && Math.abs(due) > 0.004)) && (
+        <div className="mt-1 flex flex-wrap gap-3 text-xs">
+          {note && <span className="text-amber-700">{note}</span>}
+          {sel && Math.abs(due) > 0.004 && (
+            <span className="text-gray-600">
+              {t.after}: <b className={(cust ? after > 0 : after < 0) ? "text-green-700" : "text-red-700"}>{fmtB(after)}</b> ({(cust ? after >= 0 : after <= 0) ? (cust ? t.recv : t.adv) : cust ? t.adv : t.pay})
+            </span>
+          )}
+        </div>
+      )}
+
+      {adding && (
+        <div className="mt-2 grid grid-cols-1 gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 md:grid-cols-[1fr_1fr_1.4fr_auto]">
+          <input autoFocus value={adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })} placeholder={t.name + " *"} className="input bg-white" />
+          <input value={adding.phone} onChange={(e) => setAdding({ ...adding, phone: e.target.value })} placeholder={t.mobile} inputMode="tel" className="input bg-white" />
+          <input value={adding.address} onChange={(e) => setAdding({ ...adding, address: e.target.value })} placeholder={t.address} className="input bg-white" />
+          <div className="flex gap-2">
+            <button type="button" disabled={adding.busy} onClick={saveAdd} className="btn-primary whitespace-nowrap">{adding.busy ? "…" : "+ " + t.save}</button>
+            <button type="button" onClick={() => setAdding(null)} className="btn-outline bg-white">{t.cancel}</button>
+          </div>
+          {adding.err && <p className="text-sm text-red-700 md:col-span-4">{adding.err}</p>}
+        </div>
+      )}
     </div>
   );
 }
