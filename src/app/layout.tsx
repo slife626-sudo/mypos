@@ -11,7 +11,7 @@ const bengali = Noto_Sans_Bengali({
 });
 
 export const metadata: Metadata = {
-  title: { default: "WIL ERP", template: "%s | WIL ERP" },
+  title: { default: "MY ERP", template: "%s | MY ERP" },
   robots: { index: false, follow: false },
 };
 
