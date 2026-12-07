@@ -797,3 +797,14 @@ export const installmentDues = pgTable(
   },
   (t) => [index("installment_dues_plan_idx").on(t.planId), index("installment_dues_date_idx").on(t.dueDate)],
 );
+
+/* ═══════════════ ড্যাশবোর্ড (sql/dashboard.sql) ═══════════════ */
+
+/** মাসিক বিক্রয় টার্গেট — warehouse_id না থাকলে সব শাখা মিলে */
+export const salesTargets = pgTable("sales_targets", {
+  id: serial("id").primaryKey(),
+  month: date("month").notNull(),
+  warehouseId: integer("warehouse_id").references(() => warehouses.id, { onDelete: "cascade" }),
+  amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
