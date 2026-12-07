@@ -36,7 +36,7 @@ export default async function VoucherView({ params, searchParams }: { params: Pr
       by: users.fullName,
     })
     .from(vouchers)
-    .innerJoin(acc, eq(acc.id, vouchers.accountId))
+    .leftJoin(acc, eq(acc.id, vouchers.accountId))
     .leftJoin(ctr, eq(ctr.id, vouchers.counterAccountId))
     .leftJoin(customers, and(eq(vouchers.partyType, "customer"), eq(customers.id, vouchers.partyId)))
     .leftJoin(suppliers, and(eq(vouchers.partyType, "supplier"), eq(suppliers.id, vouchers.partyId)))
@@ -96,10 +96,12 @@ export default async function VoucherView({ params, searchParams }: { params: Pr
                 <td className="font-medium">{nm(row.counter, row.counterBn)}</td>
               </tr>
             )}
-            <tr>
-              <td>{tr(meta.accountLabel, lang)}</td>
-              <td className="font-medium">{nm(row.account, row.accountBn)}</td>
-            </tr>
+            {!meta.noAccount && (
+              <tr>
+                <td>{tr(meta.accountLabel, lang)}</td>
+                <td className="font-medium">{nm(row.account, row.accountBn)}</td>
+              </tr>
+            )}
             <tr>
               <td>{bn ? "টাকা" : "Amount"}</td>
               <td className="text-xl font-bold tabular-nums">{money(v.amount, lang)}</td>

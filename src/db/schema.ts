@@ -709,21 +709,91 @@ export const vouchers = pgTable(
   {
     id: serial("id").primaryKey(),
     docDate: date("doc_date").notNull(),
-    /** receive | payment | expense | income | transfer */
+    /** receive | payment | expense | income | transfer | writeoff | loan_take | loan_repay | loan_give | loan_collect */
     kind: varchar("kind", { length: 10 }).notNull(),
     /** টাকা কোন নগদ/ব্যাংক হিসাবে এল/গেল (ট্রান্সফারে: যেখান থেকে) */
-    accountId: integer("account_id")
-      .notNull()
-      .references(() => accounts.id, { onDelete: "restrict" }),
-    /** খরচ/আয়ের খাত, অথবা ট্রান্সফারে যেখানে */
+    accountId: integer("account_id").references(() => accounts.id, { onDelete: "restrict" }),
+    /** খরচ/আয়/ঋণের খাত, অথবা ট্রান্সফারে যেখানে */
     counterAccountId: integer("counter_account_id").references(() => accounts.id, { onDelete: "restrict" }),
     partyType: varchar("party_type", { length: 10 }),
     partyId: integer("party_id"),
     amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
     note: text("note"),
     status: varchar("status", { length: 10 }).default("posted").notNull(),
+    /** কিস্তি আদায় হলে কোন কিস্তির */
+    installmentDueId: integer("installment_due_id").references((): AnyPgColumn => installmentDues.id, { onDelete: "set null" }),
     createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
     ...timestamps(),
   },
   (t) => [index("vouchers_date_idx").on(t.docDate), index("vouchers_kind_idx").on(t.kind), index("vouchers_party_idx").on(t.partyType, t.partyId)],
+);
+
+/* ═══════════════ ধাপ ৩খ (sql/phase3b.sql) ═══════════════ */
+
+export const manualJournals = pgTable(
+  "manual_journals",
+  {
+    id: serial("id").primaryKey(),
+    docDate: date("doc_date").notNull(),
+    memo: text("memo"),
+    status: varchar("status", { length: 10 }).default("posted").notNull(),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps(),
+  },
+  (t) => [index("manual_journals_date_idx").on(t.docDate)],
+);
+
+export const manualJournalLines = pgTable(
+  "manual_journal_lines",
+  {
+    id: serial("id").primaryKey(),
+    journalId: integer("journal_id")
+      .notNull()
+      .references(() => manualJournals.id, { onDelete: "cascade" }),
+    accountId: integer("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "restrict" }),
+    debit: numeric("debit", { precision: 14, scale: 2 }).default("0").notNull(),
+    credit: numeric("credit", { precision: 14, scale: 2 }).default("0").notNull(),
+    partyType: varchar("party_type", { length: 10 }),
+    partyId: integer("party_id"),
+    note: varchar("note", { length: 300 }),
+  },
+  (t) => [index("manual_journal_lines_journal_idx").on(t.journalId)],
+);
+
+export const installmentPlans = pgTable(
+  "installment_plans",
+  {
+    id: serial("id").primaryKey(),
+    customerId: integer("customer_id")
+      .notNull()
+      .references(() => customers.id, { onDelete: "restrict" }),
+    saleId: integer("sale_id").references(() => sales.id, { onDelete: "set null" }),
+    total: numeric("total", { precision: 14, scale: 2 }).notNull(),
+    count: integer("count").notNull(),
+    firstDue: date("first_due").notNull(),
+    /** monthly | weekly */
+    interval: varchar("interval", { length: 10 }).default("monthly").notNull(),
+    note: text("note"),
+    /** active | closed */
+    status: varchar("status", { length: 10 }).default("active").notNull(),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps(),
+  },
+  (t) => [index("installment_plans_customer_idx").on(t.customerId)],
+);
+
+export const installmentDues = pgTable(
+  "installment_dues",
+  {
+    id: serial("id").primaryKey(),
+    planId: integer("plan_id")
+      .notNull()
+      .references(() => installmentPlans.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    dueDate: date("due_date").notNull(),
+    amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+  },
+  (t) => [index("installment_dues_plan_idx").on(t.planId), index("installment_dues_date_idx").on(t.dueDate)],
 );

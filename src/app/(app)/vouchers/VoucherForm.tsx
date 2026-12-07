@@ -18,6 +18,9 @@ export function VoucherForm({
   parties,
   labels,
   initialPartyId,
+  installmentDueId,
+  initialAmount,
+  noAccount,
 }: {
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
   kind: string;
@@ -28,12 +31,15 @@ export function VoucherForm({
   parties: Party[] | null;
   labels: { account: string; counter?: string; party?: string };
   initialPartyId?: number;
+  installmentDueId?: number;
+  initialAmount?: string;
+  noAccount?: boolean;
 }) {
   const bn = lang === "bn";
   const [state, formAction, pending] = useActionState(action, null);
   const [partyId, setPartyId] = useState<number | "">(initialPartyId ?? "");
   const [filter, setFilter] = useState("");
-  const [amount, setAmount] = useState("");
+  const [amount, setAmount] = useState(initialAmount ?? "");
 
   const shown = useMemo(() => {
     const f = filter.trim().toLowerCase();
@@ -41,11 +47,15 @@ export function VoucherForm({
     return f ? parties.filter((p) => p.name.toLowerCase().includes(f) || (p.phone ?? "").includes(f) || p.id === partyId) : parties;
   }, [parties, filter, partyId]);
   const party = parties?.find((p) => p.id === partyId);
-  const isCustomer = kind === "receive";
+  const isCustomer = kind === "receive" || kind === "writeoff";
 
   return (
     <form action={formAction} className="card max-w-2xl space-y-4">
       <input type="hidden" name="kind" value={kind} />
+      {installmentDueId && <input type="hidden" name="installmentDueId" value={installmentDueId} />}
+      {installmentDueId && (
+        <p className="rounded-lg bg-blue-50 p-2 text-sm text-blue-800">{bn ? "কিস্তি আদায় — এই কিস্তির সাথে যুক্ত হবে" : "Installment collection"}</p>
+      )}
       {state?.error && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{state.error}</p>}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -90,15 +100,17 @@ export function VoucherForm({
         </div>
       )}
 
-      <div className={`grid grid-cols-1 gap-4 ${counters ? "md:grid-cols-2" : ""}`}>
-        <div>
-          <label className="label">{labels.account}</label>
-          <select name="accountId" required className="input">
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>{a.label}</option>
-            ))}
-          </select>
-        </div>
+      <div className={`grid grid-cols-1 gap-4 ${counters && !noAccount ? "md:grid-cols-2" : ""}`}>
+        {!noAccount && (
+          <div>
+            <label className="label">{labels.account}</label>
+            <select name="accountId" required className="input">
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>{a.label}</option>
+              ))}
+            </select>
+          </div>
+        )}
         {counters && (
           <div>
             <label className="label">{labels.counter}</label>

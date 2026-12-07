@@ -4,11 +4,11 @@ import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { accounts, customers, suppliers, vouchers } from "@/db/schema";
+import { accounts, customers, installmentDues, installmentPlans, suppliers, vouchers } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { moneyStr, parseMoney } from "@/lib/amount";
 import { isDate } from "@/lib/docs";
-import { isVoucherKind, VOUCHER_KINDS } from "@/lib/accounting";
+import { counterFits, isVoucherKind, VOUCHER_KINDS } from "@/lib/accounting";
 import { getT } from "@/lib/i18n";
 import type { ActionState } from "@/components/DocEditor";
 
@@ -38,18 +38,16 @@ export async function createVoucher(_prev: ActionState, fd: FormData): Promise<A
   const partyId = Number(fd.get("partyId")) || null;
   const note = String(fd.get("note") ?? "").trim().slice(0, 2000) || null;
 
-  // নগদ/ব্যাংক হিসাব যাচাই
+  // নগদ/ব্যাংক হিসাব ও খাত যাচাই
   const ids = [accountId, ...(counterId ? [counterId] : [])].filter((n) => Number.isInteger(n) && n > 0);
   const accts = ids.length ? await db.select().from(accounts).where(and(inArray(accounts.id, ids), eq(accounts.active, true))) : [];
   const acc = accts.find((a) => a.id === accountId);
-  if (!acc || !acc.isCash) return { error: M.account[lang] };
+  if (!meta.noAccount && (!acc || !acc.isCash)) return { error: M.account[lang] };
 
   if (meta.counter) {
     const c = accts.find((a) => a.id === counterId);
-    if (!c) return { error: M.counter[lang] };
-    const ok = meta.counter.includes("cash") ? c.isCash : !c.isCash && meta.counter.includes(c.type as "expense" | "income");
-    if (!ok) return { error: M.counter[lang] };
-    if (kind === "transfer" && c.id === acc.id) return { error: M.same[lang] };
+    if (!c || !counterFits(meta.counter, c)) return { error: M.counter[lang] };
+    if (kind === "transfer" && c.id === acc?.id) return { error: M.same[lang] };
   }
   if (meta.party) {
     const t = meta.party === "customer" ? customers : suppliers;
@@ -57,13 +55,26 @@ export async function createVoucher(_prev: ActionState, fd: FormData): Promise<A
     if (!p) return { error: M.party[lang] };
   }
 
+  // কিস্তি আদায় হলে সেই কিস্তি এই কাস্টমারের কিনা
+  let installmentDueId: number | null = null;
+  const dueId = Number(fd.get("installmentDueId")) || null;
+  if (dueId && kind === "receive") {
+    const [d] = await db
+      .select({ id: installmentDues.id, customerId: installmentPlans.customerId })
+      .from(installmentDues)
+      .innerJoin(installmentPlans, eq(installmentPlans.id, installmentDues.planId))
+      .where(eq(installmentDues.id, dueId));
+    if (d && d.customerId === partyId) installmentDueId = d.id;
+  }
+
   const [row] = await db
     .insert(vouchers)
     .values({
       docDate,
       kind,
-      accountId,
+      accountId: meta.noAccount ? null : accountId,
       counterAccountId: meta.counter ? counterId : null,
+      installmentDueId,
       partyType: meta.party,
       partyId: meta.party ? partyId : null,
       amount: moneyStr(amount),
@@ -72,6 +83,7 @@ export async function createVoucher(_prev: ActionState, fd: FormData): Promise<A
     })
     .returning({ id: vouchers.id });
   revalidatePath("/vouchers");
+  if (installmentDueId) revalidatePath("/installments");
   redirect(`/vouchers/${row.id}?ok=saved`);
 }
 

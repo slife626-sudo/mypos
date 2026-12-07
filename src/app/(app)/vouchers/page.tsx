@@ -4,7 +4,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { accounts, customers, suppliers, vouchers } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
-import { isVoucherKind, VOUCHER_KINDS } from "@/lib/accounting";
+import { isVoucherKind, kindsOfFamily, VOUCHER_KINDS } from "@/lib/accounting";
 import { docNo, fmtDate, isDate, todayDhaka } from "@/lib/docs";
 import { getT, money, tr } from "@/lib/i18n";
 
@@ -34,7 +34,7 @@ export default async function VoucherList({ searchParams }: { searchParams: Prom
       supplier: suppliers.name,
     })
     .from(vouchers)
-    .innerJoin(acc, eq(acc.id, vouchers.accountId))
+    .leftJoin(acc, eq(acc.id, vouchers.accountId))
     .leftJoin(ctr, eq(ctr.id, vouchers.counterAccountId))
     .leftJoin(customers, and(eq(vouchers.partyType, "customer"), eq(customers.id, vouchers.partyId)))
     .leftJoin(suppliers, and(eq(vouchers.partyType, "supplier"), eq(suppliers.id, vouchers.partyId)))
@@ -47,7 +47,7 @@ export default async function VoucherList({ searchParams }: { searchParams: Prom
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        {(Object.keys(VOUCHER_KINDS) as (keyof typeof VOUCHER_KINDS)[]).map((k) => (
+        {kindsOfFamily(meta.family).map((k) => (
           <Link key={k} href={`/vouchers?kind=${k}&from=${from}&to=${to}`} className={k === kind ? "btn-primary" : "btn-outline"}>
             {tr(VOUCHER_KINDS[k].label, lang)}
           </Link>
@@ -80,7 +80,7 @@ export default async function VoucherList({ searchParams }: { searchParams: Prom
               <th>{bn ? "তারিখ" : "Date"}</th>
               {meta.party && <th>{meta.party === "customer" ? (bn ? "কাস্টমার" : "Customer") : bn ? "সাপ্লায়ার" : "Supplier"}</th>}
               {meta.counterLabel && <th>{tr(meta.counterLabel, lang)}</th>}
-              <th>{tr(meta.accountLabel, lang)}</th>
+              {!meta.noAccount && <th>{tr(meta.accountLabel, lang)}</th>}
               <th>{bn ? "নোট" : "Note"}</th>
               <th className="text-right">{bn ? "টাকা" : "Amount"}</th>
             </tr>
@@ -99,7 +99,7 @@ export default async function VoucherList({ searchParams }: { searchParams: Prom
                 <td>{fmtDate(v.docDate, lang)}</td>
                 {meta.party && <td>{r.customer ?? r.supplier}</td>}
                 {meta.counterLabel && <td>{nm(r.counter, r.counterBn)}</td>}
-                <td>{nm(r.account, r.accountBn)}</td>
+                {!meta.noAccount && <td>{nm(r.account, r.accountBn)}</td>}
                 <td className="max-w-xs truncate text-gray-600">{v.note}</td>
                 <td className="text-right font-medium tabular-nums">{money(v.amount, lang)}</td>
               </tr>

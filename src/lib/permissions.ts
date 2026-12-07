@@ -23,6 +23,9 @@ const SPECIAL: FunctionDef[] = [
   { code: "vouchers.view", module: "accounting", name: { en: "Receipts, payments, expenses — view", bn: "আদায়, পরিশোধ, খরচ — দেখা" } },
   { code: "vouchers.create", module: "accounting", name: { en: "Receipts, payments, expenses — add", bn: "আদায়, পরিশোধ, খরচ — নতুন যোগ" } },
   { code: "vouchers.void", module: "accounting", name: { en: "Vouchers — void", bn: "ভাউচার বাতিল" } },
+  { code: "journals.manage", module: "accounting", name: { en: "Manual journal / opening balances", bn: "ম্যানুয়াল জার্নাল / শুরুর ব্যালান্স" } },
+  { code: "installments.view", module: "accounting", name: { en: "Installments — view", bn: "কিস্তি — দেখা" } },
+  { code: "installments.manage", module: "accounting", name: { en: "Installments — create / close", bn: "কিস্তি — তৈরি / বন্ধ" } },
   { code: "reports.view", module: "report", name: { en: "Reports (ledger, P&L, balance sheet…)", bn: "রিপোর্ট (লেজার, লাভ-ক্ষতি, ব্যালান্স শিট…)" } },
 ];
 
@@ -88,6 +91,10 @@ export const MENU: MenuGroup[] = [
       { href: "/vouchers?kind=expense", perm: "vouchers.view", label: { en: "Expenses", bn: "খরচ" } },
       { href: "/vouchers?kind=income", perm: "vouchers.view", label: { en: "Incomes", bn: "অন্যান্য আয়" } },
       { href: "/vouchers?kind=transfer", perm: "vouchers.view", label: { en: "Bank/Cash Transfers", bn: "ক্যাশ/ব্যাংক ট্রান্সফার" } },
+      { href: "/vouchers?kind=loan_take", perm: "vouchers.view", label: { en: "Loans", bn: "ঋণ" } },
+      { href: "/vouchers?kind=writeoff", perm: "vouchers.view", label: { en: "Write-off (bad debt) List", bn: "রাইট-অফ (অনাদায়ী বাকি)" } },
+      { href: "/installments", perm: "installments.view", label: { en: "Installments", bn: "কিস্তি" } },
+      { href: "/journals", perm: "journals.manage", label: { en: "Journal / opening balances", bn: "জার্নাল / শুরুর ব্যালান্স" } },
     ],
   },
   {
@@ -127,6 +134,7 @@ export const MENU: MenuGroup[] = [
       { href: "/reports/dues", perm: "reports.view", label: { en: "Dues (receivable / payable)", bn: "বাকি / দেনার তালিকা" } },
       { href: "/reports/cash-book", perm: "reports.view", label: { en: "Receipts & Payments", bn: "ক্যাশ বুক (আয়-ব্যয়)" } },
       { href: "/reports/sales", perm: "reports.view", label: { en: "Sales report", bn: "বিক্রয় রিপোর্ট" } },
+      { href: "/reports/loans", perm: "reports.view", label: { en: "Loans & advances", bn: "ঋণ ও অগ্রিমের হিসাব" } },
       { href: "/reports/trial-balance", perm: "reports.view", label: { en: "Trial Balance", bn: "ট্রায়াল ব্যালান্স" } },
       { href: "/reports/profit-loss", perm: "reports.view", label: { en: "Profit & Loss", bn: "লাভ-ক্ষতি" } },
       { href: "/reports/balance-sheet", perm: "reports.view", label: { en: "Balance Sheet", bn: "ব্যালান্স শিট" } },

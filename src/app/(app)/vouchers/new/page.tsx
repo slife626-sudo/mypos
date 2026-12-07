@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { requirePerm } from "@/lib/auth";
-import { acctLabel, cashAccounts, headAccounts, isVoucherKind, partyOptionsWithBalance, VOUCHER_KINDS } from "@/lib/accounting";
+import { acctLabel, cashAccounts, counterAccounts, isVoucherKind, kindsOfFamily, partyOptionsWithBalance, VOUCHER_KINDS } from "@/lib/accounting";
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { installmentDues } from "@/db/schema";
 import { todayDhaka } from "@/lib/docs";
 import { getT, tr } from "@/lib/i18n";
 import { createVoucher } from "../actions";
@@ -8,7 +11,7 @@ import { VoucherForm } from "../VoucherForm";
 
 export const metadata = { title: "New voucher" };
 
-export default async function NewVoucher({ searchParams }: { searchParams: Promise<{ kind?: string; party?: string }> }) {
+export default async function NewVoucher({ searchParams }: { searchParams: Promise<{ kind?: string; party?: string; due?: string; amount?: string }> }) {
   await requirePerm("vouchers.create");
   const { lang } = await getT();
   const sp = await searchParams;
@@ -17,15 +20,18 @@ export default async function NewVoucher({ searchParams }: { searchParams: Promi
 
   const [cash, counters, parties] = await Promise.all([
     cashAccounts(),
-    meta.counter ? (meta.counter.includes("cash") ? cashAccounts() : headAccounts(meta.counter[0] as "expense" | "income")) : Promise.resolve(null),
+    meta.counter ? counterAccounts(meta.counter) : Promise.resolve(null),
     meta.party ? partyOptionsWithBalance(meta.party) : Promise.resolve(null),
   ]);
+  // কিস্তির পাতা থেকে "আদায়" চাপলে কিস্তির নম্বর ও বাকি টাকা আগে থেকে বসে
+  const dueId = Number(sp.due) || null;
+  const [due] = dueId && kind === "receive" ? await db.select().from(installmentDues).where(eq(installmentDues.id, dueId)) : [];
   const opt = (a: { id: number; code: string; name: string; nameBn: string | null }) => ({ id: a.id, label: acctLabel(a, lang) });
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap gap-2">
-        {(Object.keys(VOUCHER_KINDS) as (keyof typeof VOUCHER_KINDS)[]).map((k) => (
+        {kindsOfFamily(meta.family).map((k) => (
           <Link key={k} href={`/vouchers/new?kind=${k}`} className={k === kind ? "btn-primary" : "btn-outline"}>
             {tr(VOUCHER_KINDS[k].label, lang)}
           </Link>
@@ -42,6 +48,9 @@ export default async function NewVoucher({ searchParams }: { searchParams: Promi
         counters={counters ? counters.map(opt) : null}
         parties={parties}
         initialPartyId={Number(sp.party) || undefined}
+        installmentDueId={due?.id}
+        initialAmount={due && /^\d+(\.\d+)?$/.test(sp.amount ?? "") ? sp.amount : undefined}
+        noAccount={meta.noAccount}
         labels={{
           account: tr(meta.accountLabel, lang),
           counter: meta.counterLabel ? tr(meta.counterLabel, lang) : undefined,

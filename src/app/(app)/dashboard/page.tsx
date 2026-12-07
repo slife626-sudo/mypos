@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { customers, items, suppliers } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { allowedWarehouses, docNo, todayDhaka } from "@/lib/docs";
+import { planSummaries } from "@/lib/installments";
 import { getT, money, num } from "@/lib/i18n";
 
 export const metadata = { title: "Dashboard" };
@@ -56,6 +57,19 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       { label: bn ? "কাস্টমারের কাছে পাওনা" : "Receivable", value: money(b.ar, lang), href: "/reports/dues?type=customer", tone: "red" },
       { label: bn ? "সাপ্লায়ারকে দেনা" : "Payable", value: money(b.ap, lang), href: "/reports/dues?type=supplier", tone: "amber" },
     );
+  }
+
+  if (can("installments.view")) {
+    const plans = await planSummaries(today);
+    const od = plans.filter((p) => p.overdue > 0.004);
+    if (plans.length) {
+      cards.push({
+        label: bn ? `মেয়াদোত্তীর্ণ কিস্তি (${num(od.length, lang)} জন)` : `Overdue installments (${od.length})`,
+        value: money(od.reduce((a, p) => a + p.overdue, 0), lang),
+        href: "/installments?only=overdue",
+        tone: od.length ? "red" : undefined,
+      });
+    }
   }
 
   if (can("inventory.view")) {

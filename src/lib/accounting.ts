@@ -3,51 +3,84 @@ import { db } from "@/db";
 import { accounts, customers, suppliers } from "@/db/schema";
 import type { L } from "./i18n-core";
 
-export type VoucherKind = "receive" | "payment" | "expense" | "income" | "transfer";
+export type VoucherKind =
+  | "receive"
+  | "payment"
+  | "expense"
+  | "income"
+  | "transfer"
+  | "writeoff"
+  | "loan_take"
+  | "loan_repay"
+  | "loan_give"
+  | "loan_collect";
 
-export const VOUCHER_KINDS: Record<
-  VoucherKind,
-  { prefix: string; label: L; party: "customer" | "supplier" | null; counter: ("expense" | "income" | "cash")[] | null; accountLabel: L; counterLabel?: L }
-> = {
-  receive: {
-    prefix: "RV",
-    label: { en: "Receive (collection)", bn: "আদায় (কাস্টমার থেকে)" },
-    party: "customer",
-    counter: null,
-    accountLabel: { en: "Received into", bn: "কোথায় জমা হলো" },
-  },
-  payment: {
-    prefix: "PV",
-    label: { en: "Payment (to supplier)", bn: "পরিশোধ (সাপ্লায়ারকে)" },
-    party: "supplier",
-    counter: null,
-    accountLabel: { en: "Paid from", bn: "কোথা থেকে দেওয়া হলো" },
-  },
+/** খাত বাছাইয়ের ধরন */
+export type CounterCat = "expense" | "income" | "cash" | "loan_liab" | "loan_asset";
+
+type KindMeta = {
+  prefix: string;
+  family: "cash" | "loan" | "writeoff";
+  label: L;
+  party: "customer" | "supplier" | null;
+  counter: CounterCat | null;
+  /** নগদ/ব্যাংক হিসাব লাগে না (রাইট-অফ) */
+  noAccount?: boolean;
+  accountLabel: L;
+  counterLabel?: L;
+};
+
+const INTO: L = { en: "Received into", bn: "কোথায় জমা হলো" };
+const FROM: L = { en: "Paid from", bn: "কোথা থেকে দেওয়া হলো" };
+const LOAN_TAKEN: L = { en: "Loan account (lender)", bn: "ঋণের খাত (ঋণদাতা)" };
+const LOAN_GIVEN: L = { en: "Loan / advance account", bn: "ঋণ / অগ্রিমের খাত" };
+
+export const VOUCHER_KINDS: Record<VoucherKind, KindMeta> = {
+  receive: { prefix: "RV", family: "cash", label: { en: "Receive (collection)", bn: "আদায় (কাস্টমার থেকে)" }, party: "customer", counter: null, accountLabel: INTO },
+  payment: { prefix: "PV", family: "cash", label: { en: "Payment (to supplier)", bn: "পরিশোধ (সাপ্লায়ারকে)" }, party: "supplier", counter: null, accountLabel: FROM },
   expense: {
     prefix: "EX",
+    family: "cash",
     label: { en: "Expense", bn: "খরচ" },
     party: null,
-    counter: ["expense"],
-    accountLabel: { en: "Paid from", bn: "কোথা থেকে দেওয়া হলো" },
+    counter: "expense",
+    accountLabel: FROM,
     counterLabel: { en: "Expense head", bn: "খরচের খাত" },
   },
   income: {
     prefix: "IN",
+    family: "cash",
     label: { en: "Other income", bn: "অন্যান্য আয়" },
     party: null,
-    counter: ["income"],
-    accountLabel: { en: "Received into", bn: "কোথায় জমা হলো" },
+    counter: "income",
+    accountLabel: INTO,
     counterLabel: { en: "Income head", bn: "আয়ের খাত" },
   },
   transfer: {
     prefix: "TR",
+    family: "cash",
     label: { en: "Bank/Cash transfer", bn: "ক্যাশ/ব্যাংক ট্রান্সফার" },
     party: null,
-    counter: ["cash"],
+    counter: "cash",
     accountLabel: { en: "From", bn: "যেখান থেকে" },
     counterLabel: { en: "To", bn: "যেখানে" },
   },
+  writeoff: {
+    prefix: "WO",
+    family: "writeoff",
+    label: { en: "Write-off (bad debt)", bn: "রাইট-অফ (অনাদায়ী বাকি)" },
+    party: "customer",
+    counter: null,
+    noAccount: true,
+    accountLabel: { en: "—", bn: "—" },
+  },
+  loan_take: { prefix: "LT", family: "loan", label: { en: "Loan taken", bn: "ঋণ গ্রহণ" }, party: null, counter: "loan_liab", accountLabel: INTO, counterLabel: LOAN_TAKEN },
+  loan_repay: { prefix: "LR", family: "loan", label: { en: "Loan repayment", bn: "ঋণ পরিশোধ" }, party: null, counter: "loan_liab", accountLabel: FROM, counterLabel: LOAN_TAKEN },
+  loan_give: { prefix: "LG", family: "loan", label: { en: "Loan / advance given", bn: "ঋণ / অগ্রিম প্রদান" }, party: null, counter: "loan_asset", accountLabel: FROM, counterLabel: LOAN_GIVEN },
+  loan_collect: { prefix: "LC", family: "loan", label: { en: "Loan collected back", bn: "প্রদত্ত ঋণ আদায়" }, party: null, counter: "loan_asset", accountLabel: INTO, counterLabel: LOAN_GIVEN },
 };
+
+export const kindsOfFamily = (f: KindMeta["family"]) => (Object.keys(VOUCHER_KINDS) as VoucherKind[]).filter((k) => VOUCHER_KINDS[k].family === f);
 
 export const isVoucherKind = (k: unknown): k is VoucherKind => typeof k === "string" && k in VOUCHER_KINDS;
 
@@ -61,20 +94,29 @@ export async function cashAccounts(): Promise<AcctOpt[]> {
     .orderBy(asc(accounts.code));
 }
 
-/** খরচ/আয়ের খাত (সিস্টেমের স্বয়ংক্রিয় খাত বাদে) */
-export async function headAccounts(type: "expense" | "income"): Promise<AcctOpt[]> {
+/** ভাউচারের খাতের তালিকা (সিস্টেমের স্বয়ংক্রিয় খাত বাদে) */
+export async function counterAccounts(cat: CounterCat): Promise<AcctOpt[]> {
+  if (cat === "cash") return cashAccounts();
+  const cond =
+    cat === "expense" || cat === "income"
+      ? sql`${accounts.type} = ${cat} and coalesce(${accounts.sysKey}, '') not in ('cogs', 'inv_adjust', 'purchase_adjust', 'sales', 'sales_return')`
+      : cat === "loan_liab"
+        ? sql`${accounts.type} = 'liability' and coalesce(${accounts.sysKey}, 'loan_taken') = 'loan_taken'`
+        : sql`${accounts.type} = 'asset' and coalesce(${accounts.sysKey}, 'loan_given') = 'loan_given'`;
   return db
     .select({ id: accounts.id, code: accounts.code, name: accounts.name, nameBn: accounts.nameBn })
     .from(accounts)
-    .where(
-      and(
-        eq(accounts.type, type),
-        eq(accounts.active, true),
-        eq(accounts.isCash, false),
-        sql`coalesce(${accounts.sysKey}, '') not in ('cogs', 'inv_adjust', 'purchase_adjust', 'sales', 'sales_return')`,
-      ),
-    )
+    .where(and(eq(accounts.active, true), eq(accounts.isCash, false), cond))
     .orderBy(asc(accounts.code));
+}
+
+/** খাতটা এই ধরনের ভাউচারে চলে কিনা (সার্ভারে যাচাই) */
+export function counterFits(cat: CounterCat, a: { type: string; isCash: boolean; sysKey: string | null }): boolean {
+  if (cat === "cash") return a.isCash;
+  if (a.isCash) return false;
+  if (cat === "expense" || cat === "income") return a.type === cat;
+  if (cat === "loan_liab") return a.type === "liability" && (a.sysKey ?? "loan_taken") === "loan_taken";
+  return a.type === "asset" && (a.sysKey ?? "loan_given") === "loan_given";
 }
 
 export const acctLabel = (a: { code: string; name: string; nameBn: string | null }, lang: "bn" | "en") =>
@@ -129,6 +171,8 @@ export function refLink(refType: string, refId: number, extra?: { saleId?: numbe
       return { href: `/inventory/adjustments/${refId}`, no: pad("ADJ") };
     case "voucher":
       return { href: `/vouchers/${refId}`, no: pad(isVoucherKind(extra?.kind) ? VOUCHER_KINDS[extra!.kind as VoucherKind].prefix : "V") };
+    case "manual":
+      return { href: `/journals/${refId}`, no: pad("JV") };
     default:
       return { href: "#", no: refType.startsWith("opening") ? "Opening" : pad("J") };
   }
@@ -141,6 +185,7 @@ export const REF_LABEL: Record<string, L> = {
   purchase_return: { en: "Purchase return", bn: "ক্রয় ফেরত" },
   adjust: { en: "Stock adjustment", bn: "স্টক সমন্বয়" },
   voucher: { en: "Voucher", bn: "ভাউচার" },
+  manual: { en: "Journal", bn: "জার্নাল" },
   opening_customer: { en: "Opening balance", bn: "প্রারম্ভিক বকেয়া" },
   opening_supplier: { en: "Opening balance", bn: "প্রারম্ভিক দেনা" },
 };
