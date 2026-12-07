@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { SearchSelect } from "@/components/SearchSelect";
 
 type Kind = "account" | "customer" | "supplier";
 export type LedgerOpt = { id: number; name: string; phone?: string | null; code?: string };
@@ -11,14 +12,19 @@ const BADGE: Record<Kind, { bn: string; en: string; cls: string }> = {
   supplier: { bn: "সাপ্লায়ার", en: "Supplier", cls: "bg-violet-50 text-violet-700" },
 };
 
-/** এক বক্সে খোঁজা: হিসাবের খাত, কাস্টমার, সাপ্লায়ার — নাম, মোবাইল বা কোড দিয়ে; বাছাই করলেই লেজার খোলে */
+/**
+ * "লেজার" ঘর = সার্চ বক্স: খাত, কাস্টমার, সাপ্লায়ার — নাম, মোবাইল বা কোড দিয়ে খুঁজে বাছাই করলেই লেজার খোলে।
+ * পাশের ঘরে বাছাই করা খাত/কাস্টমার/সাপ্লায়ার দেখায় (সেখান থেকেও বদলানো যায়)।
+ */
 export function LedgerPicker({ kind, id, lists, lang }: { kind: Kind; id: string; lists: Record<Kind, LedgerOpt[]>; lang: "bn" | "en" }) {
   const bn = lang === "bn";
   const all = useMemo(
     () => (["customer", "supplier", "account"] as Kind[]).flatMap((k) => lists[k].map((o) => ({ ...o, k, key: `${k}:${o.id}` }))),
     [lists],
   );
-  const [cur, setCur] = useState(() => all.find((o) => o.k === kind && String(o.id) === id) ?? null);
+  const [k, setK] = useState<Kind>(kind);
+  const [v, setV] = useState(id);
+  const cur = all.find((o) => o.k === k && String(o.id) === v) ?? null;
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
@@ -44,25 +50,27 @@ export function LedgerPicker({ kind, id, lists, lang }: { kind: Kind; id: string
   }, [all, q]);
 
   const choose = (o: (typeof all)[number]) => {
-    setCur(o);
+    setK(o.k);
+    setV(String(o.id));
     setQ("");
     setOpen(false);
     // বাছাই করলেই লেজার দেখাও
     setTimeout(() => typeRef.current?.form?.requestSubmit(), 0);
   };
 
+  const L: Record<Kind, string> = { account: bn ? "হিসাবের খাত" : "Account", customer: bn ? "কাস্টমার" : "Customer", supplier: bn ? "সাপ্লায়ার" : "Supplier" };
   return (
-    <div ref={box} className="relative w-[28rem] max-w-full">
-      <label className="label">{bn ? "লেজার (নাম, মোবাইল বা খাতের কোড)" : "Ledger of (name, mobile or account code)"}</label>
-      <input ref={typeRef} type="hidden" name="type" value={cur?.k ?? kind} />
-      <input type="hidden" name="id" value={cur ? cur.id : ""} />
+    <>
+    <div ref={box} className="relative w-80 max-w-full">
+      <label className="label">{bn ? "লেজার" : "Ledger of"}</label>
+      <input ref={typeRef} type="hidden" name="type" value={k} />
       <div className="relative">
         <svg viewBox="0 0 24 24" className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 fill-none stroke-gray-400 [stroke-linecap:round] [stroke-width:2]">
           <circle cx="11" cy="11" r="7" />
           <path d="m20 20-3.5-3.5" />
         </svg>
         <input
-          value={open ? q : cur ? cur.name + (cur.phone ? ` — ${cur.phone}` : "") : q}
+          value={q}
           onChange={(e) => {
             setQ(e.target.value);
             setOpen(true);
@@ -85,10 +93,9 @@ export function LedgerPicker({ kind, id, lists, lang }: { kind: Kind; id: string
               if (open && hits[hi]) choose(hits[hi]);
             } else if (e.key === "Escape") setOpen(false);
           }}
-          placeholder={bn ? "খুঁজুন…" : "Search…"}
-          className="input pr-24 pl-9"
+          placeholder={bn ? "নাম, মোবাইল বা খাতের কোড লিখুন…" : "Name, mobile or account code…"}
+          className="input pl-9"
         />
-        {cur && !open && <span className={`absolute top-1/2 right-2 -translate-y-1/2 rounded px-1.5 py-0.5 text-[11px] font-semibold ${BADGE[cur.k].cls}`}>{BADGE[cur.k][lang]}</span>}
       </div>
       {open && (
         <div className="absolute z-40 mt-1 max-h-80 w-full overflow-auto rounded-lg border border-gray-200 bg-white text-sm shadow-lg">
@@ -112,5 +119,20 @@ export function LedgerPicker({ kind, id, lists, lang }: { kind: Kind; id: string
         </div>
       )}
     </div>
+    <div className="w-80 max-w-full">
+      <label className="label">
+        {L[k]}
+        {cur && <span className={`ml-2 rounded px-1.5 py-0.5 text-[11px] font-semibold ${BADGE[cur.k].cls}`}>{BADGE[cur.k][lang]}</span>}
+      </label>
+      <SearchSelect
+        key={k}
+        name="id"
+        placeholder={bn ? "বাছুন…" : "Select…"}
+        options={lists[k].map((o) => ({ id: o.id, name: o.name + (o.phone ? ` — ${o.phone}` : "") }))}
+        value={v}
+        onChange={setV}
+      />
+    </div>
+    </>
   );
 }
