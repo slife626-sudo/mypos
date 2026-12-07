@@ -538,6 +538,8 @@ export const stockAdjustments = pgTable(
   {
     id: serial("id").primaryKey(),
     ...docHeader(),
+    /** opening = ওপেনিং স্টক (মূলধনে), adjust = সাধারণ সমন্বয় (লাভ/ক্ষতিতে) */
+    kind: varchar("kind", { length: 10 }).default("adjust").notNull(),
     ...timestamps(),
   },
   (t) => [index("stock_adjustments_date_idx").on(t.docDate)],
@@ -644,4 +646,84 @@ export const packageComponents = pgTable(
     qty: numeric("qty", { precision: 12, scale: 3 }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.packageId, t.componentId] })],
+);
+
+/* ═══════════════ ধাপ ৩: হিসাব (sql/phase3.sql) ═══════════════ */
+
+export const accounts = pgTable(
+  "accounts",
+  {
+    id: serial("id").primaryKey(),
+    code: varchar("code", { length: 20 }).notNull(),
+    name: varchar("name", { length: 150 }).notNull(),
+    nameBn: varchar("name_bn", { length: 150 }),
+    /** asset | liability | equity | income | expense */
+    type: varchar("type", { length: 10 }).notNull(),
+    /** নগদ/ব্যাংক/মোবাইল ব্যাংকিং — টাকা আসা-যাওয়ার হিসাব */
+    isCash: boolean("is_cash").default(false).notNull(),
+    /** সিস্টেমের নির্দিষ্ট খাত (cash, ar, ap, sales…) — অ্যাপে বদলানো যায় না */
+    sysKey: varchar("sys_key", { length: 20 }),
+    active: boolean("active").default(true).notNull(),
+    ...timestamps(),
+  },
+  (t) => [uniqueIndex("accounts_code_uq").on(t.code), uniqueIndex("accounts_sys_key_uq").on(t.sysKey)],
+);
+
+export const journalEntries = pgTable(
+  "journal_entries",
+  {
+    id: serial("id").primaryKey(),
+    docDate: date("doc_date").notNull(),
+    refType: varchar("ref_type", { length: 30 }).notNull(),
+    refId: integer("ref_id").notNull(),
+    memo: text("memo"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [index("journal_entries_ref_idx").on(t.refType, t.refId), index("journal_entries_date_idx").on(t.docDate)],
+);
+
+export const journalLines = pgTable(
+  "journal_lines",
+  {
+    id: serial("id").primaryKey(),
+    entryId: integer("entry_id")
+      .notNull()
+      .references(() => journalEntries.id, { onDelete: "cascade" }),
+    accountId: integer("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "restrict" }),
+    debit: numeric("debit", { precision: 14, scale: 2 }).default("0").notNull(),
+    credit: numeric("credit", { precision: 14, scale: 2 }).default("0").notNull(),
+    partyType: varchar("party_type", { length: 10 }),
+    partyId: integer("party_id"),
+  },
+  (t) => [
+    index("journal_lines_entry_idx").on(t.entryId),
+    index("journal_lines_account_idx").on(t.accountId),
+    index("journal_lines_party_idx").on(t.partyType, t.partyId),
+  ],
+);
+
+export const vouchers = pgTable(
+  "vouchers",
+  {
+    id: serial("id").primaryKey(),
+    docDate: date("doc_date").notNull(),
+    /** receive | payment | expense | income | transfer */
+    kind: varchar("kind", { length: 10 }).notNull(),
+    /** টাকা কোন নগদ/ব্যাংক হিসাবে এল/গেল (ট্রান্সফারে: যেখান থেকে) */
+    accountId: integer("account_id")
+      .notNull()
+      .references(() => accounts.id, { onDelete: "restrict" }),
+    /** খরচ/আয়ের খাত, অথবা ট্রান্সফারে যেখানে */
+    counterAccountId: integer("counter_account_id").references(() => accounts.id, { onDelete: "restrict" }),
+    partyType: varchar("party_type", { length: 10 }),
+    partyId: integer("party_id"),
+    amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+    note: text("note"),
+    status: varchar("status", { length: 10 }).default("posted").notNull(),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps(),
+  },
+  (t) => [index("vouchers_date_idx").on(t.docDate), index("vouchers_kind_idx").on(t.kind), index("vouchers_party_idx").on(t.partyType, t.partyId)],
 );

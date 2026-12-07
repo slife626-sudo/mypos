@@ -45,6 +45,11 @@ export async function deleteResource(key: string, id: number) {
   if (!res) redirect("/dashboard");
   await requirePerm(`${res.key}.edit`);
 
+  if (res.noDeleteIf) {
+    const [row] = await db.select().from(res.table).where(eq(res.table.id, id));
+    if (row && row[res.noDeleteIf] != null) redirect(`/m/${res.key}/${id}?err=inUse`);
+  }
+
   let errKind: string | null = null;
   try {
     await db.delete(res.table).where(eq(res.table.id, id));

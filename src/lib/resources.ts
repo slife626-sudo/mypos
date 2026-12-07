@@ -8,7 +8,7 @@ import type { L } from "./i18n-core";
  * লিস্ট, সার্চ, যোগ/এডিট/ডিলিট পেইজ আর পারমিশন নিজে থেকেই তৈরি হয়।
  */
 
-export type FieldType = "text" | "textarea" | "email" | "int" | "money" | "checkbox" | "select" | "lang";
+export type FieldType = "text" | "textarea" | "email" | "int" | "money" | "checkbox" | "select" | "enum" | "lang";
 
 export type Field = {
   name: string;
@@ -19,6 +19,8 @@ export type Field = {
   ref?: ResourceKey;
   /** লিস্ট টেবিলে কলাম হিসেবে দেখাবে কিনা */
   list?: boolean;
+  /** enum হলে নির্দিষ্ট অপশন */
+  options?: { value: string; label: L }[];
   maxLength?: number;
 };
 
@@ -30,6 +32,8 @@ export type Resource = {
   menu: "config" | "accounting";
   searchColumns: string[];
   fields: Field[];
+  /** এই কলামে মান থাকলে রেকর্ড ডিলিট করা যাবে না (যেমন সিস্টেমের হিসাবের খাত) */
+  noDeleteIf?: string;
 };
 
 export type ResourceKey =
@@ -40,7 +44,8 @@ export type ResourceKey =
   | "publications"
   | "items"
   | "customers"
-  | "suppliers";
+  | "suppliers"
+  | "accounts";
 
 const F = {
   name: { name: "name", label: { en: "Name", bn: "নাম" }, type: "text", required: true, list: true, maxLength: 200 },
@@ -168,6 +173,35 @@ export const RESOURCES: Resource[] = [
       F.address,
       { name: "openingBalance", label: { en: "Opening balance", bn: "প্রারম্ভিক পাওনা" }, type: "money", list: true },
       F.active,
+    ],
+  },
+  {
+    key: "accounts",
+    table: s.accounts,
+    label: { en: "Chart of Accounts", bn: "হিসাবের খাত" },
+    menu: "accounting",
+    searchColumns: ["name", "nameBn", "code"],
+    noDeleteIf: "sysKey",
+    fields: [
+      { name: "code", label: { en: "Code", bn: "কোড" }, type: "text", required: true, list: true, maxLength: 20 },
+      { name: "name", label: { en: "Name", bn: "নাম" }, type: "text", required: true, list: true, maxLength: 150 },
+      { name: "nameBn", label: { en: "Name (Bangla)", bn: "নাম (বাংলা)" }, type: "text", list: true, maxLength: 150 },
+      {
+        name: "type",
+        label: { en: "Type", bn: "ধরন" },
+        type: "enum",
+        required: true,
+        list: true,
+        options: [
+          { value: "asset", label: { en: "Asset", bn: "সম্পদ" } },
+          { value: "liability", label: { en: "Liability", bn: "দায়" } },
+          { value: "equity", label: { en: "Equity", bn: "মূলধন" } },
+          { value: "income", label: { en: "Income", bn: "আয়" } },
+          { value: "expense", label: { en: "Expense", bn: "খরচ" } },
+        ],
+      },
+      { name: "isCash", label: { en: "Cash / bank / mobile wallet", bn: "নগদ / ব্যাংক / মোবাইল ওয়ালেট" }, type: "checkbox", list: true },
+      { name: "active", label: { en: "Active", bn: "সক্রিয়" }, type: "checkbox", list: true },
     ],
   },
 ];

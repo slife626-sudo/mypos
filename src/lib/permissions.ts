@@ -19,6 +19,11 @@ const SPECIAL: FunctionDef[] = [
   { code: "sales.create", module: "sale", name: { en: "Sales — add", bn: "বিক্রয় — নতুন যোগ" } },
   { code: "sales.modify", module: "sale", name: { en: "Sales — modify / void", bn: "বিক্রয় — পরিবর্তন / বাতিল" } },
   { code: "sales.return", module: "sale", name: { en: "Sale returns", bn: "বিক্রয় ফেরত" } },
+  // ধাপ ৩
+  { code: "vouchers.view", module: "accounting", name: { en: "Receipts, payments, expenses — view", bn: "আদায়, পরিশোধ, খরচ — দেখা" } },
+  { code: "vouchers.create", module: "accounting", name: { en: "Receipts, payments, expenses — add", bn: "আদায়, পরিশোধ, খরচ — নতুন যোগ" } },
+  { code: "vouchers.void", module: "accounting", name: { en: "Vouchers — void", bn: "ভাউচার বাতিল" } },
+  { code: "reports.view", module: "report", name: { en: "Reports (ledger, P&L, balance sheet…)", bn: "রিপোর্ট (লেজার, লাভ-ক্ষতি, ব্যালান্স শিট…)" } },
 ];
 
 /** প্রতিটা রিসোর্সের জন্য দুটো ফাংশন: দেখা (.view) আর যোগ/এডিট/ডিলিট (.edit) */
@@ -47,6 +52,7 @@ export const MODULE_LABELS: Record<string, L> = {
   purchase: { en: "Purchase", bn: "ক্রয়" },
   inventory: { en: "Inventory", bn: "ইনভেন্টরি" },
   sale: { en: "Sale", bn: "বিক্রয়" },
+  report: { en: "Report", bn: "রিপোর্ট" },
 };
 
 export type MenuItem = { href: string; perm: string; label: L };
@@ -70,12 +76,19 @@ export const MENU: MenuGroup[] = [
   {
     key: "accounting",
     label: MODULE_LABELS.accounting,
-    items: RESOURCES.filter((r) => r.menu === "accounting").map((r) => ({
+    items: [
+      ...RESOURCES.filter((r) => r.menu === "accounting").map((r) => ({
       // আইটেমের নিজস্ব পেইজ আছে (Items Management)
       href: r.key === "items" ? "/items" : `/m/${r.key}`,
       perm: `${r.key}.view`,
       label: r.label,
     })),
+      { href: "/vouchers?kind=receive", perm: "vouchers.view", label: { en: "Receives (collections)", bn: "আদায় (কাস্টমার থেকে)" } },
+      { href: "/vouchers?kind=payment", perm: "vouchers.view", label: { en: "Payments (to suppliers)", bn: "পরিশোধ (সাপ্লায়ারকে)" } },
+      { href: "/vouchers?kind=expense", perm: "vouchers.view", label: { en: "Expenses", bn: "খরচ" } },
+      { href: "/vouchers?kind=income", perm: "vouchers.view", label: { en: "Incomes", bn: "অন্যান্য আয়" } },
+      { href: "/vouchers?kind=transfer", perm: "vouchers.view", label: { en: "Bank/Cash Transfers", bn: "ক্যাশ/ব্যাংক ট্রান্সফার" } },
+    ],
   },
   {
     key: "purchase",
@@ -103,6 +116,20 @@ export const MENU: MenuGroup[] = [
       { href: "/sales", perm: "sales.view", label: { en: "Search Sale", bn: "বিক্রয় তালিকা" } },
       { href: "/sales/new", perm: "sales.create", label: { en: "Add Sale", bn: "নতুন বিক্রয়" } },
       { href: "/sales/returns", perm: "sales.view", label: { en: "Sale Returns", bn: "বিক্রয় ফেরত তালিকা" } },
+    ],
+  },
+  {
+    key: "report",
+    label: MODULE_LABELS.report,
+    items: [
+      { href: "/reports/ledger", perm: "reports.view", label: { en: "Ledger", bn: "লেজার (খাতভিত্তিক)" } },
+      { href: "/reports/party", perm: "reports.view", label: { en: "Customer / Supplier ledger", bn: "কাস্টমার / সাপ্লায়ার লেজার" } },
+      { href: "/reports/dues", perm: "reports.view", label: { en: "Dues (receivable / payable)", bn: "বাকি / দেনার তালিকা" } },
+      { href: "/reports/cash-book", perm: "reports.view", label: { en: "Receipts & Payments", bn: "ক্যাশ বুক (আয়-ব্যয়)" } },
+      { href: "/reports/sales", perm: "reports.view", label: { en: "Sales report", bn: "বিক্রয় রিপোর্ট" } },
+      { href: "/reports/trial-balance", perm: "reports.view", label: { en: "Trial Balance", bn: "ট্রায়াল ব্যালান্স" } },
+      { href: "/reports/profit-loss", perm: "reports.view", label: { en: "Profit & Loss", bn: "লাভ-ক্ষতি" } },
+      { href: "/reports/balance-sheet", perm: "reports.view", label: { en: "Balance Sheet", bn: "ব্যালান্স শিট" } },
     ],
   },
 ];

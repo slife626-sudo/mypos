@@ -1,0 +1,120 @@
+import { sql } from "drizzle-orm";
+import { db } from "@/db";
+
+/** সম্পদ ও খরচ ডেবিট-স্বভাবের; দায়, মূলধন ও আয় ক্রেডিট-স্বভাবের */
+export const debitNature = (type: string) => type === "asset" || type === "expense";
+
+export type AcctBal = { id: number; code: string; name: string; name_bn: string | null; type: string; sys_key: string | null; debit: number; credit: number };
+
+/** খাতভিত্তিক মোট ডেবিট/ক্রেডিট — তারিখের সীমার মধ্যে (from না দিলে শুরু থেকে) */
+export async function accountTotals(opts: { from?: string; to: string; types?: string[] }): Promise<AcctBal[]> {
+  const res = await db.execute(sql`
+    select a.id, a.code, a.name, a.name_bn, a.type, a.sys_key,
+           coalesce(sum(l.debit), 0)::float as debit, coalesce(sum(l.credit), 0)::float as credit
+    from accounts a
+    left join journal_lines l on l.account_id = a.id
+      and exists (select 1 from journal_entries e where e.id = l.entry_id
+                  and e.doc_date <= ${opts.to} ${opts.from ? sql`and e.doc_date >= ${opts.from}` : sql``})
+    ${opts.types ? sql`where a.type in (${sql.join(opts.types.map((t) => sql`${t}`), sql`, `)})` : sql``}
+    group by a.id order by a.code`);
+  return (res.rows as AcctBal[]).map((r) => ({ ...r, debit: Number(r.debit), credit: Number(r.credit) }));
+}
+
+export type LedgerLine = {
+  line_id: number;
+  doc_date: string;
+  ref_type: string;
+  ref_id: number;
+  memo: string | null;
+  debit: number;
+  credit: number;
+  party: string | null;
+  others: string | null;
+  sale_id: number | null;
+  purchase_id: number | null;
+  vkind: string | null;
+};
+
+/** একটা বা একাধিক খাতের লেনদেন (ক্যাশ বুক/লেজার) — সাথে একই এন্ট্রির অন্য খাতগুলোর নাম */
+export async function ledgerLines(accountIds: number[], from: string, to: string): Promise<{ opening: number; lines: LedgerLine[] }> {
+  if (!accountIds.length) return { opening: 0, lines: [] };
+  const ids = sql.join(accountIds.map((i) => sql`${i}`), sql`, `);
+  const [op, res] = await Promise.all([
+    db.execute(sql`
+      select coalesce(sum(l.debit - l.credit), 0)::float as v
+      from journal_lines l join journal_entries e on e.id = l.entry_id
+      where l.account_id in (${ids}) and e.doc_date < ${from}`),
+    db.execute(sql`
+      select l.id as line_id, e.doc_date::text, e.ref_type, e.ref_id, e.memo,
+             l.debit::float, l.credit::float,
+             coalesce(c.name, s.name) as party,
+             (select string_agg(distinct coalesce(a2.name_bn, a2.name), ', ')
+                from journal_lines l2 join accounts a2 on a2.id = l2.account_id
+                where l2.entry_id = e.id and l2.account_id not in (${ids})
+                  and coalesce(a2.sys_key, '') not in ('cogs', 'inventory')) as others,
+             sr.sale_id, pr.purchase_id, v.kind as vkind
+      from journal_lines l
+      join journal_entries e on e.id = l.entry_id
+      left join customers c on l.party_type = 'customer' and c.id = l.party_id
+      left join suppliers s on l.party_type = 'supplier' and s.id = l.party_id
+      left join sale_returns sr on e.ref_type = 'sale_return' and sr.id = e.ref_id
+      left join purchase_returns pr on e.ref_type = 'purchase_return' and pr.id = e.ref_id
+      left join vouchers v on e.ref_type = 'voucher' and v.id = e.ref_id
+      where l.account_id in (${ids}) and e.doc_date between ${from} and ${to}
+      order by e.doc_date, e.id, l.id
+      limit 5000`),
+  ]);
+  return {
+    opening: Number((op.rows[0] as { v: number }).v),
+    lines: (res.rows as LedgerLine[]).map((r) => ({ ...r, debit: Number(r.debit), credit: Number(r.credit) })),
+  };
+}
+
+/** কাস্টমার/সাপ্লায়ারের লেনদেন */
+export async function partyLines(kind: "customer" | "supplier", partyId: number, from: string, to: string) {
+  const [op, res] = await Promise.all([
+    db.execute(sql`
+      select coalesce(sum(l.debit - l.credit), 0)::float as v
+      from journal_lines l join journal_entries e on e.id = l.entry_id
+      where l.party_type = ${kind} and l.party_id = ${partyId} and e.doc_date < ${from}`),
+    db.execute(sql`
+      select e.id as entry_id, e.doc_date::text, e.ref_type, e.ref_id, e.memo,
+             sum(l.debit)::float as debit, sum(l.credit)::float as credit,
+             max(sr.sale_id) as sale_id, max(pr.purchase_id) as purchase_id, max(v.kind) as vkind
+      from journal_lines l
+      join journal_entries e on e.id = l.entry_id
+      left join sale_returns sr on e.ref_type = 'sale_return' and sr.id = e.ref_id
+      left join purchase_returns pr on e.ref_type = 'purchase_return' and pr.id = e.ref_id
+      left join vouchers v on e.ref_type = 'voucher' and v.id = e.ref_id
+      where l.party_type = ${kind} and l.party_id = ${partyId} and e.doc_date between ${from} and ${to}
+      group by e.id
+      order by e.doc_date, e.id`),
+  ]);
+  return {
+    opening: Number((op.rows[0] as { v: number }).v),
+    lines: (res.rows as (Omit<LedgerLine, "line_id" | "party" | "others"> & { entry_id: number })[]).map((r) => ({
+      ...r,
+      debit: Number(r.debit),
+      credit: Number(r.credit),
+    })),
+  };
+}
+
+/** সব পার্টির বর্তমান ব্যালান্স (বাকি/দেনার তালিকা) */
+export async function partyDues(kind: "customer" | "supplier", upto: string) {
+  const t = kind === "customer" ? sql`customers` : sql`suppliers`;
+  const res = await db.execute(sql`
+    select p.id, p.name, p.phone, b.bal::float as balance, b.last_date::text
+    from ${t} p
+    join (select l.party_id, sum(l.debit - l.credit) as bal, max(e.doc_date) as last_date
+          from journal_lines l join journal_entries e on e.id = l.entry_id
+          where l.party_type = ${kind} and e.doc_date <= ${upto}
+          group by l.party_id) b on b.party_id = p.id
+    where round(b.bal, 2) <> 0
+    order by ${kind === "customer" ? sql`b.bal desc` : sql`b.bal asc`}`);
+  const sign = kind === "customer" ? 1 : -1;
+  return (res.rows as { id: number; name: string; phone: string | null; balance: number; last_date: string }[]).map((r) => ({
+    ...r,
+    balance: sign * Number(r.balance),
+  }));
+}

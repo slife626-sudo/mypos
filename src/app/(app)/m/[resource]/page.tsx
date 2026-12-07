@@ -51,6 +51,7 @@ export default async function ResourceList({ params, searchParams }: Props) {
     if (f.type === "checkbox") return v ? "✓" : "—";
     if (f.type === "money") return money(v as string, lang);
     if (f.type === "select") return refName(f.name, v);
+    if (f.type === "enum") return tr(f.options?.find((o) => o.value === v)?.label ?? { en: String(v ?? ""), bn: String(v ?? "") }, lang);
     return (v as string | null) ?? "";
   };
 

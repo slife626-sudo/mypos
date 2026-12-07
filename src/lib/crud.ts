@@ -46,6 +46,11 @@ export function parseResourceForm(
       case "checkbox":
         values[f.name] = raw === "on";
         break;
+      case "enum": {
+        if (!f.options?.some((o) => o.value === str)) return required();
+        values[f.name] = str;
+        break;
+      }
       case "select": {
         if (!str) {
           if (f.required) return required();

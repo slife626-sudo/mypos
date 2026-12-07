@@ -18,6 +18,7 @@ export default async function Adjustments() {
       docDate: stockAdjustments.docDate,
       warehouse: warehouses.name,
       note: stockAdjustments.note,
+      kind: stockAdjustments.kind,
       by: users.fullName,
       lines: sql<number>`(select count(*) from ${stockAdjustmentLines} where ${stockAdjustmentLines.adjustmentId} = ${stockAdjustments.id})`.mapWith(Number),
     })
@@ -39,6 +40,7 @@ export default async function Adjustments() {
             <tr>
               <th>{bn ? "নং" : "No"}</th>
               <th>{bn ? "তারিখ" : "Date"}</th>
+              <th>{bn ? "ধরন" : "Kind"}</th>
               <th>{bn ? "ওয়্যারহাউস" : "Warehouse"}</th>
               <th className="text-right">{bn ? "লাইন" : "Lines"}</th>
               <th>{bn ? "নোট" : "Note"}</th>
@@ -48,7 +50,7 @@ export default async function Adjustments() {
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={6} className="py-8 text-center text-gray-500">{bn ? "এখনো কোনো সমন্বয় নেই" : "No adjustments yet"}</td>
+                <td colSpan={7} className="py-8 text-center text-gray-500">{bn ? "এখনো কোনো সমন্বয় নেই" : "No adjustments yet"}</td>
               </tr>
             )}
             {rows.map((r) => (
@@ -57,6 +59,7 @@ export default async function Adjustments() {
                   <Link href={`/inventory/adjustments/${r.id}`} className="text-brand hover:underline">{docNo("ADJ", r.id)}</Link>
                 </td>
                 <td>{fmtDate(r.docDate, lang)}</td>
+                <td>{r.kind === "opening" ? (bn ? "ওপেনিং স্টক" : "Opening") : bn ? "সমন্বয়" : "Adjustment"}</td>
                 <td>{r.warehouse}</td>
                 <td className="text-right">{r.lines}</td>
                 <td className="max-w-xs truncate text-gray-600">{r.note}</td>

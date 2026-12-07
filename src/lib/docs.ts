@@ -11,7 +11,7 @@ export function todayDhaka(): string {
 export const isDate = (s: unknown): s is string => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s));
 
 /** ডকুমেন্ট নম্বর: S-000123, P-000045 ইত্যাদি (পুরনো নম্বর থাকলে সেটাই) */
-export function docNo(prefix: "S" | "P" | "SR" | "PR" | "T" | "ADJ", id: number, legacyNo?: string | null) {
+export function docNo(prefix: string, id: number, legacyNo?: string | null) {
   return legacyNo || `${prefix}-${String(id).padStart(6, "0")}`;
 }
 

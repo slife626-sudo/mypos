@@ -41,6 +41,19 @@ export function ResourceForm({ res, lang, action, values, refs, selfId, labels }
             </div>
           );
         }
+        if (f.type === "enum") {
+          return (
+            <div key={f.name}>
+              <label className="label" htmlFor={id}>{label}</label>
+              <select id={id} name={f.name} defaultValue={(val as string) ?? ""} required={f.required} className="input">
+                <option value="">{labels.none}</option>
+                {f.options?.map((o) => (
+                  <option key={o.value} value={o.value}>{tr(o.label, lang)}</option>
+                ))}
+              </select>
+            </div>
+          );
+        }
         if (f.type === "select") {
           const opts = (refs[f.name] ?? []).filter((o) => f.ref !== res.key || o.id !== selfId);
           return (

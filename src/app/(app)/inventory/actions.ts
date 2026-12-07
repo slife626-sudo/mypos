@@ -64,7 +64,7 @@ export async function createAdjustment(_prev: ActionState, fd: FormData): Promis
   const aStock: BatchItem<"pg">[] = aRows.length ? [db.insert(stockMovements).values(aRows)] : [];
   await db.batch(
     asBatch([
-      db.insert(stockAdjustments).values({ id, docDate: d.docDate, warehouseId: d.warehouseId, note: d.note, createdBy: user.id }),
+      db.insert(stockAdjustments).values({ id, docDate: d.docDate, warehouseId: d.warehouseId, kind: d.adjustKind, note: d.note, createdBy: user.id }),
       db.insert(stockAdjustmentLines).values(d.lines.map((l) => ({ adjustmentId: id, itemId: l.itemId, qty: l.qty, unitCost: l.unitPrice }))),
       ...aStock,
     ]),

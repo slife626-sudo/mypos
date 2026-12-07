@@ -43,6 +43,21 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     recent = rr.rows as typeof recent;
   }
 
+  if (can("reports.view")) {
+    // নগদ/ব্যাংকে কত আছে, কাস্টমারের কাছে কত পাওনা, সাপ্লায়ারকে কত দেনা
+    const r = await db.execute(sql`
+      select coalesce(sum(l.debit - l.credit) filter (where a.is_cash), 0)::text as cash,
+             coalesce(sum(l.debit - l.credit) filter (where a.sys_key = 'ar'), 0)::text as ar,
+             coalesce(sum(l.credit - l.debit) filter (where a.sys_key = 'ap'), 0)::text as ap
+      from journal_lines l join accounts a on a.id = l.account_id`);
+    const b = r.rows[0] as { cash: string; ar: string; ap: string };
+    cards.push(
+      { label: bn ? "নগদ ও ব্যাংকে আছে" : "Cash & bank", value: money(b.cash, lang), href: "/reports/cash-book", tone: "green" },
+      { label: bn ? "কাস্টমারের কাছে পাওনা" : "Receivable", value: money(b.ar, lang), href: "/reports/dues?type=customer", tone: "red" },
+      { label: bn ? "সাপ্লায়ারকে দেনা" : "Payable", value: money(b.ap, lang), href: "/reports/dues?type=supplier", tone: "amber" },
+    );
+  }
+
   if (can("inventory.view")) {
     const whs = await allowedWarehouses(user);
     if (whs.length) {
@@ -72,6 +87,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     { href: "/purchases/new", perm: "purchases.create", label: bn ? "📦 নতুন ক্রয়" : "📦 New purchase" },
     { href: "/inventory", perm: "inventory.view", label: bn ? "📊 স্টক" : "📊 Stock" },
     { href: "/inventory/adjustments/new", perm: "inventory.adjust", label: bn ? "⚖️ স্টক সমন্বয়" : "⚖️ Adjust stock" },
+    { href: "/vouchers/new?kind=receive", perm: "vouchers.create", label: bn ? "💰 আদায়" : "💰 Receive" },
+    { href: "/vouchers/new?kind=expense", perm: "vouchers.create", label: bn ? "💳 খরচ" : "💳 Expense" },
   ].filter((q) => can(q.perm));
 
   return (

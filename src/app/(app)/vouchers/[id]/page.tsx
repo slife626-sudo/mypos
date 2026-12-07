@@ -1,0 +1,122 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { and, eq } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { db } from "@/db";
+import { accounts, customers, suppliers, users, vouchers } from "@/db/schema";
+import { requirePerm } from "@/lib/auth";
+import { isVoucherKind, VOUCHER_KINDS } from "@/lib/accounting";
+import { docNo, fmtDate } from "@/lib/docs";
+import { getT, money, tr } from "@/lib/i18n";
+import { ConfirmButton } from "@/components/ConfirmButton";
+import { Flash } from "@/components/Flash";
+import { PrintButton } from "@/components/PrintButton";
+import { voidVoucher } from "../actions";
+
+export default async function VoucherView({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string }> }) {
+  const user = await requirePerm("vouchers.view");
+  const id = Number((await params).id);
+  if (!Number.isInteger(id) || id <= 0) notFound();
+  const { lang } = await getT();
+  const bn = lang === "bn";
+  const sp = await searchParams;
+
+  const acc = alias(accounts, "acc");
+  const ctr = alias(accounts, "ctr");
+  const [row] = await db
+    .select({
+      v: vouchers,
+      account: acc.name,
+      accountBn: acc.nameBn,
+      counter: ctr.name,
+      counterBn: ctr.nameBn,
+      customer: customers.name,
+      customerPhone: customers.phone,
+      supplier: suppliers.name,
+      by: users.fullName,
+    })
+    .from(vouchers)
+    .innerJoin(acc, eq(acc.id, vouchers.accountId))
+    .leftJoin(ctr, eq(ctr.id, vouchers.counterAccountId))
+    .leftJoin(customers, and(eq(vouchers.partyType, "customer"), eq(customers.id, vouchers.partyId)))
+    .leftJoin(suppliers, and(eq(vouchers.partyType, "supplier"), eq(suppliers.id, vouchers.partyId)))
+    .leftJoin(users, eq(users.id, vouchers.createdBy))
+    .where(eq(vouchers.id, id));
+  if (!row || !isVoucherKind(row.v.kind)) notFound();
+  const v = row.v;
+  const meta = VOUCHER_KINDS[row.v.kind as keyof typeof VOUCHER_KINDS];
+  const nm = (en: string | null, b: string | null) => (bn && b ? b : en) ?? "";
+  const voided = v.status === "void";
+  const ok = { saved: bn ? "সেভ হয়েছে" : "Saved", voided: bn ? "ভাউচার বাতিল হয়েছে" : "Voucher voided" }[sp.ok ?? ""];
+
+  return (
+    <div className="space-y-4">
+      <div className="no-print flex items-center gap-2">
+        <Link href={`/vouchers?kind=${v.kind}`} className="text-sm text-brand hover:underline">← {tr(meta.label, lang)}</Link>
+        <div className="ml-auto flex gap-2">
+          <PrintButton label={bn ? "প্রিন্ট" : "Print"} />
+          {user.perms.has("vouchers.create") && (
+            <Link href={`/vouchers/new?kind=${v.kind}`} className="btn-outline">+ {bn ? "আরেকটা" : "Another"}</Link>
+          )}
+          {!voided && user.perms.has("vouchers.void") && (
+            <form action={voidVoucher.bind(null, id)}>
+              <ConfirmButton message={bn ? "এই ভাউচার বাতিল করবেন? হিসাব থেকে উঠে যাবে।" : "Void this voucher?"}>{bn ? "বাতিল" : "Void"}</ConfirmButton>
+            </form>
+          )}
+        </div>
+      </div>
+      <div className="no-print">
+        <Flash ok={ok} />
+      </div>
+
+      <div className="card max-w-2xl space-y-4">
+        <div className="flex justify-between">
+          <div>
+            <div className="text-lg font-bold">{tr(meta.label, lang)}</div>
+            <div className="text-sm text-gray-500">{docNo(meta.prefix, v.id)}</div>
+          </div>
+          <div className="text-right">
+            <div>{fmtDate(v.docDate, lang)}</div>
+            {voided && <div className="mt-1 inline-block rounded bg-red-100 px-2 py-0.5 text-sm font-bold text-red-700">{bn ? "বাতিল" : "VOID"}</div>}
+          </div>
+        </div>
+        <table className="w-full text-sm">
+          <tbody className="[&_td]:py-1.5 [&_td:first-child]:w-44 [&_td:first-child]:text-gray-500">
+            {meta.party && (
+              <tr>
+                <td>{meta.party === "customer" ? (bn ? "কাস্টমার" : "Customer") : bn ? "সাপ্লায়ার" : "Supplier"}</td>
+                <td className="font-medium">
+                  {row.customer ?? row.supplier} {row.customerPhone && <span className="text-gray-500">· {row.customerPhone}</span>}
+                </td>
+              </tr>
+            )}
+            {meta.counterLabel && (
+              <tr>
+                <td>{tr(meta.counterLabel, lang)}</td>
+                <td className="font-medium">{nm(row.counter, row.counterBn)}</td>
+              </tr>
+            )}
+            <tr>
+              <td>{tr(meta.accountLabel, lang)}</td>
+              <td className="font-medium">{nm(row.account, row.accountBn)}</td>
+            </tr>
+            <tr>
+              <td>{bn ? "টাকা" : "Amount"}</td>
+              <td className="text-xl font-bold tabular-nums">{money(v.amount, lang)}</td>
+            </tr>
+            {v.note && (
+              <tr>
+                <td>{bn ? "নোট" : "Note"}</td>
+                <td>{v.note}</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+        <p className="text-xs text-gray-400">
+          {bn ? "তৈরি করেছেন: " : "Created by: "}
+          {row.by ?? "—"}
+        </p>
+      </div>
+    </div>
+  );
+}

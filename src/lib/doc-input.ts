@@ -28,6 +28,7 @@ export type ParsedDoc = {
   supplierRef: string | null;
   paymentMethod: string;
   note: string | null;
+  adjustKind: "opening" | "adjust";
   lines: ParsedLine[];
   subtotal: string;
   discount: string;
@@ -138,6 +139,7 @@ export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): 
       supplierRef: mode === "purchase" ? str(p.supplierRef, 64) : null,
       paymentMethod: METHODS.has(String(p.paymentMethod)) ? String(p.paymentMethod) : "cash",
       note: str(p.note, 2000),
+      adjustKind: p.adjustKind === "opening" ? "opening" : "adjust",
       lines,
       subtotal: moneyStr(subtotal),
       discount: moneyStr(discount),

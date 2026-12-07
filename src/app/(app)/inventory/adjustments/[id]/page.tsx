@@ -35,7 +35,9 @@ export default async function AdjustmentView({ params, searchParams }: { params:
         <div className="flex justify-between">
           <div>
             <div className="text-lg font-bold">{docNo("ADJ", id)}</div>
-            <div className="text-sm text-gray-600">{row.warehouse}</div>
+            <div className="text-sm text-gray-600">
+              {row.warehouse} · {row.a.kind === "opening" ? (bn ? "ওপেনিং স্টক" : "Opening stock") : bn ? "স্টক সমন্বয়" : "Adjustment"}
+            </div>
           </div>
           <div className="text-right text-sm">
             <div>{fmtDate(row.a.docDate, lang)}</div>

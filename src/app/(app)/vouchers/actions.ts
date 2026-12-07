@@ -1,0 +1,84 @@
+"use server";
+
+import { and, eq, inArray } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { db } from "@/db";
+import { accounts, customers, suppliers, vouchers } from "@/db/schema";
+import { requirePerm } from "@/lib/auth";
+import { moneyStr, parseMoney } from "@/lib/amount";
+import { isDate } from "@/lib/docs";
+import { isVoucherKind, VOUCHER_KINDS } from "@/lib/accounting";
+import { getT } from "@/lib/i18n";
+import type { ActionState } from "@/components/DocEditor";
+
+const M = {
+  kind: { bn: "ভাউচারের ধরন সঠিক নয়", en: "Invalid voucher kind" },
+  date: { bn: "সঠিক তারিখ দিন", en: "Enter a valid date" },
+  amount: { bn: "সঠিক টাকার পরিমাণ দিন (০-এর বেশি)", en: "Enter an amount greater than 0" },
+  account: { bn: "নগদ/ব্যাংক হিসাব বাছুন", en: "Select a cash/bank account" },
+  counter: { bn: "খাত বাছুন", en: "Select the head / destination" },
+  same: { bn: "একই হিসাবে ট্রান্সফার করা যায় না", en: "From and To must differ" },
+  party: { bn: "কাস্টমার/সাপ্লায়ার বাছুন", en: "Select the customer/supplier" },
+};
+
+export async function createVoucher(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const user = await requirePerm("vouchers.create");
+  const { lang } = await getT();
+  const kind = String(fd.get("kind") ?? "");
+  if (!isVoucherKind(kind)) return { error: M.kind[lang] };
+  const meta = VOUCHER_KINDS[kind];
+
+  const docDate = String(fd.get("docDate") ?? "");
+  if (!isDate(docDate)) return { error: M.date[lang] };
+  const amount = parseMoney(fd.get("amount"));
+  if (amount === null || amount <= 0n) return { error: M.amount[lang] };
+  const accountId = Number(fd.get("accountId"));
+  const counterId = Number(fd.get("counterAccountId")) || null;
+  const partyId = Number(fd.get("partyId")) || null;
+  const note = String(fd.get("note") ?? "").trim().slice(0, 2000) || null;
+
+  // নগদ/ব্যাংক হিসাব যাচাই
+  const ids = [accountId, ...(counterId ? [counterId] : [])].filter((n) => Number.isInteger(n) && n > 0);
+  const accts = ids.length ? await db.select().from(accounts).where(and(inArray(accounts.id, ids), eq(accounts.active, true))) : [];
+  const acc = accts.find((a) => a.id === accountId);
+  if (!acc || !acc.isCash) return { error: M.account[lang] };
+
+  if (meta.counter) {
+    const c = accts.find((a) => a.id === counterId);
+    if (!c) return { error: M.counter[lang] };
+    const ok = meta.counter.includes("cash") ? c.isCash : !c.isCash && meta.counter.includes(c.type as "expense" | "income");
+    if (!ok) return { error: M.counter[lang] };
+    if (kind === "transfer" && c.id === acc.id) return { error: M.same[lang] };
+  }
+  if (meta.party) {
+    const t = meta.party === "customer" ? customers : suppliers;
+    const [p] = partyId ? await db.select({ id: t.id }).from(t).where(eq(t.id, partyId)) : [];
+    if (!p) return { error: M.party[lang] };
+  }
+
+  const [row] = await db
+    .insert(vouchers)
+    .values({
+      docDate,
+      kind,
+      accountId,
+      counterAccountId: meta.counter ? counterId : null,
+      partyType: meta.party,
+      partyId: meta.party ? partyId : null,
+      amount: moneyStr(amount),
+      note,
+      createdBy: user.id,
+    })
+    .returning({ id: vouchers.id });
+  revalidatePath("/vouchers");
+  redirect(`/vouchers/${row.id}?ok=saved`);
+}
+
+/** ভাউচার বাতিল — হিসাব থেকে উঠে যায়, রেকর্ড থেকে যায় */
+export async function voidVoucher(id: number) {
+  await requirePerm("vouchers.void");
+  await db.update(vouchers).set({ status: "void", updatedAt: new Date() }).where(eq(vouchers.id, id));
+  revalidatePath("/vouchers");
+  redirect(`/vouchers/${id}?ok=voided`);
+}

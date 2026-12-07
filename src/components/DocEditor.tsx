@@ -28,6 +28,7 @@ export type EditorInitial = {
   paid?: string;
   paymentMethod?: string;
   note?: string;
+  adjustKind?: "opening" | "adjust";
   lines: EditorLine[];
 };
 
@@ -97,6 +98,7 @@ export function DocEditor({
   const [paidTouched, setPaidTouched] = useState(Boolean(initial.paid && initial.lines.length));
   const [method, setMethod] = useState(initial.paymentMethod ?? "cash");
   const [note, setNote] = useState(initial.note ?? "");
+  const [adjustKind, setAdjustKind] = useState<"opening" | "adjust">(initial.adjustKind ?? "adjust");
   const [lines, setLines] = useState<EditorLine[]>(initial.lines);
   const [lineWh, setLineWh] = useState<number | null>(initial.warehouseId ?? warehouses[0]?.id ?? null);
 
@@ -219,6 +221,7 @@ export function DocEditor({
     paid,
     paymentMethod: method,
     note,
+    adjustKind,
     lines: lines.map((l) => ({ itemId: l.itemId, qty: l.qty, price: l.price, discount: l.discount })),
   });
 
@@ -244,6 +247,15 @@ export function DocEditor({
             ))}
           </select>
         </div>
+        {mode === "adjust" && (
+          <div className="md:col-span-2">
+            <label className="label">{lang === "bn" ? "ধরন" : "Kind"}</label>
+            <select value={adjustKind} onChange={(e) => setAdjustKind(e.target.value as "opening" | "adjust")} className="input">
+              <option value="adjust">{lang === "bn" ? "স্টক সমন্বয় (গণনার পর কম/বেশি, নষ্ট, হারানো)" : "Adjustment (count difference, damage, loss)"}</option>
+              <option value="opening">{lang === "bn" ? "ওপেনিং স্টক (শুরুর মজুদ)" : "Opening stock"}</option>
+            </select>
+          </div>
+        )}
         {mode === "transfer" && (
           <div>
             <label className="label">{t.to}</label>
