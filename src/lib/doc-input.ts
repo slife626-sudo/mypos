@@ -1,0 +1,148 @@
+import { and, eq, inArray } from "drizzle-orm";
+import { db } from "@/db";
+import { items } from "@/db/schema";
+import { isDate } from "./docs";
+import { moneyStr, mulQtyPrice, parseMoney, parseQty, qtyStr } from "./amount";
+import type { Lang } from "./i18n-core";
+
+export type DocMode = "sale" | "purchase" | "transfer" | "adjust";
+
+export type ParsedLine = {
+  itemId: number;
+  qtyMilli: bigint;
+  qty: string;
+  unitPrice: string;
+  pricePaisa: bigint;
+  discount: string;
+  lineTotalPaisa: bigint;
+  lineTotal: string;
+  /** আইটেমের বর্তমান ক্রয়মূল্য (বিক্রির লাভ হিসাবের জন্য) */
+  itemCost: string;
+};
+
+export type ParsedDoc = {
+  docDate: string;
+  warehouseId: number;
+  toWarehouseId: number | null;
+  partyId: number | null;
+  supplierRef: string | null;
+  paymentMethod: string;
+  note: string | null;
+  lines: ParsedLine[];
+  subtotal: string;
+  discount: string;
+  total: string;
+  paid: string;
+};
+
+const MSG = {
+  bad: { bn: "ফর্মের তথ্য পড়া যায়নি, পেইজ রিফ্রেশ করে আবার চেষ্টা করুন", en: "Could not read the form; refresh and try again" },
+  date: { bn: "সঠিক তারিখ দিন", en: "Enter a valid date" },
+  wh: { bn: "ওয়্যারহাউস বাছুন", en: "Select a warehouse" },
+  toWh: { bn: "আলাদা একটা গন্তব্য ওয়্যারহাউস বাছুন", en: "Select a different destination warehouse" },
+  noLines: { bn: "অন্তত একটা আইটেম যোগ করুন", en: "Add at least one item" },
+  tooMany: { bn: "একটা ডকুমেন্টে সর্বোচ্চ ৫০০ লাইন", en: "At most 500 lines per document" },
+  qty: { bn: "লাইন {n}: সঠিক পরিমাণ দিন", en: "Line {n}: enter a valid quantity" },
+  price: { bn: "লাইন {n}: সঠিক দাম দিন", en: "Line {n}: enter a valid price" },
+  lineDisc: { bn: "লাইন {n}: ছাড় লাইনের মোটের চেয়ে বেশি হতে পারে না", en: "Line {n}: discount cannot exceed the line amount" },
+  item: { bn: "একটা আইটেম পাওয়া যায়নি বা নিষ্ক্রিয়", en: "An item was not found or is inactive" },
+  disc: { bn: "ছাড় সঠিক নয় বা সাবটোটালের চেয়ে বেশি", en: "Discount is invalid or larger than the subtotal" },
+  paid: { bn: "পরিশোধের পরিমাণ সঠিক নয়", en: "Paid amount is invalid" },
+  whAccess: { bn: "এই ওয়্যারহাউসে কাজ করার অনুমতি আপনার নেই", en: "You are not assigned to this warehouse" },
+};
+export type DocMsgKey = keyof typeof MSG;
+export const docMsg = (k: DocMsgKey, lang: Lang, line?: number) => MSG[k][lang].replace("{n}", String(line ?? ""));
+
+const METHODS = new Set(["cash", "bkash", "nagad", "bank", "card"]);
+const posInt = (v: unknown) => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
+
+/** DocEditor-এর payload যাচাই করে, সব টাকা সার্ভারে নতুন করে হিসাব করে */
+export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): Promise<{ error: string } | { doc: ParsedDoc }> {
+  let p: Record<string, unknown>;
+  try {
+    p = JSON.parse(String(fd.get("payload") ?? ""));
+  } catch {
+    return { error: docMsg("bad", lang) };
+  }
+
+  if (!isDate(p.docDate)) return { error: docMsg("date", lang) };
+  const warehouseId = posInt(p.warehouseId);
+  if (!warehouseId) return { error: docMsg("wh", lang) };
+  const toWarehouseId = mode === "transfer" ? posInt(p.toWarehouseId) : null;
+  if (mode === "transfer" && (!toWarehouseId || toWarehouseId === warehouseId)) return { error: docMsg("toWh", lang) };
+
+  const rawLines = Array.isArray(p.lines) ? (p.lines as Record<string, unknown>[]) : [];
+  if (!rawLines.length) return { error: docMsg("noLines", lang) };
+  if (rawLines.length > 500) return { error: docMsg("tooMany", lang) };
+
+  const hasMoney = mode === "sale" || mode === "purchase";
+  const hasPrice = mode !== "transfer";
+
+  const lines: ParsedLine[] = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    const r = rawLines[i];
+    const itemId = posInt(r.itemId);
+    const qtyMilli = parseQty(r.qty);
+    if (!itemId || qtyMilli === null || qtyMilli === 0n || (mode !== "adjust" && qtyMilli < 0n)) {
+      return { error: docMsg("qty", lang, i + 1) };
+    }
+    const pricePaisa = hasPrice ? parseMoney(r.price) : 0n;
+    if (pricePaisa === null || pricePaisa < 0n) return { error: docMsg("price", lang, i + 1) };
+    const discPaisa = hasMoney ? parseMoney(r.discount) : 0n;
+    const gross = mulQtyPrice(qtyMilli, pricePaisa);
+    if (discPaisa === null || discPaisa < 0n || discPaisa > gross) return { error: docMsg("lineDisc", lang, i + 1) };
+    const lineTotalPaisa = hasMoney ? gross - discPaisa : gross;
+    lines.push({
+      itemId,
+      qtyMilli,
+      qty: qtyStr(qtyMilli),
+      unitPrice: moneyStr(pricePaisa),
+      pricePaisa,
+      discount: moneyStr(discPaisa),
+      lineTotalPaisa,
+      lineTotal: moneyStr(lineTotalPaisa),
+      itemCost: "0",
+    });
+  }
+
+  // আইটেম আছে ও সক্রিয় কিনা, আর বর্তমান ক্রয়মূল্য
+  const ids = [...new Set(lines.map((l) => l.itemId))];
+  const found = await db
+    .select({ id: items.id, cost: items.purchasePrice })
+    .from(items)
+    .where(and(inArray(items.id, ids), eq(items.active, true)));
+  if (found.length !== ids.length) return { error: docMsg("item", lang) };
+  const cost = new Map(found.map((f) => [f.id, f.cost]));
+  for (const l of lines) l.itemCost = String(cost.get(l.itemId) ?? "0");
+
+  const subtotal = lines.reduce((s, l) => s + l.lineTotalPaisa, 0n);
+  const discount = hasMoney ? parseMoney(p.discount) : 0n;
+  if (discount === null || discount < 0n || discount > subtotal) return { error: docMsg("disc", lang) };
+  const total = subtotal - discount;
+  const paidIn = hasMoney ? parseMoney(p.paid) : 0n;
+  if (paidIn === null || paidIn < 0n) return { error: docMsg("paid", lang) };
+  // বেশি দিলে বাকিটা ফেরত (change) — রেকর্ডে মোটের বেশি পরিশোধ রাখা হয় না
+  const paid = paidIn > total ? total : paidIn;
+
+  const str = (v: unknown, max: number) => {
+    const s = String(v ?? "").trim().slice(0, max);
+    return s || null;
+  };
+
+  return {
+    doc: {
+      docDate: p.docDate as string,
+      warehouseId,
+      toWarehouseId,
+      partyId: hasMoney ? posInt(p.partyId) : null,
+      supplierRef: mode === "purchase" ? str(p.supplierRef, 64) : null,
+      paymentMethod: METHODS.has(String(p.paymentMethod)) ? String(p.paymentMethod) : "cash",
+      note: str(p.note, 2000),
+      lines,
+      subtotal: moneyStr(subtotal),
+      discount: moneyStr(discount),
+      total: moneyStr(total),
+      paid: moneyStr(paid),
+    },
+  };
+}

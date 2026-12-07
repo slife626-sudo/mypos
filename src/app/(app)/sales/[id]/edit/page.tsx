@@ -1,0 +1,77 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { asc, eq } from "drizzle-orm";
+import { db } from "@/db";
+import { saleLines, saleReturns, sales } from "@/db/schema";
+import { requirePerm } from "@/lib/auth";
+import { prettyQty } from "@/lib/amount";
+import { allowedWarehouses, docNo, itemInfo, partyOptions } from "@/lib/docs";
+import { getT } from "@/lib/i18n";
+import { DocEditor } from "@/components/DocEditor";
+import { updateSale } from "../../actions";
+
+export default async function EditSale({ params }: { params: Promise<{ id: string }> }) {
+  const user = await requirePerm("sales.modify");
+  const id = Number((await params).id);
+  if (!Number.isInteger(id) || id <= 0) notFound();
+  const { lang } = await getT();
+  const bn = lang === "bn";
+
+  const [[s], lines, [ret]] = await Promise.all([
+    db.select().from(sales).where(eq(sales.id, id)),
+    db.select().from(saleLines).where(eq(saleLines.saleId, id)).orderBy(asc(saleLines.id)),
+    db.select({ id: saleReturns.id }).from(saleReturns).where(eq(saleReturns.saleId, id)).limit(1),
+  ]);
+  if (!s) notFound();
+  if (s.status !== "posted" || ret) {
+    return (
+      <p className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+        {bn ? "বাতিল বা ফেরত থাকা ইনভয়েস পরিবর্তন করা যায় না। " : "Voided invoices or invoices with returns cannot be modified. "}
+        <Link href={`/sales/${id}`} className="underline">{docNo("S", id, s.legacyNo)}</Link>
+      </p>
+    );
+  }
+
+  const [warehouses, parties, info] = await Promise.all([
+    allowedWarehouses(user),
+    partyOptions("customer"),
+    itemInfo(lines.map((l) => l.itemId)),
+  ]);
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-xl font-bold">
+        {bn ? "বিক্রয় পরিবর্তন" : "Modify sale"} — {docNo("S", id, s.legacyNo)}
+      </h1>
+      <DocEditor
+        mode="sale"
+        lang={lang}
+        action={updateSale.bind(null, id)}
+        warehouses={warehouses}
+        parties={parties}
+        initial={{
+          docDate: s.docDate,
+          warehouseId: s.warehouseId,
+          partyId: s.customerId,
+          discount: String(Number(s.discount)),
+          paid: String(Number(s.paid)),
+          paymentMethod: s.paymentMethod,
+          note: s.note ?? "",
+          lines: lines.map((l) => {
+            const it = info.get(l.itemId);
+            return {
+              itemId: l.itemId,
+              sku: it?.sku ?? "",
+              name: it?.name ?? "",
+              unit: it?.unit ?? "",
+              qty: prettyQty(l.qty),
+              price: String(Number(l.unitPrice)),
+              discount: String(Number(l.discount)),
+              stock: null,
+            };
+          }),
+        }}
+      />
+    </div>
+  );
+}

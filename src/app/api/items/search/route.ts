@@ -1,0 +1,39 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { sql } from "drizzle-orm";
+import { db } from "@/db";
+import { getCurrentUser } from "@/lib/auth";
+import { likeEscape } from "@/lib/crud";
+import type { ItemHit } from "@/lib/item-hit";
+
+const ALLOWED = ["sales.create", "sales.modify", "purchases.create", "transfers.manage", "inventory.adjust", "inventory.view"];
+
+
+/**
+ * GET /api/items/search?q=...&wh=1
+ * বারকোড/SKU/ISBN হুবহু মিললে সেটা আগে, তারপর নামে আংশিক মিল। সাথে ওই ওয়্যারহাউসের স্টক।
+ */
+export async function GET(req: NextRequest) {
+  const user = await getCurrentUser();
+  if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!ALLOWED.some((p) => user.perms.has(p))) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+
+  const q = (req.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 100);
+  const wh = Number(req.nextUrl.searchParams.get("wh")) || 0;
+  if (!q) return NextResponse.json({ items: [] });
+  const like = `%${likeEscape(q)}%`;
+
+  const res = await db.execute(sql`
+    select i.id, i.sku, i.barcode, i.name, i.name_bn as "nameBn", i.unit,
+           i.sale_price as "salePrice", i.purchase_price as "purchasePrice",
+           coalesce((select sum(m.qty) from stock_movements m
+                     where m.item_id = i.id and m.warehouse_id = ${wh}), 0)::text as stock
+    from items i
+    where i.active
+      and (i.barcode = ${q} or i.sku = ${q} or i.isbn = ${q}
+           or i.name ilike ${like} or i.name_bn ilike ${like} or i.sku ilike ${like})
+    order by (i.barcode = ${q} or i.sku = ${q} or i.isbn = ${q}) desc nulls last, i.name
+    limit 20
+  `);
+
+  return NextResponse.json({ items: res.rows as ItemHit[] }, { headers: { "Cache-Control": "no-store" } });
+}

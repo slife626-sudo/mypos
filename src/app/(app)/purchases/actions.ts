@@ -1,0 +1,133 @@
+"use server";
+
+import { eq } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import type { BatchItem } from "drizzle-orm/batch";
+import { db } from "@/db";
+import { items, purchaseLines, purchaseReturnLines, purchaseReturns, purchases, stockMovements } from "@/db/schema";
+import { requirePerm } from "@/lib/auth";
+import { moneyStr, parseMoney, qtyStr, ratio } from "@/lib/amount";
+import { canUseWarehouse, nextIds } from "@/lib/docs";
+import { docMsg, parseDocPayload } from "@/lib/doc-input";
+import { asBatch, parseReturnPayload, partyExists, returnedSoFar } from "@/lib/doc-actions";
+import { getT } from "@/lib/i18n";
+import type { ActionState } from "@/components/DocEditor";
+
+const M = {
+  supplier: { bn: "সাপ্লায়ার পাওয়া যায়নি বা নিষ্ক্রিয়", en: "Supplier not found or inactive" },
+  notFound: { bn: "ক্রয় পাওয়া যায়নি", en: "Purchase not found" },
+};
+
+export async function createPurchase(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const user = await requirePerm("purchases.create");
+  const { lang } = await getT();
+  const parsed = await parseDocPayload(fd, "purchase", lang);
+  if ("error" in parsed) return parsed;
+  const d = parsed.doc;
+  if (!(await canUseWarehouse(user, d.warehouseId))) return { error: docMsg("whAccess", lang) };
+  if (!(await partyExists("supplier", d.partyId))) return { error: M.supplier[lang] };
+
+  // প্রতি এককের আসল খরচ = লাইনের মোট ÷ পরিমাণ, তারপর ইনভয়েসের ছাড় অনুপাতে
+  const subtotal = parseMoney(d.subtotal)!;
+  const total = parseMoney(d.total)!;
+  const unitCost = d.lines.map((l) => {
+    const perUnit = ratio(l.lineTotalPaisa, 1000n, l.qtyMilli);
+    return moneyStr(subtotal > 0n ? ratio(perUnit, total, subtotal) : perUnit);
+  });
+
+  const [id] = await nextIds("purchases");
+  const ops: BatchItem<"pg">[] = [
+    db.insert(purchases).values({
+      id,
+      docDate: d.docDate,
+      warehouseId: d.warehouseId,
+      supplierId: d.partyId,
+      supplierRef: d.supplierRef,
+      subtotal: d.subtotal,
+      discount: d.discount,
+      total: d.total,
+      paid: d.paid,
+      paymentMethod: d.paymentMethod,
+      note: d.note,
+      createdBy: user.id,
+    }),
+    db.insert(purchaseLines).values(
+      d.lines.map((l) => ({
+        purchaseId: id,
+        itemId: l.itemId,
+        qty: l.qty,
+        unitPrice: l.unitPrice,
+        discount: l.discount,
+        lineTotal: l.lineTotal,
+      })),
+    ),
+    db.insert(stockMovements).values(
+      d.lines.map((l, i) => ({
+        itemId: l.itemId,
+        warehouseId: d.warehouseId,
+        qty: l.qty,
+        unitCost: unitCost[i],
+        refType: "purchase",
+        refId: id,
+        docDate: d.docDate,
+      })),
+    ),
+  ];
+  // আইটেমের ক্রয়মূল্য সর্বশেষ কেনা দামে হালনাগাদ
+  const latest = new Map<number, string>();
+  d.lines.forEach((l, i) => latest.set(l.itemId, unitCost[i]));
+  for (const [itemId, cost] of latest) {
+    ops.push(db.update(items).set({ purchasePrice: cost, updatedAt: new Date() }).where(eq(items.id, itemId)));
+  }
+
+  await db.batch(asBatch(ops));
+  revalidatePath("/purchases");
+  redirect(`/purchases/${id}?ok=saved`);
+}
+
+export async function createPurchaseReturn(purchaseId: number, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const user = await requirePerm("purchases.return");
+  const { lang } = await getT();
+  const [p] = await db.select().from(purchases).where(eq(purchases.id, purchaseId));
+  if (!p) return { error: M.notFound[lang] };
+  if (!(await canUseWarehouse(user, p.warehouseId))) return { error: docMsg("whAccess", lang) };
+
+  const lines = await db.select().from(purchaseLines).where(eq(purchaseLines.purchaseId, purchaseId)).orderBy(purchaseLines.id);
+  const returned = await returnedSoFar("purchase_return_lines", lines.map((l) => l.id));
+  const parsed = parseReturnPayload(fd, lang, { lines, subtotal: p.subtotal, total: p.total }, returned);
+  if ("error" in parsed) return parsed;
+  const r = parsed.ret;
+
+  const [rid] = await nextIds("purchase_returns");
+  await db.batch(
+    asBatch([
+      db.insert(purchaseReturns).values({
+        id: rid,
+        purchaseId,
+        docDate: r.docDate,
+        warehouseId: p.warehouseId,
+        note: r.note,
+        total: r.total,
+        refunded: r.refunded,
+        createdBy: user.id,
+      }),
+      db.insert(purchaseReturnLines).values(
+        r.lines.map((l) => ({ returnId: rid, purchaseLineId: l.sourceLineId, itemId: l.itemId, qty: l.qty, amount: l.amount })),
+      ),
+      db.insert(stockMovements).values(
+        r.lines.map((l) => ({
+          itemId: l.itemId,
+          warehouseId: p.warehouseId,
+          qty: qtyStr(-l.qtyMilli),
+          unitCost: moneyStr(l.qtyMilli > 0n ? ratio(parseMoney(l.amount)!, 1000n, l.qtyMilli) : 0n),
+          refType: "purchase_return",
+          refId: rid,
+          docDate: r.docDate,
+        })),
+      ),
+    ]),
+  );
+  revalidatePath("/purchases");
+  redirect(`/purchases/${purchaseId}?ok=returned`);
+}

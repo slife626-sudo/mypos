@@ -7,6 +7,7 @@ import {
   boolean,
   numeric,
   timestamp,
+  date,
   primaryKey,
   index,
   uniqueIndex,
@@ -273,4 +274,260 @@ export const suppliers = pgTable(
     index("suppliers_name_idx").on(t.name),
     index("suppliers_legacy_idx").on(t.legacyId),
   ],
+);
+
+/* ═══════════════ ধাপ ২: ক্রয়, বিক্রয়, ইনভেন্টরি ═══════════════ */
+
+const money = (name: string) => numeric(name, { precision: 14, scale: 2 }).default("0").notNull();
+const qty = (name: string) => numeric(name, { precision: 12, scale: 3 }).notNull();
+
+/**
+ * স্টক লেজার — স্টকের একমাত্র উৎস।
+ * প্রতিটা ক্রয়, বিক্রয়, রিটার্ন, ট্রান্সফার, অ্যাডজাস্টমেন্ট এখানে +/− লাইন লেখে।
+ * বর্তমান স্টক = SUM(qty) (আইটেম ও ওয়্যারহাউস ধরে)।
+ */
+export const stockMovements = pgTable(
+  "stock_movements",
+  {
+    id: serial("id").primaryKey(),
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "restrict" }),
+    warehouseId: integer("warehouse_id")
+      .notNull()
+      .references(() => warehouses.id, { onDelete: "restrict" }),
+    qty: qty("qty"),
+    unitCost: money("unit_cost"),
+    /** sale | sale_return | purchase | purchase_return | transfer | adjust */
+    refType: varchar("ref_type", { length: 20 }).notNull(),
+    refId: integer("ref_id").notNull(),
+    docDate: date("doc_date").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("stock_movements_item_wh_idx").on(t.itemId, t.warehouseId),
+    index("stock_movements_ref_idx").on(t.refType, t.refId),
+    index("stock_movements_wh_idx").on(t.warehouseId),
+  ],
+);
+
+const docHeader = () => ({
+  docDate: date("doc_date").notNull(),
+  warehouseId: integer("warehouse_id")
+    .notNull()
+    .references(() => warehouses.id, { onDelete: "restrict" }),
+  note: text("note"),
+  createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+});
+
+export const sales = pgTable(
+  "sales",
+  {
+    id: serial("id").primaryKey(),
+    legacyNo: varchar("legacy_no", { length: 50 }),
+    ...docHeader(),
+    customerId: integer("customer_id").references(() => customers.id, { onDelete: "restrict" }),
+    subtotal: money("subtotal"),
+    discount: money("discount"),
+    total: money("total"),
+    paid: money("paid"),
+    paymentMethod: varchar("payment_method", { length: 20 }).default("cash").notNull(),
+    /** posted | void */
+    status: varchar("status", { length: 10 }).default("posted").notNull(),
+    ...timestamps(),
+  },
+  (t) => [
+    index("sales_date_idx").on(t.docDate),
+    index("sales_customer_idx").on(t.customerId),
+    index("sales_legacy_idx").on(t.legacyNo),
+  ],
+);
+
+export const saleLines = pgTable(
+  "sale_lines",
+  {
+    id: serial("id").primaryKey(),
+    saleId: integer("sale_id")
+      .notNull()
+      .references(() => sales.id, { onDelete: "cascade" }),
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "restrict" }),
+    qty: qty("qty"),
+    unitPrice: money("unit_price"),
+    discount: money("discount"),
+    lineTotal: money("line_total"),
+    /** বিক্রির সময়ের ক্রয়মূল্য — লাভ হিসাবের জন্য */
+    unitCost: money("unit_cost"),
+  },
+  (t) => [index("sale_lines_sale_idx").on(t.saleId), index("sale_lines_item_idx").on(t.itemId)],
+);
+
+export const saleReturns = pgTable(
+  "sale_returns",
+  {
+    id: serial("id").primaryKey(),
+    saleId: integer("sale_id")
+      .notNull()
+      .references(() => sales.id, { onDelete: "restrict" }),
+    ...docHeader(),
+    total: money("total"),
+    /** নগদ ফেরত; বাকিটা কাস্টমারের বকেয়া থেকে কমে */
+    refunded: money("refunded"),
+    ...timestamps(),
+  },
+  (t) => [index("sale_returns_sale_idx").on(t.saleId), index("sale_returns_date_idx").on(t.docDate)],
+);
+
+export const saleReturnLines = pgTable(
+  "sale_return_lines",
+  {
+    id: serial("id").primaryKey(),
+    returnId: integer("return_id")
+      .notNull()
+      .references(() => saleReturns.id, { onDelete: "cascade" }),
+    saleLineId: integer("sale_line_id")
+      .notNull()
+      .references(() => saleLines.id, { onDelete: "restrict" }),
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "restrict" }),
+    qty: qty("qty"),
+    amount: money("amount"),
+  },
+  (t) => [index("sale_return_lines_return_idx").on(t.returnId), index("sale_return_lines_line_idx").on(t.saleLineId)],
+);
+
+export const purchases = pgTable(
+  "purchases",
+  {
+    id: serial("id").primaryKey(),
+    legacyNo: varchar("legacy_no", { length: 50 }),
+    ...docHeader(),
+    supplierId: integer("supplier_id").references(() => suppliers.id, { onDelete: "restrict" }),
+    /** সাপ্লায়ারের চালান/ইনভয়েস নম্বর */
+    supplierRef: varchar("supplier_ref", { length: 64 }),
+    subtotal: money("subtotal"),
+    discount: money("discount"),
+    total: money("total"),
+    paid: money("paid"),
+    paymentMethod: varchar("payment_method", { length: 20 }).default("cash").notNull(),
+    status: varchar("status", { length: 10 }).default("posted").notNull(),
+    ...timestamps(),
+  },
+  (t) => [index("purchases_date_idx").on(t.docDate), index("purchases_supplier_idx").on(t.supplierId)],
+);
+
+export const purchaseLines = pgTable(
+  "purchase_lines",
+  {
+    id: serial("id").primaryKey(),
+    purchaseId: integer("purchase_id")
+      .notNull()
+      .references(() => purchases.id, { onDelete: "cascade" }),
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "restrict" }),
+    qty: qty("qty"),
+    unitPrice: money("unit_price"),
+    discount: money("discount"),
+    lineTotal: money("line_total"),
+  },
+  (t) => [index("purchase_lines_purchase_idx").on(t.purchaseId), index("purchase_lines_item_idx").on(t.itemId)],
+);
+
+export const purchaseReturns = pgTable(
+  "purchase_returns",
+  {
+    id: serial("id").primaryKey(),
+    purchaseId: integer("purchase_id")
+      .notNull()
+      .references(() => purchases.id, { onDelete: "restrict" }),
+    ...docHeader(),
+    total: money("total"),
+    /** সাপ্লায়ার থেকে নগদ ফেরত পাওয়া */
+    refunded: money("refunded"),
+    ...timestamps(),
+  },
+  (t) => [index("purchase_returns_purchase_idx").on(t.purchaseId)],
+);
+
+export const purchaseReturnLines = pgTable(
+  "purchase_return_lines",
+  {
+    id: serial("id").primaryKey(),
+    returnId: integer("return_id")
+      .notNull()
+      .references(() => purchaseReturns.id, { onDelete: "cascade" }),
+    purchaseLineId: integer("purchase_line_id")
+      .notNull()
+      .references(() => purchaseLines.id, { onDelete: "restrict" }),
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "restrict" }),
+    qty: qty("qty"),
+    amount: money("amount"),
+  },
+  (t) => [index("purchase_return_lines_return_idx").on(t.returnId)],
+);
+
+export const transfers = pgTable(
+  "transfers",
+  {
+    id: serial("id").primaryKey(),
+    docDate: date("doc_date").notNull(),
+    fromWarehouseId: integer("from_warehouse_id")
+      .notNull()
+      .references(() => warehouses.id, { onDelete: "restrict" }),
+    toWarehouseId: integer("to_warehouse_id")
+      .notNull()
+      .references(() => warehouses.id, { onDelete: "restrict" }),
+    note: text("note"),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps(),
+  },
+  (t) => [index("transfers_date_idx").on(t.docDate)],
+);
+
+export const transferLines = pgTable(
+  "transfer_lines",
+  {
+    id: serial("id").primaryKey(),
+    transferId: integer("transfer_id")
+      .notNull()
+      .references(() => transfers.id, { onDelete: "cascade" }),
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "restrict" }),
+    qty: qty("qty"),
+  },
+  (t) => [index("transfer_lines_transfer_idx").on(t.transferId)],
+);
+
+/** ওপেনিং স্টক, স্টক গণনার পর সমন্বয়, নষ্ট/হারানো মাল */
+export const stockAdjustments = pgTable(
+  "stock_adjustments",
+  {
+    id: serial("id").primaryKey(),
+    ...docHeader(),
+    ...timestamps(),
+  },
+  (t) => [index("stock_adjustments_date_idx").on(t.docDate)],
+);
+
+export const stockAdjustmentLines = pgTable(
+  "stock_adjustment_lines",
+  {
+    id: serial("id").primaryKey(),
+    adjustmentId: integer("adjustment_id")
+      .notNull()
+      .references(() => stockAdjustments.id, { onDelete: "cascade" }),
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "restrict" }),
+    /** + মানে স্টক বাড়বে, − মানে কমবে */
+    qty: qty("qty"),
+    unitCost: money("unit_cost"),
+  },
+  (t) => [index("stock_adjustment_lines_adj_idx").on(t.adjustmentId)],
 );

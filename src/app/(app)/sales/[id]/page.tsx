@@ -1,0 +1,211 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { asc, eq } from "drizzle-orm";
+import { db } from "@/db";
+import { companies, customers, saleLines, saleReturns, sales, users, warehouses } from "@/db/schema";
+import { requirePerm } from "@/lib/auth";
+import { prettyQty } from "@/lib/amount";
+import { docNo, fmtDate, itemInfo } from "@/lib/docs";
+import { getT, money } from "@/lib/i18n";
+import { ConfirmButton } from "@/components/ConfirmButton";
+import { Flash } from "@/components/Flash";
+import { PrintButton } from "@/components/PrintButton";
+import { voidSale } from "../actions";
+
+const METHOD: Record<string, { bn: string; en: string }> = {
+  cash: { bn: "নগদ", en: "Cash" },
+  bkash: { bn: "বিকাশ", en: "bKash" },
+  nagad: { bn: "নগদ (মোবাইল)", en: "Nagad" },
+  bank: { bn: "ব্যাংক", en: "Bank" },
+  card: { bn: "কার্ড", en: "Card" },
+};
+
+export default async function SaleView({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ ok?: string; err?: string }>;
+}) {
+  const user = await requirePerm("sales.view");
+  const id = Number((await params).id);
+  if (!Number.isInteger(id) || id <= 0) notFound();
+  const { lang } = await getT();
+  const bn = lang === "bn";
+  const sp = await searchParams;
+
+  const [row] = await db
+    .select({
+      s: sales,
+      customer: customers.name,
+      customerPhone: customers.phone,
+      customerAddress: customers.address,
+      warehouse: warehouses.name,
+      company: companies.name,
+      companyPhone: companies.phone,
+      companyAddress: companies.address,
+      createdBy: users.fullName,
+    })
+    .from(sales)
+    .leftJoin(customers, eq(customers.id, sales.customerId))
+    .innerJoin(warehouses, eq(warehouses.id, sales.warehouseId))
+    .innerJoin(companies, eq(companies.id, warehouses.companyId))
+    .leftJoin(users, eq(users.id, sales.createdBy))
+    .where(eq(sales.id, id));
+  if (!row) notFound();
+  const s = row.s;
+
+  const [lines, returns] = await Promise.all([
+    db.select().from(saleLines).where(eq(saleLines.saleId, id)).orderBy(asc(saleLines.id)),
+    db.select().from(saleReturns).where(eq(saleReturns.saleId, id)).orderBy(asc(saleReturns.id)),
+  ]);
+  const info = await itemInfo(lines.map((l) => l.itemId));
+  const voided = s.status === "void";
+  const editable = !voided && returns.length === 0;
+  const due = Number(s.total) - Number(s.paid);
+  const retTotal = returns.reduce((a, r) => a + Number(r.total), 0);
+
+  const ok = { saved: bn ? "সেভ হয়েছে" : "Saved", voided: bn ? "ইনভয়েস বাতিল হয়েছে" : "Invoice voided", returned: bn ? "ফেরত সেভ হয়েছে" : "Return saved" }[
+    sp.ok ?? ""
+  ];
+  const err = sp.err
+    ? bn
+      ? "এই ইনভয়েস পরিবর্তন/বাতিল করা যাবে না (বাতিল, ফেরত আছে, বা ওয়্যারহাউসের অনুমতি নেই)"
+      : "This invoice cannot be changed (voided, has returns, or no warehouse access)"
+    : undefined;
+
+  return (
+    <div className="space-y-4">
+      <div className="no-print flex flex-wrap items-center gap-2">
+        <Link href="/sales" className="text-sm text-brand hover:underline">← {bn ? "বিক্রয় তালিকা" : "Sales"}</Link>
+        <div className="ml-auto flex flex-wrap gap-2">
+          <PrintButton label={bn ? "প্রিন্ট" : "Print"} />
+          {editable && user.perms.has("sales.modify") && (
+            <Link href={`/sales/${id}/edit`} className="btn-outline">{bn ? "পরিবর্তন" : "Modify"}</Link>
+          )}
+          {!voided && user.perms.has("sales.return") && (
+            <Link href={`/sales/${id}/return`} className="btn-outline">{bn ? "ফেরত নিন" : "Return"}</Link>
+          )}
+          {editable && user.perms.has("sales.modify") && (
+            <form action={voidSale.bind(null, id)}>
+              <ConfirmButton message={bn ? "ইনভয়েস বাতিল করবেন? স্টক ফেরত যাবে।" : "Void this invoice? Stock will be restored."}>
+                {bn ? "বাতিল" : "Void"}
+              </ConfirmButton>
+            </form>
+          )}
+        </div>
+      </div>
+      <div className="no-print">
+        <Flash ok={ok} err={err} />
+      </div>
+
+      <div className="card space-y-5">
+        <div className="flex flex-wrap justify-between gap-4">
+          <div>
+            <div className="text-xl font-bold">{row.company}</div>
+            <div className="text-sm text-gray-600">{row.warehouse}</div>
+            {row.companyAddress && <div className="text-sm text-gray-600">{row.companyAddress}</div>}
+            {row.companyPhone && <div className="text-sm text-gray-600">{row.companyPhone}</div>}
+          </div>
+          <div className="text-right">
+            <div className="text-lg font-bold">
+              {bn ? "ইনভয়েস" : "Invoice"} {docNo("S", s.id, s.legacyNo)}
+            </div>
+            <div className="text-sm">{fmtDate(s.docDate, lang)}</div>
+            {voided && <div className="mt-1 inline-block rounded bg-red-100 px-2 py-0.5 text-sm font-bold text-red-700">{bn ? "বাতিল" : "VOID"}</div>}
+          </div>
+        </div>
+
+        <div className="text-sm">
+          <span className="text-gray-500">{bn ? "কাস্টমার: " : "Customer: "}</span>
+          <span className="font-medium">{row.customer ?? (bn ? "নগদ কাস্টমার" : "Walk-in customer")}</span>
+          {row.customerPhone && <span className="text-gray-600"> · {row.customerPhone}</span>}
+          {row.customerAddress && <div className="text-gray-600">{row.customerAddress}</div>}
+        </div>
+
+        <table className="data-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>{bn ? "আইটেম" : "Item"}</th>
+              <th className="text-right">{bn ? "পরিমাণ" : "Qty"}</th>
+              <th className="text-right">{bn ? "দাম" : "Price"}</th>
+              <th className="text-right">{bn ? "ছাড়" : "Disc."}</th>
+              <th className="text-right">{bn ? "মোট" : "Total"}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((l, i) => {
+              const it = info.get(l.itemId);
+              return (
+                <tr key={l.id}>
+                  <td>{i + 1}</td>
+                  <td>
+                    {it?.name}
+                    <span className="ml-2 font-mono text-xs text-gray-500">{it?.sku}</span>
+                  </td>
+                  <td className="text-right tabular-nums">
+                    {prettyQty(l.qty)} {it?.unit}
+                  </td>
+                  <td className="text-right tabular-nums">{money(l.unitPrice, lang)}</td>
+                  <td className="text-right tabular-nums">{Number(l.discount) ? money(l.discount, lang) : ""}</td>
+                  <td className="text-right tabular-nums">{money(l.lineTotal, lang)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+
+        <div className="ml-auto w-full max-w-xs space-y-1 text-sm">
+          <Line label={bn ? "সাবটোটাল" : "Subtotal"} value={money(s.subtotal, lang)} />
+          {Number(s.discount) > 0 && <Line label={bn ? "ছাড়" : "Discount"} value={"− " + money(s.discount, lang)} />}
+          <Line label={bn ? "সর্বমোট" : "Total"} value={money(s.total, lang)} strong />
+          <Line label={`${bn ? "পরিশোধ" : "Paid"} (${METHOD[s.paymentMethod]?.[lang] ?? s.paymentMethod})`} value={money(s.paid, lang)} />
+          {due > 0 && <Line label={bn ? "বাকি" : "Due"} value={money(due, lang)} red />}
+          {retTotal > 0 && <Line label={bn ? "ফেরত (মোট)" : "Returned (total)"} value={"− " + money(retTotal, lang)} />}
+        </div>
+
+        {s.note && <p className="text-sm text-gray-600">{s.note}</p>}
+        <p className="text-xs text-gray-400">
+          {bn ? "তৈরি করেছেন: " : "Created by: "}
+          {row.createdBy ?? "—"}
+        </p>
+      </div>
+
+      {returns.length > 0 && (
+        <div className="card no-print">
+          <h2 className="mb-2 font-semibold">{bn ? "এই ইনভয়েসের ফেরত" : "Returns on this invoice"}</h2>
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>{bn ? "নং" : "No"}</th>
+                <th>{bn ? "তারিখ" : "Date"}</th>
+                <th className="text-right">{bn ? "মোট" : "Total"}</th>
+                <th className="text-right">{bn ? "নগদ ফেরত" : "Refunded"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {returns.map((r) => (
+                <tr key={r.id}>
+                  <td>{docNo("SR", r.id)}</td>
+                  <td>{fmtDate(r.docDate, lang)}</td>
+                  <td className="text-right tabular-nums">{money(r.total, lang)}</td>
+                  <td className="text-right tabular-nums">{money(r.refunded, lang)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Line({ label, value, strong, red }: { label: string; value: string; strong?: boolean; red?: boolean }) {
+  return (
+    <div className={`flex justify-between ${strong ? "border-t pt-1 text-base font-bold" : ""} ${red ? "text-red-600" : ""}`}>
+      <span>{label}</span>
+      <span className="tabular-nums">{value}</span>
+    </div>
+  );
+}
