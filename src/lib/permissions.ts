@@ -131,7 +131,7 @@ export const MENU: MenuGroup[] = [
     key: "report",
     label: MODULE_LABELS.report,
     items: [
-      { href: "/reports/ledger", perm: "reports.view", label: { en: "Ledger (account / customer / supplier)", bn: "লেজার (খাত / কাস্টমার / সাপ্লায়ার)" } },
+      { href: "/reports/ledger", perm: "reports.view", label: { en: "Ledger", bn: "লেজার" } },
       { href: "/reports/dues", perm: "reports.view", label: { en: "Dues (receivable / payable)", bn: "বাকি / দেনার তালিকা" } },
       { href: "/reports/cash-flow", perm: "reports.view", label: { en: "Cash Flow Statement", bn: "ক্যাশ ফ্লো স্টেটমেন্ট" } },
       { href: "/reports/sales", perm: "reports.view", label: { en: "Sales report", bn: "বিক্রয় রিপোর্ট" } },
