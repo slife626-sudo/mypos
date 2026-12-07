@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { requirePerm } from "@/lib/auth";
@@ -21,6 +21,7 @@ export default async function EditResource({
   const res = getResource(p.resource);
   const id = Number(p.id);
   if (!res || !Number.isInteger(id) || id <= 0) notFound();
+  if (res.key === "items") redirect(`/items/${id}`);
   await requirePerm(`${res.key}.edit`);
   const { lang, t } = await getT();
   const sp = await searchParams;

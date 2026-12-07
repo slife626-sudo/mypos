@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { requirePerm } from "@/lib/auth";
 import { errorText, loadRefOptions } from "@/lib/crud";
 import { getT, tr } from "@/lib/i18n";
@@ -16,6 +16,7 @@ export default async function NewResource({
 }) {
   const res = getResource((await params).resource);
   if (!res) notFound();
+  if (res.key === "items") redirect("/items/new"); // আইটেমের নিজস্ব পেইজ
   await requirePerm(`${res.key}.edit`);
   const { lang, t } = await getT();
   const sp = await searchParams;

@@ -2,8 +2,8 @@
 
 @theme {
   --font-sans: var(--font-bengali), ui-sans-serif, system-ui, "Segoe UI", Roboto, Arial, sans-serif;
-  --color-brand: #4f46e5;
-  --color-brand-light: #eef2ff;
+  --color-brand: #0d6efd;
+  --color-brand-light: #e7f1ff;
 }
 
 @utility card {
@@ -13,7 +13,7 @@
   @apply inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm font-medium transition;
 }
 @utility btn-primary {
-  @apply inline-flex items-center gap-1 rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white transition hover:bg-indigo-700;
+  @apply inline-flex items-center gap-1 rounded-lg bg-brand px-3 py-1.5 text-sm font-medium text-white transition hover:bg-[#0b5ed7];
 }
 @utility btn-outline {
   @apply inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 transition hover:bg-gray-50;
@@ -22,7 +22,7 @@
   @apply inline-flex items-center gap-1 rounded-lg border border-red-300 bg-white px-3 py-1.5 text-sm font-medium text-red-700 transition hover:bg-red-50;
 }
 @utility input {
-  @apply w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-brand focus:ring-2 focus:ring-indigo-100 focus:outline-none;
+  @apply w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:border-brand focus:ring-2 focus:ring-[#cfe2ff] focus:outline-none;
 }
 @utility label {
   @apply mb-1 block text-sm font-medium text-gray-700;
@@ -48,4 +48,34 @@
   .no-print {
     display: none !important;
   }
+}
+
+/* আইটেম তালিকা: Edit থেকে ফেরার পর সারি কিছুক্ষণ হলুদ */
+#itemTable tr.just-edited > td {
+  background: #fff3cd;
+  transition: background 1.5s;
+}
+#itemTable tr:not(.just-edited) > td {
+  transition: background 1.5s;
+}
+
+/* আইটেম ডেসক্রিপশন এডিটর (Quill) */
+.desc-editor .ql-container {
+  height: 190px;
+  font-size: 0.85rem;
+  font-family: inherit;
+}
+.desc-editor .ql-editor {
+  line-height: 1.55;
+}
+.desc-editor .ql-toolbar.ql-snow {
+  line-height: 1;
+  border-radius: 0.375rem 0.375rem 0 0;
+}
+.desc-editor .ql-container.ql-snow {
+  border-radius: 0 0 0.375rem 0.375rem;
+}
+.desc-editor .ql-editor ol,
+.desc-editor .ql-editor ul {
+  padding-left: 1.5em;
 }

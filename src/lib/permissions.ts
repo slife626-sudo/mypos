@@ -71,7 +71,8 @@ export const MENU: MenuGroup[] = [
     key: "accounting",
     label: MODULE_LABELS.accounting,
     items: RESOURCES.filter((r) => r.menu === "accounting").map((r) => ({
-      href: `/m/${r.key}`,
+      // আইটেমের নিজস্ব পেইজ আছে (Items Management)
+      href: r.key === "items" ? "/items" : `/m/${r.key}`,
       perm: `${r.key}.view`,
       label: r.label,
     })),

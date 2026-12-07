@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { desc, ilike, or } from "drizzle-orm";
 import { db } from "@/db";
 import { requirePerm } from "@/lib/auth";
@@ -23,6 +23,7 @@ export async function generateMetadata({ params }: Props) {
 export default async function ResourceList({ params, searchParams }: Props) {
   const res = getResource((await params).resource);
   if (!res) notFound();
+  if (res.key === "items") redirect("/items"); // আইটেমের নিজস্ব পেইজ
   const user = await requirePerm(`${res.key}.view`);
   const canEdit = user.perms.has(`${res.key}.edit`);
   const { lang, t } = await getT();

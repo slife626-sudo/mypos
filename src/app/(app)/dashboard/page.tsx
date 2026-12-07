@@ -50,7 +50,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       const r = await db.execute(sql`
         select count(*)::int as n from items i
         left join (select item_id, sum(qty) qty from stock_movements where warehouse_id in (${whList}) group by item_id) s on s.item_id = i.id
-        where i.active and coalesce(s.qty, 0) <= i.reorder_level`);
+        where i.active and not i.is_package and i.item_type = 'product'
+          and i.reorder_level > 0 and coalesce(s.qty, 0) <= i.reorder_level`);
       const n = (r.rows[0] as { n: number }).n;
       cards.push({ label: bn ? "কম স্টক / রিঅর্ডার" : "Low stock / reorder", value: num(n, lang), href: "/inventory?low=1", tone: "amber" });
     }
@@ -61,7 +62,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     db.select({ n: count() }).from(customers).where(eq(customers.active, true)),
     db.select({ n: count() }).from(suppliers).where(eq(suppliers.active, true)),
   ]);
-  if (can("items.view")) cards.push({ label: bn ? "সক্রিয় আইটেম" : "Active items", value: num(i.n, lang), href: "/m/items" });
+  if (can("items.view")) cards.push({ label: bn ? "সক্রিয় আইটেম" : "Active items", value: num(i.n, lang), href: "/items" });
   if (can("customers.view")) cards.push({ label: bn ? "কাস্টমার" : "Customers", value: num(c.n, lang), href: "/m/customers" });
   if (can("suppliers.view")) cards.push({ label: bn ? "সাপ্লায়ার" : "Suppliers", value: num(sp.n, lang), href: "/m/suppliers" });
 

@@ -28,19 +28,22 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
   const page = Math.max(1, Math.floor(Number(sp.page)) || 1);
 
   const whList = sql.join(selected.map((id) => sql`${id}`), sql`, `);
+  // একটা ওয়্যারহাউস বাছলে সেই ওয়্যারহাউসের নিজস্ব রিঅর্ডার লেভেল (না থাকলে Default)
+  const oneWh = selected.length === 1 ? selected[0] : null;
   const like = `%${likeEscape(q)}%`;
-  const filters = sql`i.active
+  const filters = sql`i.active and not i.is_package and i.item_type = 'product'
       ${q ? sql`and (i.name ilike ${like} or i.name_bn ilike ${like} or i.sku ilike ${like} or i.barcode = ${q} or i.isbn = ${q})` : sql``}
-      ${low ? sql`and coalesce(s.qty, 0) <= i.reorder_level` : sql``}`;
+      ${low ? sql`and coalesce(r.level, i.reorder_level) > 0 and coalesce(s.qty, 0) <= coalesce(r.level, i.reorder_level)` : sql``}`;
   const base = sql`
     from items i
     left join (select item_id, sum(qty) as qty from stock_movements where warehouse_id in (${whList}) group by item_id) s
       on s.item_id = i.id
+    left join item_reorder_levels r on r.item_id = i.id and r.warehouse_id = ${oneWh}
     where ${filters}`;
 
   const [rowsRes, sumRes] = await Promise.all([
     db.execute(sql`
-      select i.id, i.sku, i.name, i.unit, i.reorder_level, i.purchase_price, i.sale_price, coalesce(s.qty, 0)::text as qty
+      select i.id, i.sku, i.name, i.unit, coalesce(r.level, i.reorder_level) as reorder_level, i.purchase_price, i.sale_price, coalesce(s.qty, 0)::text as qty
       ${base}
       order by i.name
       limit ${PAGE + 1} offset ${(page - 1) * PAGE}`),
@@ -106,7 +109,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
             )}
             {list.map((r) => {
               const qty = Number(r.qty);
-              const isLow = qty <= r.reorder_level;
+              const isLow = r.reorder_level > 0 && qty <= r.reorder_level;
               return (
                 <tr key={r.id}>
                   <td className="font-mono text-xs text-gray-500">{r.sku}</td>

@@ -8,5 +8,6 @@ export type ItemHit = {
   unit: string;
   salePrice: string;
   purchasePrice: string;
-  stock: string;
+  stock: string | null;
+  publisher?: string | null;
 };

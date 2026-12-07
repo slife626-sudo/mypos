@@ -8,6 +8,7 @@ import {
   numeric,
   timestamp,
   date,
+  jsonb,
   primaryKey,
   index,
   uniqueIndex,
@@ -222,10 +223,37 @@ export const items = pgTable(
     isEcommerce: boolean("is_ecommerce").default(false).notNull(),
     imageUrl: text("image_url"),
     active: boolean("active").default(true).notNull(),
+    // আইটেম পেইজের বাড়তি ফিল্ড (sql/phase2b-items.sql)
+    itemType: varchar("item_type", { length: 10 }).default("product").notNull(),
+    priceTiers: jsonb("price_tiers").$type<Record<string, number>>().default({}).notNull(),
+    keywords: text("keywords"),
+    translatorId: integer("translator_id").references((): AnyPgColumn => authors.id, { onDelete: "restrict" }),
+    editorId: integer("editor_id").references((): AnyPgColumn => authors.id, { onDelete: "restrict" }),
+    language: varchar("language", { length: 30 }),
+    binding: varchar("binding", { length: 30 }),
+    pageCount: integer("page_count"),
+    country: varchar("country", { length: 50 }),
+    pubYear: integer("pub_year"),
+    weightGm: integer("weight_gm"),
+    description: text("description"),
+    samplePdfUrl: text("sample_pdf_url"),
+    ebook: varchar("ebook", { length: 3 }),
+    freeEbook: varchar("free_ebook", { length: 3 }),
+    ebookFormat: varchar("ebook_format", { length: 10 }),
+    ebookUrl: text("ebook_url"),
+    isFeatured: boolean("is_featured").default(false).notNull(),
+    isBestseller: boolean("is_bestseller").default(false).notNull(),
+    pinNew: boolean("pin_new").default(false).notNull(),
+    pinnedAt: timestamp("pinned_at", { withTimezone: true }),
+    pinUntil: date("pin_until"),
+    isPackage: boolean("is_package").default(false).notNull(),
     ...timestamps(),
   },
   (t) => [
     uniqueIndex("items_sku_uq").on(t.sku),
+    index("items_publication_idx").on(t.publicationId),
+    index("items_author_idx").on(t.authorId),
+    index("items_category_idx").on(t.categoryId),
     index("items_barcode_idx").on(t.barcode),
     index("items_name_idx").on(t.name),
     index("items_legacy_idx").on(t.legacyId),
@@ -530,4 +558,90 @@ export const stockAdjustmentLines = pgTable(
     unitCost: money("unit_cost"),
   },
   (t) => [index("stock_adjustment_lines_adj_idx").on(t.adjustmentId)],
+);
+
+/* ═══════════════ আইটেম পেইজের সংযুক্ত টেবিল ═══════════════ */
+
+export const itemVariants = pgTable(
+  "item_variants",
+  {
+    id: serial("id").primaryKey(),
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    barcode: varchar("barcode", { length: 64 }).notNull(),
+    description: varchar("description", { length: 200 }),
+    price: numeric("price", { precision: 14, scale: 2 }).default("0").notNull(),
+    tiers: jsonb("tiers").$type<Record<string, number>>().default({}).notNull(),
+    launchDate: date("launch_date"),
+    /** LIVE | PRE-ORDER | STOCK-OUT | CLOSED */
+    status: varchar("status", { length: 12 }).default("LIVE").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("item_variants_barcode_uq").on(t.barcode), index("item_variants_item_idx").on(t.itemId)],
+);
+
+export const itemExtraCategories = pgTable(
+  "item_extra_categories",
+  {
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    categoryId: integer("category_id")
+      .notNull()
+      .references(() => itemCategories.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.itemId, t.categoryId] })],
+);
+
+export const itemTags = pgTable(
+  "item_tags",
+  {
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    tag: varchar("tag", { length: 150 }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.itemId, t.tag] }), index("item_tags_tag_idx").on(t.tag)],
+);
+
+export const itemCompanies = pgTable(
+  "item_companies",
+  {
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    companyId: integer("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.itemId, t.companyId] })],
+);
+
+export const itemReorderLevels = pgTable(
+  "item_reorder_levels",
+  {
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    warehouseId: integer("warehouse_id")
+      .notNull()
+      .references(() => warehouses.id, { onDelete: "cascade" }),
+    level: integer("level").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.itemId, t.warehouseId] })],
+);
+
+export const packageComponents = pgTable(
+  "package_components",
+  {
+    packageId: integer("package_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    componentId: integer("component_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "restrict" }),
+    qty: numeric("qty", { precision: 12, scale: 3 }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.packageId, t.componentId] })],
 );

@@ -7,7 +7,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { db } from "@/db";
 import { saleLines, saleReturnLines, saleReturns, sales, stockMovements } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
-import { qtyStr } from "@/lib/amount";
+import { expandStock, movementRows } from "@/lib/stock-expand";
 import { canUseWarehouse, nextIds } from "@/lib/docs";
 import { docMsg, parseDocPayload, type ParsedDoc } from "@/lib/doc-input";
 import { asBatch, parseReturnPayload, partyExists, returnedSoFar } from "@/lib/doc-actions";
@@ -24,8 +24,8 @@ const M = {
   },
 };
 
-function lineAndStockOps(saleId: number, d: ParsedDoc): BatchItem<"pg">[] {
-  return [
+async function lineAndStockOps(saleId: number, d: ParsedDoc): Promise<BatchItem<"pg">[]> {
+  const ops: BatchItem<"pg">[] = [
     db.insert(saleLines).values(
       d.lines.map((l) => ({
         saleId,
@@ -37,18 +37,12 @@ function lineAndStockOps(saleId: number, d: ParsedDoc): BatchItem<"pg">[] {
         unitCost: l.itemCost,
       })),
     ),
-    db.insert(stockMovements).values(
-      d.lines.map((l) => ({
-        itemId: l.itemId,
-        warehouseId: d.warehouseId,
-        qty: qtyStr(-l.qtyMilli),
-        unitCost: l.itemCost,
-        refType: "sale",
-        refId: saleId,
-        docDate: d.docDate,
-      })),
-    ),
   ];
+  // প্যাকেজ হলে উপাদানগুলোর স্টক কমে, সার্ভিসের স্টক নেই
+  const stock = await expandStock(d.lines.map((l) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, unitCost: l.itemCost })));
+  const rows = movementRows(stock, d.warehouseId, -1, "sale", saleId, d.docDate);
+  if (rows.length) ops.push(db.insert(stockMovements).values(rows));
+  return ops;
 }
 
 export async function createSale(_prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -76,7 +70,7 @@ export async function createSale(_prev: ActionState, fd: FormData): Promise<Acti
         note: d.note,
         createdBy: user.id,
       }),
-      ...lineAndStockOps(id, d),
+      ...(await lineAndStockOps(id, d)),
     ]),
   );
   revalidatePath("/sales");
@@ -125,7 +119,7 @@ export async function updateSale(id: number, _prev: ActionState, fd: FormData): 
         .where(eq(sales.id, id)),
       db.delete(stockMovements).where(and(eq(stockMovements.refType, "sale"), eq(stockMovements.refId, id))),
       db.delete(saleLines).where(eq(saleLines.saleId, id)),
-      ...lineAndStockOps(id, d),
+      ...(await lineAndStockOps(id, d)),
     ]),
   );
   revalidatePath("/sales");
@@ -165,6 +159,15 @@ export async function createSaleReturn(saleId: number, _prev: ActionState, fd: F
   const r = parsed.ret;
 
   const [rid] = await nextIds("sale_returns");
+  const retRows = movementRows(
+    await expandStock(r.lines.map((l) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, unitCost: l.unitCost }))),
+    s.warehouseId,
+    1,
+    "sale_return",
+    rid,
+    r.docDate,
+  );
+  const retStock: BatchItem<"pg">[] = retRows.length ? [db.insert(stockMovements).values(retRows)] : [];
   await db.batch(
     asBatch([
       db.insert(saleReturns).values({
@@ -180,17 +183,7 @@ export async function createSaleReturn(saleId: number, _prev: ActionState, fd: F
       db.insert(saleReturnLines).values(
         r.lines.map((l) => ({ returnId: rid, saleLineId: l.sourceLineId, itemId: l.itemId, qty: l.qty, amount: l.amount })),
       ),
-      db.insert(stockMovements).values(
-        r.lines.map((l) => ({
-          itemId: l.itemId,
-          warehouseId: s.warehouseId,
-          qty: l.qty,
-          unitCost: l.unitCost,
-          refType: "sale_return",
-          refId: rid,
-          docDate: r.docDate,
-        })),
-      ),
+      ...retStock,
     ]),
   );
   revalidatePath("/sales");

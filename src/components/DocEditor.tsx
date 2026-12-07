@@ -308,8 +308,8 @@ export function DocEditor({
                     {h.nameBn && h.nameBn !== h.name ? <span className="text-gray-500"> · {h.nameBn}</span> : null}
                   </span>
                   <span className="w-24 text-right tabular-nums">{fmt(n(mode === "sale" ? h.salePrice : h.purchasePrice))}</span>
-                  <span className={`w-20 text-right tabular-nums ${n(h.stock) <= 0 ? "text-red-600" : "text-gray-600"}`}>
-                    {t.stock}: {Number(h.stock)}
+                  <span className={`w-20 text-right tabular-nums ${h.stock !== null && n(h.stock) <= 0 ? "text-red-600" : "text-gray-600"}`}>
+                    {t.stock}: {h.stock === null ? "—" : Number(h.stock)}
                   </span>
                 </button>
               </li>

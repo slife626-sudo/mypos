@@ -1,0 +1,167 @@
+import { asc, eq, sql } from "drizzle-orm";
+import { db } from "@/db";
+import {
+  authors,
+  companies,
+  itemCategories,
+  itemCompanies,
+  itemExtraCategories,
+  itemReorderLevels,
+  items,
+  itemTags,
+  itemVariants,
+  packageComponents,
+  publications,
+  warehouses,
+} from "@/db/schema";
+import { defaultTiers } from "@/lib/tiers";
+import type { ItemFormData, ItemFormOptions, VariantData } from "./types";
+
+export async function loadOptions(): Promise<ItemFormOptions> {
+  const [cats, pers, pubs, cos, whs] = await Promise.all([
+    db.select({ name: itemCategories.name }).from(itemCategories).orderBy(asc(itemCategories.name)),
+    db.select({ name: authors.name }).from(authors).orderBy(asc(authors.name)),
+    db.select({ name: publications.name }).from(publications).orderBy(asc(publications.name)),
+    db.select({ id: companies.id, name: companies.name }).from(companies).where(eq(companies.active, true)).orderBy(asc(companies.id)),
+    db.select({ id: warehouses.id, name: warehouses.name }).from(warehouses).where(eq(warehouses.active, true)).orderBy(asc(warehouses.name)),
+  ]);
+  return {
+    categories: cats.map((c) => c.name),
+    persons: pers.map((p) => p.name),
+    publishers: pubs.map((p) => p.name),
+    companies: cos,
+    warehouses: whs,
+  };
+}
+
+export function emptyItem(): ItemFormData {
+  return {
+    id: null,
+    name: "",
+    sku: "",
+    mainCategory: "বই",
+    itemType: "product",
+    unit: "pcs",
+    salePrice: "",
+    tiers: defaultTiers(),
+    extraCategories: [],
+    tags: [],
+    author: "",
+    publisher: "",
+    translator: "",
+    editor: "",
+    language: "",
+    binding: "",
+    pageCount: "",
+    country: "",
+    pubYear: "",
+    weightGm: "",
+    samplePdfUrl: null,
+    description: "",
+    ebook: "",
+    freeEbook: "",
+    ebookFormat: "",
+    ebookUrl: null,
+    imageUrl: null,
+    isEcommerce: false,
+    pinNew: false,
+    pinUntil: "",
+    isFeatured: false,
+    isBestseller: false,
+    isPackage: false,
+    packageItems: [],
+    companyIds: [],
+    reorderDefault: "0",
+    reorderWh: {},
+    variants: [],
+  };
+}
+
+const nameOf = async (id: number | null) => {
+  if (!id) return "";
+  const [r] = await db.select({ name: authors.name }).from(authors).where(eq(authors.id, id));
+  return r?.name ?? "";
+};
+
+export async function loadItem(id: number): Promise<ItemFormData | null> {
+  const [it] = await db.select().from(items).where(eq(items.id, id));
+  if (!it) return null;
+
+  const [cat, pub, author, translator, editor, extra, tags, cos, reorder, vars, pkg] = await Promise.all([
+    it.categoryId ? db.select({ name: itemCategories.name }).from(itemCategories).where(eq(itemCategories.id, it.categoryId)) : [],
+    it.publicationId ? db.select({ name: publications.name }).from(publications).where(eq(publications.id, it.publicationId)) : [],
+    nameOf(it.authorId),
+    nameOf(it.translatorId),
+    nameOf(it.editorId),
+    db
+      .select({ name: itemCategories.name })
+      .from(itemExtraCategories)
+      .innerJoin(itemCategories, eq(itemCategories.id, itemExtraCategories.categoryId))
+      .where(eq(itemExtraCategories.itemId, id)),
+    db.select({ tag: itemTags.tag }).from(itemTags).where(eq(itemTags.itemId, id)),
+    db.select({ id: itemCompanies.companyId }).from(itemCompanies).where(eq(itemCompanies.itemId, id)),
+    db.select().from(itemReorderLevels).where(eq(itemReorderLevels.itemId, id)),
+    db.select().from(itemVariants).where(eq(itemVariants.itemId, id)).orderBy(asc(itemVariants.id)),
+    db.execute(sql`
+      select c.id, c.sku, c.name, coalesce(p.name, '') as publisher, c.sale_price::float as price, pc.qty::float as qty
+      from package_components pc join items c on c.id = pc.component_id
+      left join publications p on p.id = c.publication_id
+      where pc.package_id = ${id} order by c.name`),
+  ]);
+
+  const n = (v: number | null) => (v == null ? "" : String(v));
+  return {
+    id,
+    name: it.name,
+    sku: it.sku,
+    mainCategory: cat[0]?.name ?? "",
+    itemType: it.itemType === "service" ? "service" : "product",
+    unit: it.unit,
+    salePrice: String(Number(it.salePrice)),
+    tiers: { ...defaultTiers(), ...(it.priceTiers ?? {}) },
+    extraCategories: extra.map((e) => e.name),
+    tags: tags.map((t) => t.tag),
+    author,
+    publisher: pub[0]?.name ?? "",
+    translator,
+    editor,
+    language: it.language ?? "",
+    binding: it.binding ?? "",
+    pageCount: n(it.pageCount),
+    country: it.country ?? "",
+    pubYear: n(it.pubYear),
+    weightGm: n(it.weightGm),
+    samplePdfUrl: it.samplePdfUrl,
+    description: it.description ?? "",
+    ebook: it.ebook ?? "",
+    freeEbook: it.freeEbook ?? "",
+    ebookFormat: it.ebookFormat ?? "",
+    ebookUrl: it.ebookUrl,
+    imageUrl: it.imageUrl,
+    isEcommerce: it.isEcommerce,
+    pinNew: it.pinNew,
+    pinUntil: it.pinUntil ?? "",
+    isFeatured: it.isFeatured,
+    isBestseller: it.isBestseller,
+    isPackage: it.isPackage,
+    packageItems: (pkg.rows as { id: number; sku: string; name: string; publisher: string; price: number; qty: number }[]).map((r) => ({
+      ...r,
+      price: Number(r.price),
+      qty: Number(r.qty),
+    })),
+    companyIds: cos.map((c) => c.id),
+    reorderDefault: String(it.reorderLevel),
+    reorderWh: Object.fromEntries(reorder.map((r) => [String(r.warehouseId), String(r.level)])),
+    variants: vars.map(
+      (v): VariantData => ({
+        barcode: v.barcode,
+        description: v.description ?? "",
+        price: Number(v.price),
+        tiers: v.tiers ?? {},
+        launchDate: v.launchDate ?? "",
+        status: (["LIVE", "PRE-ORDER", "STOCK-OUT", "CLOSED"].includes(v.status) ? v.status : "LIVE") as VariantData["status"],
+      }),
+    ),
+  };
+}
+

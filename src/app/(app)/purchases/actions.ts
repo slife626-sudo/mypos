@@ -7,7 +7,8 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { db } from "@/db";
 import { items, purchaseLines, purchaseReturnLines, purchaseReturns, purchases, stockMovements } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
-import { moneyStr, parseMoney, qtyStr, ratio } from "@/lib/amount";
+import { moneyStr, parseMoney, ratio } from "@/lib/amount";
+import { expandStock, movementRows } from "@/lib/stock-expand";
 import { canUseWarehouse, nextIds } from "@/lib/docs";
 import { docMsg, parseDocPayload } from "@/lib/doc-input";
 import { asBatch, parseReturnPayload, partyExists, returnedSoFar } from "@/lib/doc-actions";
@@ -62,18 +63,16 @@ export async function createPurchase(_prev: ActionState, fd: FormData): Promise<
         lineTotal: l.lineTotal,
       })),
     ),
-    db.insert(stockMovements).values(
-      d.lines.map((l, i) => ({
-        itemId: l.itemId,
-        warehouseId: d.warehouseId,
-        qty: l.qty,
-        unitCost: unitCost[i],
-        refType: "purchase",
-        refId: id,
-        docDate: d.docDate,
-      })),
-    ),
   ];
+  const inRows = movementRows(
+    await expandStock(d.lines.map((l, i) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, unitCost: unitCost[i] }))),
+    d.warehouseId,
+    1,
+    "purchase",
+    id,
+    d.docDate,
+  );
+  if (inRows.length) ops.push(db.insert(stockMovements).values(inRows));
   // আইটেমের ক্রয়মূল্য সর্বশেষ কেনা দামে হালনাগাদ
   const latest = new Map<number, string>();
   d.lines.forEach((l, i) => latest.set(l.itemId, unitCost[i]));
@@ -100,6 +99,21 @@ export async function createPurchaseReturn(purchaseId: number, _prev: ActionStat
   const r = parsed.ret;
 
   const [rid] = await nextIds("purchase_returns");
+  const outRows = movementRows(
+    await expandStock(
+      r.lines.map((l) => ({
+        itemId: l.itemId,
+        qtyMilli: l.qtyMilli,
+        unitCost: moneyStr(l.qtyMilli > 0n ? ratio(parseMoney(l.amount)!, 1000n, l.qtyMilli) : 0n),
+      })),
+    ),
+    p.warehouseId,
+    -1,
+    "purchase_return",
+    rid,
+    r.docDate,
+  );
+  const outStock: BatchItem<"pg">[] = outRows.length ? [db.insert(stockMovements).values(outRows)] : [];
   await db.batch(
     asBatch([
       db.insert(purchaseReturns).values({
@@ -115,17 +129,7 @@ export async function createPurchaseReturn(purchaseId: number, _prev: ActionStat
       db.insert(purchaseReturnLines).values(
         r.lines.map((l) => ({ returnId: rid, purchaseLineId: l.sourceLineId, itemId: l.itemId, qty: l.qty, amount: l.amount })),
       ),
-      db.insert(stockMovements).values(
-        r.lines.map((l) => ({
-          itemId: l.itemId,
-          warehouseId: p.warehouseId,
-          qty: qtyStr(-l.qtyMilli),
-          unitCost: moneyStr(l.qtyMilli > 0n ? ratio(parseMoney(l.amount)!, 1000n, l.qtyMilli) : 0n),
-          refType: "purchase_return",
-          refId: rid,
-          docDate: r.docDate,
-        })),
-      ),
+      ...outStock,
     ]),
   );
   revalidatePath("/purchases");

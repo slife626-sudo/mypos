@@ -5,7 +5,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { likeEscape } from "@/lib/crud";
 import type { ItemHit } from "@/lib/item-hit";
 
-const ALLOWED = ["sales.create", "sales.modify", "purchases.create", "transfers.manage", "inventory.adjust", "inventory.view"];
+const ALLOWED = ["items.edit", "sales.create", "sales.modify", "purchases.create", "transfers.manage", "inventory.adjust", "inventory.view"];
 
 
 /**
@@ -23,15 +23,18 @@ export async function GET(req: NextRequest) {
   const like = `%${likeEscape(q)}%`;
 
   const res = await db.execute(sql`
-    select i.id, i.sku, i.barcode, i.name, i.name_bn as "nameBn", i.unit,
-           i.sale_price as "salePrice", i.purchase_price as "purchasePrice",
-           coalesce((select sum(m.qty) from stock_movements m
-                     where m.item_id = i.id and m.warehouse_id = ${wh}), 0)::text as stock
+    select i.id, i.sku, coalesce(v.barcode, i.barcode) as barcode, i.name, i.name_bn as "nameBn", i.unit,
+           coalesce(v.price, i.sale_price) as "salePrice", i.purchase_price as "purchasePrice",
+           (select name from publications where id = i.publication_id) as publisher,
+           case when i.is_package or i.item_type = 'service' then null
+                else coalesce((select sum(m.qty) from stock_movements m
+                               where m.item_id = i.id and m.warehouse_id = ${wh}), 0)::text end as stock
     from items i
+    left join item_variants v on v.item_id = i.id and v.barcode = ${q}
     where i.active
-      and (i.barcode = ${q} or i.sku = ${q} or i.isbn = ${q}
+      and (v.id is not null or i.barcode = ${q} or i.sku = ${q} or i.isbn = ${q}
            or i.name ilike ${like} or i.name_bn ilike ${like} or i.sku ilike ${like})
-    order by (i.barcode = ${q} or i.sku = ${q} or i.isbn = ${q}) desc nulls last, i.name
+    order by (v.id is not null or i.barcode = ${q} or i.sku = ${q} or i.isbn = ${q}) desc nulls last, i.name
     limit 20
   `);
 

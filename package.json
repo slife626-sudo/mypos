@@ -16,10 +16,13 @@
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.0.0",
+    "@vercel/blob": "^1.1.1",
     "bcryptjs": "^3.0.2",
     "drizzle-orm": "^0.44.0",
     "jose": "^6.0.0",
+    "jsbarcode": "^3.12.1",
     "next": "^15.5.0",
+    "quill": "^2.0.3",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
