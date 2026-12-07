@@ -113,6 +113,7 @@ export default async function SalesList({ searchParams }: { searchParams: Promis
                 <tr key={s.id} className={voided ? "text-gray-400 line-through" : ""}>
                   <td>
                     <Link href={`/sales/${s.id}`} className="font-medium text-brand hover:underline">{docNo("S", s.id, s.legacyNo)}</Link>
+                    <a href={`/print/sale/${s.id}?size=pos`} target="_blank" rel="noreferrer" title={bn ? "রিসিট প্রিন্ট" : "Print receipt"} className="no-print ml-2 text-gray-400 hover:text-brand">🖨</a>
                   </td>
                   <td>{fmtDate(s.docDate, lang)}</td>
                   <td>{s.customer ?? (bn ? "নগদ কাস্টমার" : "Walk-in")}</td>

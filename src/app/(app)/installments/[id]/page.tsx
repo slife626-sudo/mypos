@@ -80,7 +80,7 @@ export default async function PlanView({ params, searchParams }: { params: Promi
               {p.status === "closed" && <span className="ml-2 rounded bg-gray-200 px-2 py-0.5 text-sm">{bn ? "বন্ধ" : "Closed"}</span>}
             </div>
             <div className="text-sm">
-              <Link href={`/reports/party?type=customer&id=${p.customerId}`} className="font-medium hover:text-brand hover:underline">{row.customer}</Link>
+              <Link href={`/reports/ledger?type=customer&id=${p.customerId}`} className="font-medium hover:text-brand hover:underline">{row.customer}</Link>
               {row.phone && <span className="text-gray-500"> · {row.phone}</span>}
             </div>
             {p.saleId && (

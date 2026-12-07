@@ -66,7 +66,7 @@ export default async function Dues({ searchParams }: { searchParams: Promise<{ t
               <tr key={r.id}>
                 <td className="text-gray-400">{i + 1}</td>
                 <td>
-                  <Link href={`/reports/party?type=${kind}&id=${r.id}`} className="text-brand hover:underline">{r.name}</Link>
+                  <Link href={`/reports/ledger?type=${kind}&id=${r.id}`} className="text-brand hover:underline">{r.name}</Link>
                 </td>
                 <td className="text-gray-600">{r.phone}</td>
                 <td className="text-gray-600">{fmtDate(r.last_date, lang)}</td>

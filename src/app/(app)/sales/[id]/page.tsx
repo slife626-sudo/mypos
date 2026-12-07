@@ -9,7 +9,7 @@ import { docNo, fmtDate, itemInfo } from "@/lib/docs";
 import { getT, money } from "@/lib/i18n";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { Flash } from "@/components/Flash";
-import { PrintButton } from "@/components/PrintButton";
+import { SalePrintActions } from "@/components/print/SalePrintActions";
 import { voidSale } from "../actions";
 
 const METHOD: Record<string, { bn: string; en: string }> = {
@@ -79,7 +79,6 @@ export default async function SaleView({
       <div className="no-print flex flex-wrap items-center gap-2">
         <Link href="/sales" className="text-sm text-brand hover:underline">← {bn ? "বিক্রয় তালিকা" : "Sales"}</Link>
         <div className="ml-auto flex flex-wrap gap-2">
-          <PrintButton label={bn ? "প্রিন্ট" : "Print"} />
           {editable && user.perms.has("sales.modify") && (
             <Link href={`/sales/${id}/edit`} className="btn-outline">{bn ? "পরিবর্তন" : "Modify"}</Link>
           )}
@@ -95,9 +94,12 @@ export default async function SaleView({
           )}
         </div>
       </div>
-      <div className="no-print">
-        <Flash ok={ok} err={err} />
-      </div>
+      {sp.ok !== "saved" && (
+        <div className="no-print">
+          <Flash ok={ok} err={err} />
+        </div>
+      )}
+      {!voided && <SalePrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} />}
 
       <div className="card space-y-5">
         <div className="flex flex-wrap justify-between gap-4">

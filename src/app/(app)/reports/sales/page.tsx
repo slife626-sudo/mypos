@@ -115,7 +115,7 @@ export default async function SalesReport({ searchParams }: { searchParams: Prom
                     {mode === "day" ? (
                       <Link href={`/sales?from=${r.key}&to=${r.key}`} className="hover:text-brand hover:underline">{fmtDate(String(r.key), lang)}</Link>
                     ) : mode === "customer" && Number(r.key) ? (
-                      <Link href={`/reports/party?type=customer&id=${r.key}`} className="hover:text-brand hover:underline">{r.label}</Link>
+                      <Link href={`/reports/ledger?type=customer&id=${r.key}`} className="hover:text-brand hover:underline">{r.label}</Link>
                     ) : mode === "item" ? (
                       <Link href={`/inventory/${r.key}`} className="hover:text-brand hover:underline">{r.label}</Link>
                     ) : (

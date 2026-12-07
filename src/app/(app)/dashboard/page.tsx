@@ -211,7 +211,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                       {F.payables.map((p) => (
                         <li key={p.id} className="flex justify-between gap-2 border-t border-dashed border-[#edf0f3] py-[.28rem]">
                           <span className="truncate">
-                            <Link href={`/reports/party?type=supplier&id=${p.id}`} className="hover:underline">{p.name}</Link>
+                            <Link href={`/reports/ledger?type=supplier&id=${p.id}`} className="hover:underline">{p.name}</Link>
                             <span className="ml-1 text-[.75rem] text-[#666]">{p.when}</span>
                           </span>
                           <span className="tabular-nums">{tk(p.v)}</span>
@@ -228,7 +228,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                       {F.receivables.map((p) => (
                         <li key={p.id} className="flex justify-between gap-2 border-t border-dashed border-[#edf0f3] py-[.28rem]">
                           <span className="truncate">
-                            <Link href={`/reports/party?type=customer&id=${p.id}`} className="hover:underline">{p.name}</Link>
+                            <Link href={`/reports/ledger?type=customer&id=${p.id}`} className="hover:underline">{p.name}</Link>
                             <span className={`ml-1 text-[.75rem] ${p.late ? "text-[#c62828]" : "text-[#666]"}`}>{p.when}</span>
                           </span>
                           <span className="tabular-nums">{tk(p.v)}</span>

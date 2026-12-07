@@ -131,10 +131,9 @@ export const MENU: MenuGroup[] = [
     key: "report",
     label: MODULE_LABELS.report,
     items: [
-      { href: "/reports/ledger", perm: "reports.view", label: { en: "Ledger", bn: "লেজার (খাতভিত্তিক)" } },
-      { href: "/reports/party", perm: "reports.view", label: { en: "Customer / Supplier ledger", bn: "কাস্টমার / সাপ্লায়ার লেজার" } },
+      { href: "/reports/ledger", perm: "reports.view", label: { en: "Ledger (account / customer / supplier)", bn: "লেজার (খাত / কাস্টমার / সাপ্লায়ার)" } },
       { href: "/reports/dues", perm: "reports.view", label: { en: "Dues (receivable / payable)", bn: "বাকি / দেনার তালিকা" } },
-      { href: "/reports/cash-book", perm: "reports.view", label: { en: "Receipts & Payments", bn: "ক্যাশ বুক (আয়-ব্যয়)" } },
+      { href: "/reports/cash-flow", perm: "reports.view", label: { en: "Cash Flow Statement", bn: "ক্যাশ ফ্লো স্টেটমেন্ট" } },
       { href: "/reports/sales", perm: "reports.view", label: { en: "Sales report", bn: "বিক্রয় রিপোর্ট" } },
       { href: "/reports/loans", perm: "reports.view", label: { en: "Loans & advances", bn: "ঋণ ও অগ্রিমের হিসাব" } },
       { href: "/reports/trial-balance", perm: "reports.view", label: { en: "Trial Balance", bn: "ট্রায়াল ব্যালান্স" } },
