@@ -8,7 +8,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <>
       <Nav user={user} lang={lang} logoutLabel={t("logout")} dashLabel={t("dashboard")} />
-      <main className="mx-auto max-w-7xl p-4 md:p-6">{children}</main>
+      <main className="w-full px-4 py-4 md:py-6">{children}</main>
     </>
   );
 }
