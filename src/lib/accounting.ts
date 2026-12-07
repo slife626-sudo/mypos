@@ -13,14 +13,16 @@ export type VoucherKind =
   | "loan_take"
   | "loan_repay"
   | "loan_give"
-  | "loan_collect";
+  | "loan_collect"
+  | "refund_customer"
+  | "refund_supplier";
 
 /** খাত বাছাইয়ের ধরন */
 export type CounterCat = "expense" | "income" | "cash" | "loan_liab" | "loan_asset";
 
 type KindMeta = {
   prefix: string;
-  family: "cash" | "loan" | "writeoff";
+  family: "cash" | "loan" | "refund" | "writeoff";
   label: L;
   party: "customer" | "supplier" | null;
   counter: CounterCat | null;
@@ -78,6 +80,8 @@ export const VOUCHER_KINDS: Record<VoucherKind, KindMeta> = {
   loan_repay: { prefix: "LR", family: "loan", label: { en: "Loan repayment", bn: "ঋণ পরিশোধ" }, party: null, counter: "loan_liab", accountLabel: FROM, counterLabel: LOAN_TAKEN },
   loan_give: { prefix: "LG", family: "loan", label: { en: "Loan / advance given", bn: "ঋণ / অগ্রিম প্রদান" }, party: null, counter: "loan_asset", accountLabel: FROM, counterLabel: LOAN_GIVEN },
   loan_collect: { prefix: "LC", family: "loan", label: { en: "Loan collected back", bn: "প্রদত্ত ঋণ আদায়" }, party: null, counter: "loan_asset", accountLabel: INTO, counterLabel: LOAN_GIVEN },
+  refund_customer: { prefix: "RF", family: "refund", label: { en: "Refund to customer", bn: "কাস্টমারকে টাকা ফেরত" }, party: "customer", counter: null, accountLabel: FROM },
+  refund_supplier: { prefix: "RS", family: "refund", label: { en: "Refund from supplier", bn: "সাপ্লায়ার থেকে টাকা ফেরত" }, party: "supplier", counter: null, accountLabel: INTO },
 };
 
 export const kindsOfFamily = (f: KindMeta["family"]) => (Object.keys(VOUCHER_KINDS) as VoucherKind[]).filter((k) => VOUCHER_KINDS[k].family === f);

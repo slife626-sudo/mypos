@@ -709,8 +709,8 @@ export const vouchers = pgTable(
   {
     id: serial("id").primaryKey(),
     docDate: date("doc_date").notNull(),
-    /** receive | payment | expense | income | transfer | writeoff | loan_take | loan_repay | loan_give | loan_collect */
-    kind: varchar("kind", { length: 10 }).notNull(),
+    /** receive | payment | expense | income | transfer | writeoff | loan_take | loan_repay | loan_give | loan_collect | refund_customer | refund_supplier */
+    kind: varchar("kind", { length: 20 }).notNull(),
     /** টাকা কোন নগদ/ব্যাংক হিসাবে এল/গেল (ট্রান্সফারে: যেখান থেকে) */
     accountId: integer("account_id").references(() => accounts.id, { onDelete: "restrict" }),
     /** খরচ/আয়/ঋণের খাত, অথবা ট্রান্সফারে যেখানে */

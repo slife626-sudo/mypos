@@ -47,7 +47,22 @@ export function VoucherForm({
     return f ? parties.filter((p) => p.name.toLowerCase().includes(f) || (p.phone ?? "").includes(f) || p.id === partyId) : parties;
   }, [parties, filter, partyId]);
   const party = parties?.find((p) => p.id === partyId);
-  const isCustomer = kind === "receive" || kind === "writeoff";
+  const isCustomer = kind === "receive" || kind === "writeoff" || kind === "refund_customer";
+  const isRefund = kind.startsWith("refund_");
+  // রিফান্ডে: কাস্টমারের অগ্রিম/জমা বা সাপ্লায়ারের কাছে পাওনা = ঋণাত্মক ব্যালান্স
+  const owed = (b: number) => (isRefund ? -b : b);
+  const balWord = (b: number) =>
+    isRefund
+      ? b < 0
+        ? isCustomer
+          ? bn ? "কাস্টমারের জমা/অগ্রিম" : "customer credit"
+          : bn ? "সাপ্লায়ারের কাছে পাওনা" : "receivable from supplier"
+        : isCustomer
+          ? bn ? "বাকি" : "due"
+          : bn ? "দেনা" : "payable"
+      : isCustomer
+        ? bn ? "বাকি" : "due"
+        : bn ? "দেনা" : "payable";
 
   return (
     <form action={formAction} className="card max-w-2xl space-y-4">
@@ -80,18 +95,19 @@ export function VoucherForm({
                 <option key={p.id} value={p.id}>
                   {p.name}
                   {p.phone ? ` — ${p.phone}` : ""}
-                  {p.balance ? ` (${isCustomer ? (bn ? "বাকি" : "due") : bn ? "দেনা" : "payable"} ৳${fmt(p.balance)})` : ""}
+                  {p.balance ? ` (${balWord(p.balance)} ৳${fmt(Math.abs(p.balance))})` : ""}
                 </option>
               ))}
             </select>
           </div>
           {party && (
             <div className="mt-2 flex items-center gap-3 text-sm">
-              <span className={party.balance > 0 ? "font-semibold text-red-600" : "text-gray-600"}>
-                {isCustomer ? (bn ? "বর্তমান বাকি: " : "Current due: ") : bn ? "বর্তমান দেনা: " : "Current payable: "}৳ {fmt(party.balance)}
+              <span className={owed(party.balance) > 0 ? "font-semibold text-red-600" : "text-gray-600"}>
+                {bn ? "বর্তমান " : "Current "}
+                {balWord(party.balance)}: ৳ {fmt(Math.abs(party.balance))}
               </span>
-              {party.balance > 0 && (
-                <button type="button" onClick={() => setAmount(party.balance.toFixed(2))} className="btn-outline px-2 py-0.5 text-xs">
+              {owed(party.balance) > 0 && (
+                <button type="button" onClick={() => setAmount(owed(party.balance).toFixed(2))} className="btn-outline px-2 py-0.5 text-xs">
                   {bn ? "পুরোটা" : "Full"}
                 </button>
               )}
