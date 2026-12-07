@@ -6,7 +6,7 @@ export * from "./i18n-core";
 export const LANG_COOKIE = "lang";
 
 const dict = {
-  appName: { en: "WIL ERP", bn: "WIL ERP" },
+  appName: { en: "MY ERP", bn: "MY ERP" },
   login: { en: "Log in", bn: "লগইন" },
   logout: { en: "Log out", bn: "লগআউট" },
   username: { en: "Username", bn: "ইউজারনেম" },
