@@ -331,9 +331,16 @@ export function ItemEditor({
                 <div className="grid grid-cols-12 gap-4">
                   <div className="col-span-6 lg:col-span-3">
                     <label className={bs.label} htmlFor="item_code">
-                      Item code <span className="text-[#dc3545]">*</span>
+                      Item code {!isNew && <span className="text-[#dc3545]">*</span>}
                     </label>
-                    <input id="item_code" value={f.sku} onChange={(e) => up({ sku: e.target.value })} required maxLength={64} className={`${bs.input} font-mono`} />
+                    {isNew ? (
+                      <>
+                        <input id="item_code" value={f.sku} readOnly className={`${bs.input} bg-[#e9ecef] font-mono`} title="অটোমেটিক তৈরি হয়" />
+                        <div className="mt-1 text-[.72rem] text-[#6b7280]">অটোমেটিক — সেভের সময় চূড়ান্ত হবে</div>
+                      </>
+                    ) : (
+                      <input id="item_code" value={f.sku} onChange={(e) => up({ sku: e.target.value })} required maxLength={64} className={`${bs.input} font-mono`} />
+                    )}
                   </div>
                   <div className="col-span-6 lg:col-span-3">
                     <label className={bs.label}>Main category</label>

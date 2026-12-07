@@ -24,6 +24,7 @@ import { moneyStr, parseMoney } from "@/lib/amount";
 import { asBatch } from "@/lib/doc-actions";
 import { isDate, nextIds } from "@/lib/docs";
 import { TIER_KEYS } from "@/lib/tiers";
+import { nextItemCode } from "@/lib/item-code";
 import { BINDINGS, COUNTRIES, LANGUAGES, STATUSES, UNITS, type ItemFormData, type SaveResult } from "./types";
 
 const str = (v: unknown, max: number) => {
@@ -92,7 +93,8 @@ export async function saveItem(_prev: SaveResult, fd: FormData): Promise<SaveRes
 
   /* ───── যাচাই ───── */
   const name = str(p.name, 300);
-  const sku = str(p.sku, 64);
+  // নতুন আইটেমের কোড সার্ভারে অটোমেটিক তৈরি হয়; পুরনো আইটেমের কোড এডিট করা যায়
+  let sku = id ? str(p.sku, 64) : await nextItemCode();
   if (!name) return { error: "Item name দিন" };
   if (!sku) return { error: "Item code দিন" };
   const salePrice = parseMoney(p.salePrice || "0");
@@ -217,36 +219,49 @@ export async function saveItem(_prev: SaveResult, fd: FormData): Promise<SaveRes
 
   /* ───── লেখা (একটা ট্রানজেকশনে) ───── */
   const itemId = id ?? (await nextIds("items"))[0];
-  const ops: BatchItem<"pg">[] = [
-    id ? db.update(items).set(values).where(eq(items.id, id)) : db.insert(items).values({ id: itemId, ...values }),
-    db.delete(itemExtraCategories).where(eq(itemExtraCategories.itemId, itemId)),
-    db.delete(itemTags).where(eq(itemTags.itemId, itemId)),
-    db.delete(itemCompanies).where(eq(itemCompanies.itemId, itemId)),
-    db.delete(itemReorderLevels).where(eq(itemReorderLevels.itemId, itemId)),
-    db.delete(itemVariants).where(eq(itemVariants.itemId, itemId)),
-    db.delete(packageComponents).where(eq(packageComponents.packageId, itemId)),
-  ];
-  if (extraIds.length) ops.push(db.insert(itemExtraCategories).values(extraIds.map((categoryId) => ({ itemId, categoryId }))));
-  if (tags.length) ops.push(db.insert(itemTags).values(tags.map((tag) => ({ itemId, tag }))));
-  if (cos.length) ops.push(db.insert(itemCompanies).values(cos.map((c) => ({ itemId, companyId: c.id }))));
-  if (reorderRows.length) ops.push(db.insert(itemReorderLevels).values(reorderRows.map((r) => ({ itemId, ...r }))));
-  if (variants.length) ops.push(db.insert(itemVariants).values(variants.map((v) => ({ itemId, ...v }))));
-  const pkgRows = [...pkg.entries()].filter(([cid]) => validComp.has(cid));
-  if (pkgRows.length) {
-    ops.push(db.insert(packageComponents).values(pkgRows.map(([componentId, q]) => ({ packageId: itemId, componentId, qty: `${q}.000` }))));
-  }
-
-  try {
-    await db.batch(asBatch(ops));
-  } catch (e) {
-    const err = e as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } };
-    const code = err.code ?? err.cause?.code;
-    const constraint = err.constraint ?? err.cause?.constraint ?? "";
-    if (code === "23505") {
-      if (constraint.includes("barcode")) return { error: "এই বারকোডগুলোর কোনোটি অন্য আইটেমে আগে থেকেই আছে" };
-      return { error: `Item code "${sku}" আগে থেকেই আছে` };
+  const makeOps = (): BatchItem<"pg">[] => {
+    const ops: BatchItem<"pg">[] = [
+      id ? db.update(items).set(values).where(eq(items.id, id)) : db.insert(items).values({ id: itemId, ...values }),
+      db.delete(itemExtraCategories).where(eq(itemExtraCategories.itemId, itemId)),
+      db.delete(itemTags).where(eq(itemTags.itemId, itemId)),
+      db.delete(itemCompanies).where(eq(itemCompanies.itemId, itemId)),
+      db.delete(itemReorderLevels).where(eq(itemReorderLevels.itemId, itemId)),
+      db.delete(itemVariants).where(eq(itemVariants.itemId, itemId)),
+      db.delete(packageComponents).where(eq(packageComponents.packageId, itemId)),
+    ];
+    if (extraIds.length) ops.push(db.insert(itemExtraCategories).values(extraIds.map((categoryId) => ({ itemId, categoryId }))));
+    if (tags.length) ops.push(db.insert(itemTags).values(tags.map((tag) => ({ itemId, tag }))));
+    if (cos.length) ops.push(db.insert(itemCompanies).values(cos.map((c) => ({ itemId, companyId: c.id }))));
+    if (reorderRows.length) ops.push(db.insert(itemReorderLevels).values(reorderRows.map((r) => ({ itemId, ...r }))));
+    if (variants.length) ops.push(db.insert(itemVariants).values(variants.map((v) => ({ itemId, ...v }))));
+    const pkgRows = [...pkg.entries()].filter(([cid]) => validComp.has(cid));
+    if (pkgRows.length) {
+      ops.push(db.insert(packageComponents).values(pkgRows.map(([componentId, q]) => ({ packageId: itemId, componentId, qty: `${q}.000` }))));
     }
-    throw e;
+
+    return ops;
+  };
+
+  // একই সময়ে দুজন নতুন আইটেম সেভ করলে কোড মিলে যেতে পারে — তখন পরের কোড নিয়ে আবার চেষ্টা
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await db.batch(asBatch(makeOps()));
+      break;
+    } catch (e) {
+      const err = e as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } };
+      const code = err.code ?? err.cause?.code;
+      const constraint = err.constraint ?? err.cause?.constraint ?? "";
+      if (code === "23505") {
+        if (constraint.includes("barcode")) return { error: "এই বারকোডগুলোর কোনোটি অন্য আইটেমে আগে থেকেই আছে" };
+        if (!id && attempt < 4) {
+          sku = await nextItemCode();
+          values.sku = sku;
+          continue;
+        }
+        return { error: `Item code "${sku}" আগে থেকেই আছে` };
+      }
+      throw e;
+    }
   }
 
   revalidatePath("/items");
