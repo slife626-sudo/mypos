@@ -19,7 +19,7 @@ export function Nav({ user, lang, logoutLabel, dashLabel }: { user: CurrentUser;
     <nav className="bg-gray-900 text-gray-100">
       <div className="flex flex-wrap items-center gap-1 px-4 py-2">
         <Link href="/dashboard" className="mr-4 font-bold text-white">
-          WIL ERP
+          MY ERP
         </Link>
         <Link href="/dashboard" className="rounded-md px-3 py-1.5 text-sm hover:bg-gray-700">
           {dashLabel}
