@@ -452,7 +452,7 @@ function Row({ label, value, strong, className }: { label: string; value: string
 
 const PL = {
   bn: {
-    customer: "কাস্টমার", supplier: "সাপ্লায়ার", search: "নাম বা মোবাইল দিয়ে খুঁজুন…", walkIn: "সাধারণ (নগদ) কাস্টমার", noSupplier: "— সাপ্লায়ার বাছুন —",
+    customer: "কাস্টমার", supplier: "সাপ্লায়ার", search: "নাম বা মোবাইল নম্বর দিয়ে খুঁজুন…", walkIn: "সাধারণ (নগদ) কাস্টমার", noSupplier: "— সাপ্লায়ার বাছুন —",
     mobile: "মোবাইল নম্বর", notFound: "পাওয়া যায়নি", addNew: "নতুন যোগ করুন", name: "নাম", address: "ঠিকানা", save: "যোগ করুন", cancel: "বাতিল",
     prev: "পূর্বের জের", recv: "পাওনা", adv: "অগ্রিম", pay: "দেনা", noBal: "কোনো জের নেই", after: "এই বিলসহ", noMatch: "এই নম্বরে কেউ নেই",
     existed: "এই মোবাইলে আগে থেকেই আছে — বাছাই করা হলো",
@@ -491,15 +491,9 @@ function PartyPicker({
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
   const [adding, setAdding] = useState<null | { name: string; phone: string; address: string; err?: string; busy?: boolean }>(null);
-  const [mobile, setMobile] = useState("");
   const [note, setNote] = useState("");
   const box = useRef<HTMLDivElement>(null);
   const sel = parties.find((p) => p.id === partyId) ?? null;
-
-  // বাছাই বদলালে মোবাইল বক্সে তার নম্বর
-  useEffect(() => {
-    setMobile(sel?.phone ?? "");
-  }, [sel?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!open) return;
@@ -527,7 +521,7 @@ function PartyPicker({
   const startAdd = () => {
     const f = q.trim();
     const isNum = /^[\d+\-\s]{6,}$/.test(f);
-    setAdding({ name: isNum ? "" : f, phone: isNum ? f : mobile && !sel ? mobile : "", address: "" });
+    setAdding({ name: isNum ? "" : f, phone: isNum ? f : "", address: "" });
     setOpen(false);
   };
 
@@ -552,14 +546,17 @@ function PartyPicker({
     setNote(r.existed ? t.existed : "");
   };
 
-  const onMobile = (v: string) => {
-    setMobile(v);
+  // খোঁজার বক্সে পুরো মোবাইল নম্বর দিলেই সেই কাস্টমার বাছাই
+  const onSearch = (v: string) => {
+    setQ(v);
+    setOpen(true);
+    setHi(0);
     setNote("");
     const d = last10(v);
-    if (d.length < 10) return;
-    const m = parties.find((p) => last10(p.phone) === d);
-    if (m) setPartyId(m.id);
-    else setNote(t.noMatch);
+    if (d.length === 10 && /^[\d+\-\s]+$/.test(v.trim())) {
+      const m = parties.find((p) => last10(p.phone) === d);
+      if (m) pick(m);
+    }
   };
 
   // জের: কাস্টমারে + = পাওনা, − = অগ্রিম; সাপ্লায়ারে + = দেনা, − = অগ্রিম
@@ -579,11 +576,7 @@ function PartyPicker({
           <div className="flex">
             <input
               value={open ? q : sel ? sel.name : q}
-              onChange={(e) => {
-                setQ(e.target.value);
-                setOpen(true);
-                setHi(0);
-              }}
+              onChange={(e) => onSearch(e.target.value)}
               onFocus={() => {
                 setQ("");
                 setOpen(true);
@@ -631,7 +624,12 @@ function PartyPicker({
                   className={`flex w-full justify-between gap-2 px-3 py-2 text-left ${i === hi ? "bg-blue-50" : ""} ${p.id === partyId ? "font-semibold" : ""}`}
                 >
                   <span className="truncate">{p.name}</span>
-                  <span className="shrink-0 text-xs text-gray-500">{p.phone}</span>
+                  <span className="shrink-0 text-xs text-gray-500">
+                    {p.phone}
+                    {p.balance && Math.abs(p.balance) > 0.004 ? (
+                      <b className={`ml-2 ${(cust ? p.balance > 0 : p.balance < 0) ? "text-green-700" : "text-red-700"}`}>{fmtB(p.balance)}</b>
+                    ) : null}
+                  </span>
                 </button>
               ))}
               {q.trim() && hits.length === 0 && <div className="px-3 py-2 text-gray-500">&ldquo;{q.trim()}&rdquo; {t.notFound}</div>}
@@ -654,25 +652,20 @@ function PartyPicker({
           {sel && <option value={sel.id}>{sel.name}</option>}
         </select>
 
-        {/* মোবাইল → পূর্বের জের */}
+        {/* পূর্বের জের — শুধু দেখায় */}
         <div
-          className={`flex items-center overflow-hidden rounded-lg border ${
-            !sel ? "border-gray-300 bg-white" : theyOwe ? "border-green-500 bg-green-50" : weOwe ? "border-red-500 bg-red-50" : "border-gray-300 bg-gray-50"
+          className={`flex min-h-[38px] items-center justify-between gap-2 rounded-lg border px-3 py-1 ${
+            !sel ? "border-gray-300 bg-gray-50" : theyOwe ? "border-green-500 bg-green-50" : weOwe ? "border-red-500 bg-red-50" : "border-gray-300 bg-gray-50"
           }`}
+          aria-live="polite"
         >
-          <input value={mobile} onChange={(e) => onMobile(e.target.value)} placeholder={t.mobile} inputMode="tel" className="min-w-0 flex-1 bg-transparent px-3 py-2 text-sm outline-none" />
-          {sel && (
-            <span className={`shrink-0 px-3 text-right text-xs leading-tight ${theyOwe ? "text-green-700" : weOwe ? "text-red-700" : "text-gray-500"}`}>
-              {Math.abs(bal) < 0.005 ? (
-                t.noBal
-              ) : (
-                <>
-                  {t.prev} ({balWord})
-                  <b className="block text-sm tabular-nums">{fmtB(bal)}</b>
-                </>
-              )}
-            </span>
-          )}
+          <span className={`text-xs ${!sel ? "text-gray-400" : theyOwe ? "text-green-700" : weOwe ? "text-red-700" : "text-gray-500"}`}>
+            {t.prev}
+            {sel && Math.abs(bal) >= 0.005 ? ` (${balWord})` : ""}
+          </span>
+          <b className={`text-base tabular-nums ${!sel ? "text-gray-300" : theyOwe ? "text-green-700" : weOwe ? "text-red-700" : "text-gray-500"}`}>
+            {!sel ? "—" : Math.abs(bal) < 0.005 ? t.noBal : fmtB(bal)}
+          </b>
         </div>
       </div>
       {(note || (sel && Math.abs(due) > 0.004)) && (
