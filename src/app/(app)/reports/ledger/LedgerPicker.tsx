@@ -1,42 +1,116 @@
 "use client";
 
-import { useState } from "react";
-import { SearchSelect, type SelOpt } from "@/components/SearchSelect";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 type Kind = "account" | "customer" | "supplier";
+export type LedgerOpt = { id: number; name: string; phone?: string | null; code?: string };
 
-/** লেজার কার — খাত, কাস্টমার না সাপ্লায়ার; তারপর নাম খুঁজে বাছাই */
-export function LedgerPicker({ kind, id, lists, lang }: { kind: Kind; id: string; lists: Record<Kind, SelOpt[]>; lang: "bn" | "en" }) {
+const BADGE: Record<Kind, { bn: string; en: string; cls: string }> = {
+  account: { bn: "খাত", en: "Account", cls: "bg-gray-100 text-gray-700" },
+  customer: { bn: "কাস্টমার", en: "Customer", cls: "bg-blue-50 text-blue-700" },
+  supplier: { bn: "সাপ্লায়ার", en: "Supplier", cls: "bg-violet-50 text-violet-700" },
+};
+
+/** এক বক্সে খোঁজা: হিসাবের খাত, কাস্টমার, সাপ্লায়ার — নাম, মোবাইল বা কোড দিয়ে; বাছাই করলেই লেজার খোলে */
+export function LedgerPicker({ kind, id, lists, lang }: { kind: Kind; id: string; lists: Record<Kind, LedgerOpt[]>; lang: "bn" | "en" }) {
   const bn = lang === "bn";
-  const [k, setK] = useState<Kind>(kind);
-  const [v, setV] = useState(id);
-  const L: Record<Kind, string> = { account: bn ? "হিসাবের খাত" : "Account", customer: bn ? "কাস্টমার" : "Customer", supplier: bn ? "সাপ্লায়ার" : "Supplier" };
+  const all = useMemo(
+    () => (["customer", "supplier", "account"] as Kind[]).flatMap((k) => lists[k].map((o) => ({ ...o, k, key: `${k}:${o.id}` }))),
+    [lists],
+  );
+  const [cur, setCur] = useState(() => all.find((o) => o.k === kind && String(o.id) === id) ?? null);
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const typeRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+
+  const hits = useMemo(() => {
+    const f = q.trim().toLowerCase();
+    if (!f) return all.slice(0, 60);
+    const d = f.replace(/\D/g, "");
+    return all
+      .filter((o) => o.name.toLowerCase().includes(f) || (o.code ?? "").toLowerCase().startsWith(f) || (d.length >= 3 && (o.phone ?? "").replace(/\D/g, "").includes(d)))
+      .slice(0, 60);
+  }, [all, q]);
+
+  const choose = (o: (typeof all)[number]) => {
+    setCur(o);
+    setQ("");
+    setOpen(false);
+    // বাছাই করলেই লেজার দেখাও
+    setTimeout(() => typeRef.current?.form?.requestSubmit(), 0);
+  };
+
   return (
-    <>
-      <div>
-        <label className="label">{bn ? "লেজার" : "Ledger of"}</label>
-        <input type="hidden" name="type" value={k} />
-        <div className="inline-flex overflow-hidden rounded-lg border border-gray-300">
-          {(["account", "customer", "supplier"] as Kind[]).map((x) => (
+    <div ref={box} className="relative w-[28rem] max-w-full">
+      <label className="label">{bn ? "লেজার (নাম, মোবাইল বা খাতের কোড)" : "Ledger of (name, mobile or account code)"}</label>
+      <input ref={typeRef} type="hidden" name="type" value={cur?.k ?? kind} />
+      <input type="hidden" name="id" value={cur ? cur.id : ""} />
+      <div className="relative">
+        <svg viewBox="0 0 24 24" className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 fill-none stroke-gray-400 [stroke-linecap:round] [stroke-width:2]">
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-3.5-3.5" />
+        </svg>
+        <input
+          value={open ? q : cur ? cur.name + (cur.phone ? ` — ${cur.phone}` : "") : q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setOpen(true);
+            setHi(0);
+          }}
+          onFocus={() => {
+            setQ("");
+            setOpen(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setOpen(true);
+              setHi((h) => Math.min(h + 1, hits.length - 1));
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setHi((h) => Math.max(h - 1, 0));
+            } else if (e.key === "Enter") {
+              e.preventDefault();
+              if (open && hits[hi]) choose(hits[hi]);
+            } else if (e.key === "Escape") setOpen(false);
+          }}
+          placeholder={bn ? "খুঁজুন…" : "Search…"}
+          className="input pr-24 pl-9"
+        />
+        {cur && !open && <span className={`absolute top-1/2 right-2 -translate-y-1/2 rounded px-1.5 py-0.5 text-[11px] font-semibold ${BADGE[cur.k].cls}`}>{BADGE[cur.k][lang]}</span>}
+      </div>
+      {open && (
+        <div className="absolute z-40 mt-1 max-h-80 w-full overflow-auto rounded-lg border border-gray-200 bg-white text-sm shadow-lg">
+          {hits.length === 0 && <div className="px-3 py-2 text-gray-500">{bn ? "কিছু পাওয়া যায়নি" : "Nothing found"}</div>}
+          {hits.map((o, i) => (
             <button
-              key={x}
+              key={o.key}
               type="button"
-              onClick={() => {
-                if (x === k) return;
-                setK(x);
-                setV(x === kind ? id : "");
+              onMouseDown={(e) => {
+                e.preventDefault();
+                choose(o);
               }}
-              className={`px-3 py-[.45rem] text-sm ${x === k ? "bg-brand font-semibold text-white" : "bg-white text-gray-700 hover:bg-gray-50"}`}
+              onMouseEnter={() => setHi(i)}
+              className={`flex w-full items-center gap-2 px-3 py-2 text-left ${i === hi ? "bg-blue-50" : ""}`}
             >
-              {L[x]}
+              <span className={`w-16 shrink-0 rounded px-1.5 py-0.5 text-center text-[11px] font-semibold ${BADGE[o.k].cls}`}>{BADGE[o.k][lang]}</span>
+              <span className="truncate">{o.name}</span>
+              {o.phone && <span className="ml-auto shrink-0 text-xs text-gray-500">{o.phone}</span>}
             </button>
           ))}
         </div>
-      </div>
-      <div className="w-80">
-        <label className="label">{L[k]}</label>
-        <SearchSelect key={k} name="id" placeholder={bn ? "খুঁজে বাছুন…" : "Search…"} options={lists[k]} value={v} onChange={setV} />
-      </div>
-    </>
+      )}
+    </div>
   );
 }

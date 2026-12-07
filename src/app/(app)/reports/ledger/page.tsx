@@ -34,9 +34,9 @@ export default async function Ledger({ searchParams }: { searchParams: Promise<{
     db.select({ id: suppliers.id, name: suppliers.name, phone: suppliers.phone }).from(suppliers).orderBy(asc(suppliers.name)),
   ]);
   const lists = {
-    account: accs.map((a) => ({ id: a.id, name: `${a.code} — ${bn && a.nameBn ? a.nameBn : a.name}` })),
-    customer: custs.map((p) => ({ id: p.id, name: p.name + (p.phone ? ` — ${p.phone}` : "") })),
-    supplier: supps.map((p) => ({ id: p.id, name: p.name + (p.phone ? ` — ${p.phone}` : "") })),
+    account: accs.map((a) => ({ id: a.id, code: a.code, name: `${a.code} — ${bn && a.nameBn ? a.nameBn : a.name}` })),
+    customer: custs.map((p) => ({ id: p.id, name: p.name, phone: p.phone })),
+    supplier: supps.map((p) => ({ id: p.id, name: p.name, phone: p.phone })),
   };
 
   const wantId = Number(sp.id ?? sp.account);
