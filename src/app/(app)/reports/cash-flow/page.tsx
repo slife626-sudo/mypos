@@ -17,7 +17,7 @@ const addDays = (d: string, n: number) => {
   t.setUTCDate(t.getUTCDate() + n);
   return t.toISOString().slice(0, 10);
 };
-const fmt = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt = (v: number) => (Math.round(v * 100) / 100 || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const sgn = (v: number) => (Math.round(v * 100) < 0 ? `(${fmt(-v)})` : fmt(v));
 
 /**
@@ -133,10 +133,10 @@ export default async function CashFlow({ searchParams }: { searchParams: Promise
         </p>
 
         {/* কার্ড */}
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-5 print:grid-cols-5 print:gap-1.5">
           <Kpi k={bn ? "শুরুর ব্যালান্স" : "Opening"} v={sgn(cf.opening)} color="#64748b" />
-          <Kpi k={bn ? "টাকা এসেছে" : "Cash in"} v={`+ ${fmt(cf.totalIn)}`} color="#16a34a" tone="text-emerald-700" />
-          <Kpi k={bn ? "টাকা গেছে" : "Cash out"} v={`− ${fmt(cf.totalOut)}`} color="#dc2626" tone="text-red-600" />
+          <Kpi k={bn ? "টাকা এসেছে" : "Cash in"} v={cf.totalIn > 0.004 ? `+ ${fmt(cf.totalIn)}` : fmt(0)} color="#16a34a" tone="text-emerald-700" />
+          <Kpi k={bn ? "টাকা গেছে" : "Cash out"} v={cf.totalOut > 0.004 ? `− ${fmt(cf.totalOut)}` : fmt(0)} color="#dc2626" tone="text-red-600" />
           <Kpi k={bn ? "নিট প্রবাহ" : "Net flow"} v={sgn(cf.net)} color={cf.net >= 0 ? "#16a34a" : "#dc2626"} tone={cf.net >= 0 ? "text-emerald-700" : "text-red-600"} />
           <Kpi k={bn ? "শেষ ব্যালান্স" : "Closing"} v={sgn(cf.closing)} color="#2563eb" tone="text-blue-700" big />
         </div>
@@ -306,7 +306,7 @@ function FlowGroup({
           {sign > 0 ? "▲" : "▼"} {title}
         </td>
         <td className="pt-4 text-right text-base font-bold tabular-nums" style={{ color }}>
-          {sign > 0 ? "" : "− "}
+          {sign < 0 && total > 0.004 ? "− " : ""}
           {fmt(total)}
         </td>
       </tr>
@@ -368,9 +368,9 @@ function FlowGroup({
 
 function Kpi({ k, v, color, tone, big }: { k: string; v: string; color: string; tone?: string; big?: boolean }) {
   return (
-    <div className="rounded-lg border border-gray-200 bg-white px-3 py-2 print:py-1" style={{ borderLeft: `3px solid ${color}` }}>
-      <div className="text-[11px] text-gray-500">{k}</div>
-      <div className={`leading-tight font-bold tabular-nums ${big ? "text-xl" : "text-lg"} ${tone ?? ""}`}>{v}</div>
+    <div className="rounded-lg border border-gray-200 bg-white px-3 py-2 print:rounded print:px-2 print:py-1" style={{ borderLeft: `3px solid ${color}` }}>
+      <div className="text-[11px] text-gray-500 print:text-[7.5pt]">{k}</div>
+      <div className={`leading-tight font-bold whitespace-nowrap tabular-nums ${big ? "text-xl" : "text-lg"} ${tone ?? ""} print:text-[10.5pt]`}>{v}</div>
     </div>
   );
 }
