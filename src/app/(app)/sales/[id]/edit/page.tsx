@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { saleLines, saleReturns, sales } from "@/db/schema";
+import { items, saleLines, saleReturns, sales } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { prettyQty } from "@/lib/amount";
 import { partyOptionsWithBalance } from "@/lib/accounting";
@@ -33,11 +33,14 @@ export default async function EditSale({ params }: { params: Promise<{ id: strin
     );
   }
 
-  const [warehouses, parties, info] = await Promise.all([
+  const ids = [...new Set(lines.map((l) => l.itemId))];
+  const [warehouses, parties, info, tierRows] = await Promise.all([
     allowedWarehouses(user),
     partyOptionsWithBalance("customer"),
-    itemInfo(lines.map((l) => l.itemId)),
+    itemInfo(ids),
+    ids.length ? db.select({ id: items.id, tiers: items.priceTiers }).from(items).where(inArray(items.id, ids)) : Promise.resolve([]),
   ]);
+  const tierMap = new Map(tierRows.map((r) => [r.id, r.tiers]));
 
   // এই ইনভয়েসের নিজের বাকি বাদ দিয়ে "পূর্বের জের" (ফর্মে নতুন বাকি আবার যোগ হবে)
   const ownDue = Number(s.total) - Number(s.paid);
@@ -59,6 +62,7 @@ export default async function EditSale({ params }: { params: Promise<{ id: strin
           warehouseId: s.warehouseId,
           partyId: s.customerId,
           discount: String(Number(s.discount)),
+          serviceCharge: String(Number(s.serviceCharge)),
           paid: String(Number(s.paid)),
           paymentMethod: s.paymentMethod,
           note: s.note ?? "",
@@ -73,6 +77,9 @@ export default async function EditSale({ params }: { params: Promise<{ id: strin
               price: String(Number(l.unitPrice)),
               discount: String(Number(l.discount)),
               stock: null,
+              tier: l.priceTier ?? "",
+              discAuto: false,
+              tiers: tierMap.get(l.itemId) ?? null,
             };
           }),
         }}

@@ -4,7 +4,7 @@ import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import type { ItemHit } from "@/lib/item-hit";
 import { ContactForm } from "@/components/ContactForm";
 import { emptyContact, type ContactInput } from "@/lib/contact-types";
-import { TIERS, tierPrice } from "@/lib/tiers";
+import { TIERS } from "@/lib/tiers";
 
 export type DocMode = "sale" | "purchase" | "transfer" | "adjust";
 export type ActionState = { error?: string } | null;
@@ -20,9 +20,13 @@ export type EditorLine = {
   price: string;
   discount: string;
   stock: string | null;
-  /** বিক্রয়: পূর্ণ দাম ও প্রাইস লিস্ট — কাস্টমারের ক্যাটাগরি অনুযায়ী দাম বসাতে */
+  /** বিক্রয়: আইটেমের প্রাইস লিস্ট (ক্যাটাগরি → কমিশন %) */
   base?: number;
   tiers?: Record<string, number> | null;
+  /** বিক্রয়: ছাড়ের ক্যাটাগরি ("" = হাতে দেওয়া ছাড়) */
+  tier?: string;
+  /** ছাড় ক্যাটাগরি থেকে নিজে হিসাব হচ্ছে (হাতে বদলালে false) */
+  discAuto?: boolean;
 };
 
 export type EditorInitial = {
@@ -32,6 +36,7 @@ export type EditorInitial = {
   partyId?: number | null;
   supplierRef?: string;
   discount?: string;
+  serviceCharge?: string;
   paid?: string;
   paymentMethod?: string;
   note?: string;
@@ -45,7 +50,7 @@ const L = {
     walkIn: "— সাধারণ (নগদ) কাস্টমার —", noSupplier: "— সাপ্লায়ার বাছুন —", filter: "নাম/ফোন দিয়ে খুঁজুন",
     supplierRef: "সাপ্লায়ারের চালান নং", scan: "বারকোড স্ক্যান করুন বা নাম/SKU লিখুন…", item: "আইটেম", qty: "পরিমাণ",
     price: "দাম", cost: "ক্রয়মূল্য", unitCost: "একক মূল্য", lineDisc: "ছাড়", total: "মোট", stock: "স্টক",
-    subtotal: "সাবটোটাল", discount: "ছাড়", grand: "সর্বমোট", paid: "পরিশোধ", due: "বাকি", change: "ফেরত দিতে হবে",
+    subtotal: "সাবটোটাল", discount: "অতিরিক্ত ছাড়", charge: "সার্ভিস চার্জ", noTier: "— ছাড় —", grand: "সর্বমোট", paid: "পরিশোধ", due: "বাকি", change: "ফেরত দিতে হবে",
     method: "পেমেন্ট মাধ্যম", note: "নোট", save: "সেভ করুন", saving: "সেভ হচ্ছে…", empty: "অন্তত একটা আইটেম যোগ করুন",
     noHit: "কিছু পাওয়া যায়নি", fullPaid: "পুরো", adjustHint: "স্টক বাড়াতে + আর কমাতে − (যেমন -2) লিখুন",
     overStock: "স্টকের চেয়ে বেশি", remove: "সরান",
@@ -55,7 +60,7 @@ const L = {
     walkIn: "— Walk-in (cash) customer —", noSupplier: "— Select supplier —", filter: "Filter by name/phone",
     supplierRef: "Supplier invoice no.", scan: "Scan barcode or type name/SKU…", item: "Item", qty: "Qty",
     price: "Price", cost: "Cost", unitCost: "Unit cost", lineDisc: "Disc.", total: "Total", stock: "Stock",
-    subtotal: "Subtotal", discount: "Discount", grand: "Grand total", paid: "Paid", due: "Due", change: "Change to return",
+    subtotal: "Subtotal", discount: "Extra discount", charge: "Service charge", noTier: "— None —", grand: "Grand total", paid: "Paid", due: "Due", change: "Change to return",
     method: "Payment method", note: "Note", save: "Save", saving: "Saving…", empty: "Add at least one item",
     noHit: "Nothing found", fullPaid: "Full", adjustHint: "Use + to add stock and − to reduce (e.g. -2)",
     overStock: "More than stock", remove: "Remove",
@@ -101,8 +106,11 @@ export function DocEditor({
   const [partyList, setPartyList] = useState<PartyOpt[]>(parties);
   const [supplierRef, setSupplierRef] = useState(initial.supplierRef ?? "");
   const [discount, setDiscount] = useState(initial.discount ?? "0");
+  const [discPct, setDiscPct] = useState("");
+  const [charge, setCharge] = useState(initial.serviceCharge ?? "0");
   const [paid, setPaid] = useState(initial.paid ?? "0");
-  const [paidTouched, setPaidTouched] = useState(Boolean(initial.paid && initial.lines.length));
+  // বিক্রয়: ডিফল্ট বাকি (পরিশোধ ০); ক্রয়: আগের মতো পুরো পরিশোধ ধরে নেওয়া
+  const [paidTouched, setPaidTouched] = useState(mode === "sale" || Boolean(initial.paid && initial.lines.length));
   const [method, setMethod] = useState(initial.paymentMethod ?? "cash");
   const [note, setNote] = useState(initial.note ?? "");
   const [adjustKind, setAdjustKind] = useState<"opening" | "adjust">(initial.adjustKind ?? "adjust");
@@ -110,22 +118,26 @@ export function DocEditor({
   const [lineWh, setLineWh] = useState<number | null>(initial.warehouseId ?? warehouses[0]?.id ?? null);
 
   const hasMoney = mode === "sale" || mode === "purchase";
-  // কাস্টমারের ডিফল্ট দামের ক্যাটাগরি
+  // কাস্টমারের ডিফল্ট দামের ক্যাটাগরি → প্রতিটা লাইনের ছাড়
   const tier = mode === "sale" ? (partyList.find((p) => p.id === partyId)?.priceTier ?? "") : "";
-  const priceFor = (base: number, tiers?: Record<string, number> | null) => (tier ? tierPrice(base, Number(tiers?.[tier] ?? 0)) : base);
   const tierRef = useRef(tier);
   useEffect(() => {
     if (tierRef.current === tier) return;
     tierRef.current = tier;
-    // কাস্টমার বদলালে আগে যোগ করা আইটেমের দামও নতুন ক্যাটাগরিতে
-    setLines((ls) => ls.map((l) => (l.base != null ? { ...l, price: String(priceFor(l.base, l.tiers)) } : l)));
+    // কাস্টমার বদলালে হাতে বদলানো হয়নি এমন লাইনের ছাড় নতুন ক্যাটাগরিতে
+    setLines((ls) => ls.map((l) => (l.discAuto || (!l.tier && n(l.discount) === 0) ? withTier(l, tier) : l)));
   }, [tier]); // eslint-disable-line react-hooks/exhaustive-deps
   const hasPrice = mode !== "transfer";
   const showStock = mode === "sale" || mode === "transfer" || mode === "adjust";
 
   const lineTotal = (l: EditorLine) => (hasPrice ? n(l.qty) * n(l.price) - (hasMoney ? n(l.discount) : 0) : 0);
   const subtotal = useMemo(() => lines.reduce((s, l) => s + lineTotal(l), 0), [lines]); // eslint-disable-line react-hooks/exhaustive-deps
-  const grand = Math.max(0, subtotal - n(discount));
+  const grand = Math.max(0, subtotal - n(discount) + (mode === "sale" ? n(charge) : 0));
+
+  // % দিয়ে অতিরিক্ত ছাড় দিলে সাবটোটাল বদলালে টাকাও বদলায়
+  useEffect(() => {
+    if (discPct.trim() !== "") setDiscount(r2((subtotal * n(discPct)) / 100));
+  }, [subtotal, discPct]);
 
   // কাস্টমার পুরো টাকা দিচ্ছে ধরে নেওয়া — ইউজার নিজে বদলালে আর বদলাবে না
   useEffect(() => {
@@ -181,10 +193,8 @@ export function DocEditor({
       }
       if (mode === "sale") {
         const base = Number(it.salePrice);
-        return [
-          ...ls,
-          { itemId: it.id, sku: it.sku, name: it.name, unit: it.unit, qty: "1", price: String(priceFor(base, it.tiers)), discount: "0", stock: it.stock, base, tiers: it.tiers ?? null },
-        ];
+        const line: EditorLine = { itemId: it.id, sku: it.sku, name: it.name, unit: it.unit, qty: "1", price: String(base), discount: "0", stock: it.stock, base, tiers: it.tiers ?? null };
+        return [...ls, withTier(line, tier)];
       }
       return [
         ...ls,
@@ -225,8 +235,15 @@ export function DocEditor({
     }
   };
 
+  // পরিমাণ/দাম বদলালে ক্যাটাগরির ছাড় নতুন করে হিসাব
   const setLine = (i: number, patch: Partial<EditorLine>) =>
-    setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+    setLines((ls) =>
+      ls.map((l, j) => {
+        if (j !== i) return l;
+        const m = { ...l, ...patch };
+        return m.tier && m.discAuto ? { ...m, discount: r2((n(m.qty) * n(m.price) * tierPct(m, m.tier)) / 100) } : m;
+      }),
+    );
 
 
   const payload = JSON.stringify({
@@ -236,11 +253,12 @@ export function DocEditor({
     partyId,
     supplierRef,
     discount,
+    serviceCharge: mode === "sale" ? charge : "0",
     paid,
     paymentMethod: method,
     note,
     adjustKind,
-    lines: lines.map((l) => ({ itemId: l.itemId, qty: l.qty, price: l.price, discount: l.discount })),
+    lines: lines.map((l) => ({ itemId: l.itemId, qty: l.qty, price: l.price, discount: l.discount, priceTier: l.tier || null })),
   });
 
   const due = grand - n(paid);
@@ -355,7 +373,7 @@ export function DocEditor({
               {showStock && <th className="text-right">{t.stock}</th>}
               <th className="w-28 text-right">{t.qty}</th>
               {hasPrice && <th className="w-32 text-right">{mode === "sale" ? t.price : mode === "purchase" ? t.cost : t.unitCost}</th>}
-              {hasMoney && <th className="w-28 text-right">{t.lineDisc}</th>}
+              {hasMoney && <th className={`${mode === "sale" ? "w-60" : "w-28"} text-right`}>{t.lineDisc}</th>}
               {hasPrice && <th className="w-32 text-right">{t.total}</th>}
               <th className="w-10" />
             </tr>
@@ -390,7 +408,32 @@ export function DocEditor({
                   )}
                   {hasMoney && (
                     <td>
-                      <input value={l.discount} onChange={(e) => setLine(i, { discount: e.target.value })} inputMode="decimal" className="input text-right tabular-nums" />
+                      {mode === "sale" ? (
+                        <div className="flex gap-1">
+                          <select
+                            value={l.tier ?? ""}
+                            onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? withTier(x, e.target.value) : x)))}
+                            title={t.lineDisc}
+                            className={`input w-32 px-2 text-xs ${l.tier ? "border-blue-300 bg-blue-50 font-semibold text-blue-800" : ""}`}
+                          >
+                            <option value="">{t.noTier}</option>
+                            {TIERS.map((x) => (
+                              <option key={x.key} value={x.key}>
+                                {x.label} ({tierPct(l, x.key)}%)
+                              </option>
+                            ))}
+                          </select>
+                          <input
+                            value={l.discount}
+                            onChange={(e) => setLine(i, { discount: e.target.value, discAuto: false })}
+                            inputMode="decimal"
+                            title={l.tier && !l.discAuto ? (lang === "bn" ? "হাতে বদলানো" : "Edited by hand") : undefined}
+                            className={`input w-24 text-right tabular-nums ${l.tier && !l.discAuto ? "border-amber-400" : ""}`}
+                          />
+                        </div>
+                      ) : (
+                        <input value={l.discount} onChange={(e) => setLine(i, { discount: e.target.value })} inputMode="decimal" className="input text-right tabular-nums" />
+                      )}
                     </td>
                   )}
                   {hasPrice && <td className="text-right font-medium tabular-nums">{fmt(lineTotal(l))}</td>}
@@ -417,8 +460,42 @@ export function DocEditor({
             <Row label={t.subtotal} value={fmt(subtotal)} />
             <div className="flex items-center justify-between gap-4">
               <span>{t.discount}</span>
-              <input value={discount} onChange={(e) => setDiscount(e.target.value)} inputMode="decimal" className="input w-36 text-right tabular-nums" />
+              <div className="flex items-center gap-1">
+                <div className="relative">
+                  <input
+                    value={discPct}
+                    onChange={(e) => setDiscPct(e.target.value)}
+                    inputMode="decimal"
+                    placeholder="0"
+                    aria-label={t.discount + " %"}
+                    className="input w-20 pr-6 text-right tabular-nums"
+                  />
+                  <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-xs text-gray-500">%</span>
+                </div>
+                <div className="relative">
+                  <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-gray-500">৳</span>
+                  <input
+                    value={discount}
+                    onChange={(e) => {
+                      setDiscount(e.target.value);
+                      setDiscPct("");
+                    }}
+                    inputMode="decimal"
+                    aria-label={t.discount + " ৳"}
+                    className="input w-28 pl-5 text-right tabular-nums"
+                  />
+                </div>
+              </div>
             </div>
+            {mode === "sale" && (
+              <div className="flex items-center justify-between gap-4">
+                <span>{t.charge} (+)</span>
+                <div className="relative">
+                  <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-gray-500">৳</span>
+                  <input value={charge} onChange={(e) => setCharge(e.target.value)} inputMode="decimal" className="input w-28 pl-5 text-right tabular-nums" />
+                </div>
+              </div>
+            )}
             <Row label={t.grand} value={fmt(grand)} strong />
             <div className="flex items-center justify-between gap-4">
               <span>{t.method}</span>
@@ -469,6 +546,16 @@ function Row({ label, value, strong, className }: { label: string; value: string
       <span className="tabular-nums">{value}</span>
     </div>
   );
+}
+
+const r2 = (v: number) => (Math.round(v * 100) / 100).toFixed(2).replace(/\.00$/, "");
+/** আইটেমের প্রাইস লিস্টে ক্যাটাগরির কমিশন %, না থাকলে ডিফল্ট */
+const tierPct = (l: EditorLine, key: string) => Number(l.tiers?.[key] ?? TIERS.find((x) => x.key === key)?.def ?? 0);
+/** লাইনে ছাড়ের ক্যাটাগরি বসানো ("" = ছাড় নেই) */
+function withTier(l: EditorLine, key: string): EditorLine {
+  if (!key) return { ...l, tier: "", discAuto: false, discount: "0" };
+  const pct = tierPct(l, key);
+  return { ...l, tier: key, discAuto: true, discount: r2((Number(l.qty) * Number(l.price) * pct) / 100 || 0) };
 }
 
 const PL = {
@@ -527,7 +614,7 @@ function PartyPicker({
 
   const hits = useMemo(() => {
     const f = q.trim().toLowerCase();
-    if (!f) return parties.slice(0, 50);
+    if (!f) return [];
     const d = f.replace(/\D/g, "");
     return parties.filter((p) => p.name.toLowerCase().includes(f) || (d.length >= 3 && (p.phone ?? "").replace(/\D/g, "").includes(d))).slice(0, 50);
   }, [parties, q]);
@@ -549,7 +636,7 @@ function PartyPicker({
   // খোঁজার বক্সে পুরো মোবাইল নম্বর দিলেই সেই কাস্টমার বাছাই
   const onSearch = (v: string) => {
     setQ(v);
-    setOpen(true);
+    setOpen(v.trim() !== "");
     setHi(0);
     setNote("");
     const d = last10(v);
@@ -577,10 +664,7 @@ function PartyPicker({
             <input
               value={open ? q : sel ? sel.name : q}
               onChange={(e) => onSearch(e.target.value)}
-              onFocus={() => {
-                setQ("");
-                setOpen(true);
-              }}
+              onFocus={() => setQ("")}
               onKeyDown={(e) => {
                 if (!open) return;
                 if (e.key === "ArrowDown") {

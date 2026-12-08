@@ -4,6 +4,7 @@ import { items } from "@/db/schema";
 import { isDate } from "./docs";
 import { moneyStr, mulQtyPrice, parseMoney, parseQty, qtyStr } from "./amount";
 import type { Lang } from "./i18n-core";
+import { TIER_KEYS } from "./tiers";
 
 export type DocMode = "sale" | "purchase" | "transfer" | "adjust";
 
@@ -18,6 +19,8 @@ export type ParsedLine = {
   lineTotal: string;
   /** আইটেমের বর্তমান ক্রয়মূল্য (বিক্রির লাভ হিসাবের জন্য) */
   itemCost: string;
+  /** বিক্রয়: ছাড়ের দামের ক্যাটাগরি */
+  priceTier: string | null;
 };
 
 export type ParsedDoc = {
@@ -32,6 +35,7 @@ export type ParsedDoc = {
   lines: ParsedLine[];
   subtotal: string;
   discount: string;
+  serviceCharge: string;
   total: string;
   paid: string;
 };
@@ -49,6 +53,7 @@ const MSG = {
   item: { bn: "একটা আইটেম পাওয়া যায়নি বা নিষ্ক্রিয়", en: "An item was not found or is inactive" },
   disc: { bn: "ছাড় সঠিক নয় বা সাবটোটালের চেয়ে বেশি", en: "Discount is invalid or larger than the subtotal" },
   paid: { bn: "পরিশোধের পরিমাণ সঠিক নয়", en: "Paid amount is invalid" },
+  charge: { bn: "সার্ভিস চার্জ সঠিক নয়", en: "Service charge is invalid" },
   whAccess: { bn: "এই ওয়্যারহাউসে কাজ করার অনুমতি আপনার নেই", en: "You are not assigned to this warehouse" },
 };
 export type DocMsgKey = keyof typeof MSG;
@@ -103,6 +108,7 @@ export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): 
       lineTotalPaisa,
       lineTotal: moneyStr(lineTotalPaisa),
       itemCost: "0",
+      priceTier: mode === "sale" && TIER_KEYS.includes(String(r.priceTier)) ? String(r.priceTier) : null,
     });
   }
 
@@ -119,7 +125,9 @@ export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): 
   const subtotal = lines.reduce((s, l) => s + l.lineTotalPaisa, 0n);
   const discount = hasMoney ? parseMoney(p.discount) : 0n;
   if (discount === null || discount < 0n || discount > subtotal) return { error: docMsg("disc", lang) };
-  const total = subtotal - discount;
+  const charge = mode === "sale" ? parseMoney(p.serviceCharge ?? "0") : 0n;
+  if (charge === null || charge < 0n) return { error: docMsg("charge", lang) };
+  const total = subtotal - discount + charge;
   const paidIn = hasMoney ? parseMoney(p.paid) : 0n;
   if (paidIn === null || paidIn < 0n) return { error: docMsg("paid", lang) };
   // বেশি দিলে বাকিটা ফেরত (change) — রেকর্ডে মোটের বেশি পরিশোধ রাখা হয় না
@@ -143,6 +151,7 @@ export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): 
       lines,
       subtotal: moneyStr(subtotal),
       discount: moneyStr(discount),
+      serviceCharge: moneyStr(charge),
       total: moneyStr(total),
       paid: moneyStr(paid),
     },

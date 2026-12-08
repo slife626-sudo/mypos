@@ -161,6 +161,7 @@ export default async function SaleView({
         <div className="ml-auto w-full max-w-xs space-y-1 text-sm">
           <Line label={bn ? "সাবটোটাল" : "Subtotal"} value={money(s.subtotal, lang)} />
           {Number(s.discount) > 0 && <Line label={bn ? "ছাড়" : "Discount"} value={"− " + money(s.discount, lang)} />}
+          {Number(s.serviceCharge) > 0 && <Line label={bn ? "সার্ভিস চার্জ" : "Service charge"} value={"+ " + money(s.serviceCharge, lang)} />}
           <Line label={bn ? "সর্বমোট" : "Total"} value={money(s.total, lang)} strong />
           <Line label={`${bn ? "পরিশোধ" : "Paid"} (${METHOD[s.paymentMethod]?.[lang] ?? s.paymentMethod})`} value={money(s.paid, lang)} />
           {due > 0 && <Line label={bn ? "বাকি" : "Due"} value={money(due, lang)} red />}

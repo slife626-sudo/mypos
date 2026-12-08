@@ -161,6 +161,7 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
             <tbody>
               <tr><td>{bn ? `সাবটোটাল (${dig(String(+qtySum.toFixed(2)))} কপি)` : `Subtotal (${+qtySum.toFixed(2)} pcs)`}</td><td className="r">{tk(s.subtotal)}</td></tr>
               {Number(s.discount) > 0 && <tr><td>{bn ? "ছাড়" : "Discount"}</td><td className="r">− {tk(s.discount)}</td></tr>}
+              {Number(s.serviceCharge) > 0 && <tr><td>{bn ? "সার্ভিস চার্জ" : "Service charge"}</td><td className="r">+ {tk(s.serviceCharge)}</td></tr>}
               <tr className="b" style={{ fontSize: 14 }}><td>{bn ? "সর্বমোট" : "TOTAL"}</td><td className="r">৳ {tk(total)}</td></tr>
               <tr><td>{bn ? "পরিশোধ" : "Paid"} ({method})</td><td className="r">{tk(paid)}</td></tr>
               {due > 0.004 && <tr className="b"><td>{bn ? "বাকি" : "Due"}</td><td className="r">{tk(due)}</td></tr>}
@@ -254,6 +255,7 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
             <tbody>
               <tr><td>{bn ? "সাবটোটাল" : "Subtotal"}</td><td className="r">{tk(s.subtotal)}</td></tr>
               {Number(s.discount) > 0 && <tr><td>{bn ? "ছাড়" : "Discount"}</td><td className="r">− {tk(s.discount)}</td></tr>}
+              {Number(s.serviceCharge) > 0 && <tr><td>{bn ? "সার্ভিস চার্জ" : "Service charge"}</td><td className="r">+ {tk(s.serviceCharge)}</td></tr>}
               <tr className="b" style={{ fontSize: 15, borderTop: "1px solid #000" }}><td>{bn ? "সর্বমোট" : "Total"}</td><td className="r">৳ {tk(total)}</td></tr>
               <tr><td>{bn ? "পরিশোধ" : "Paid"}</td><td className="r">{tk(paid)}</td></tr>
               {due > 0.004 && <tr className="b"><td>{bn ? "বাকি" : "Due"}</td><td className="r">{tk(due)}</td></tr>}

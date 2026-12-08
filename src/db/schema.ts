@@ -363,6 +363,8 @@ export const sales = pgTable(
     discount: money("discount"),
     total: money("total"),
     paid: money("paid"),
+    /** ভাউচারে অতিরিক্ত সার্ভিস চার্জ (মোটের সাথে যোগ হয়) */
+    serviceCharge: money("service_charge"),
     paymentMethod: varchar("payment_method", { length: 20 }).default("cash").notNull(),
     /** posted | void */
     status: varchar("status", { length: 10 }).default("posted").notNull(),
@@ -389,6 +391,8 @@ export const saleLines = pgTable(
     unitPrice: money("unit_price"),
     discount: money("discount"),
     lineTotal: money("line_total"),
+    /** ছাড়ের দামের ক্যাটাগরি (lib/tiers.ts) — খালি = হাতে দেওয়া ছাড় */
+    priceTier: varchar("price_tier", { length: 20 }),
     /** বিক্রির সময়ের ক্রয়মূল্য — লাভ হিসাবের জন্য */
     unitCost: money("unit_cost"),
   },

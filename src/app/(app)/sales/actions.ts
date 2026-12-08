@@ -35,6 +35,7 @@ async function lineAndStockOps(saleId: number, d: ParsedDoc): Promise<BatchItem<
         discount: l.discount,
         lineTotal: l.lineTotal,
         unitCost: l.itemCost,
+        priceTier: l.priceTier,
       })),
     ),
   ];
@@ -64,6 +65,7 @@ export async function createSale(_prev: ActionState, fd: FormData): Promise<Acti
         customerId: d.partyId,
         subtotal: d.subtotal,
         discount: d.discount,
+        serviceCharge: d.serviceCharge,
         total: d.total,
         paid: d.paid,
         paymentMethod: d.paymentMethod,
@@ -110,6 +112,7 @@ export async function updateSale(id: number, _prev: ActionState, fd: FormData): 
           customerId: d.partyId,
           subtotal: d.subtotal,
           discount: d.discount,
+          serviceCharge: d.serviceCharge,
           total: d.total,
           paid: d.paid,
           paymentMethod: d.paymentMethod,
