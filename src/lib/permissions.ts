@@ -81,12 +81,13 @@ export const MENU: MenuGroup[] = [
     key: "accounting",
     label: MODULE_LABELS.accounting,
     items: [
-      ...RESOURCES.filter((r) => r.menu === "accounting").map((r) => ({
-      // আইটেমের নিজস্ব পেইজ আছে (Items Management)
-      href: r.key === "items" ? "/items" : `/m/${r.key}`,
-      perm: `${r.key}.view`,
-      label: r.label,
-    })),
+      // সাপ্লায়ার আলাদা মেনু নয় — কাস্টমার / সাপ্লায়ার এক পেইজে
+      ...RESOURCES.filter((r) => r.menu === "accounting" && r.key !== "suppliers").map((r) => ({
+        // আইটেমের নিজস্ব পেইজ আছে (Items Management)
+        href: r.key === "items" ? "/items" : r.key === "customers" ? "/contacts" : `/m/${r.key}`,
+        perm: `${r.key}.view`,
+        label: r.key === "customers" ? { en: "Customers / Suppliers", bn: "কাস্টমার / সাপ্লায়ার" } : r.label,
+      })),
       { href: "/transactions", perm: "transactions.view", label: { en: "Transactions", bn: "লেনদেন (Transactions)" } },
       { href: "/vouchers?kind=receive", perm: "vouchers.view", label: { en: "Receives (collections)", bn: "আদায় (কাস্টমার থেকে)" } },
       { href: "/vouchers?kind=payment", perm: "vouchers.view", label: { en: "Payments (to suppliers)", bn: "পরিশোধ (সাপ্লায়ারকে)" } },

@@ -2,12 +2,14 @@
 
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import type { ItemHit } from "@/lib/item-hit";
-import { quickAddParty } from "@/app/(app)/parties/actions";
+import { ContactForm } from "@/components/ContactForm";
+import { emptyContact, type ContactInput } from "@/lib/contact-types";
+import { TIERS, tierPrice } from "@/lib/tiers";
 
 export type DocMode = "sale" | "purchase" | "transfer" | "adjust";
 export type ActionState = { error?: string } | null;
 type Opt = { id: number; name: string };
-export type PartyOpt = Opt & { phone?: string | null; balance?: number };
+export type PartyOpt = Opt & { phone?: string | null; balance?: number; priceTier?: string | null };
 
 export type EditorLine = {
   itemId: number;
@@ -18,6 +20,9 @@ export type EditorLine = {
   price: string;
   discount: string;
   stock: string | null;
+  /** বিক্রয়: পূর্ণ দাম ও প্রাইস লিস্ট — কাস্টমারের ক্যাটাগরি অনুযায়ী দাম বসাতে */
+  base?: number;
+  tiers?: Record<string, number> | null;
 };
 
 export type EditorInitial = {
@@ -105,6 +110,16 @@ export function DocEditor({
   const [lineWh, setLineWh] = useState<number | null>(initial.warehouseId ?? warehouses[0]?.id ?? null);
 
   const hasMoney = mode === "sale" || mode === "purchase";
+  // কাস্টমারের ডিফল্ট দামের ক্যাটাগরি
+  const tier = mode === "sale" ? (partyList.find((p) => p.id === partyId)?.priceTier ?? "") : "";
+  const priceFor = (base: number, tiers?: Record<string, number> | null) => (tier ? tierPrice(base, Number(tiers?.[tier] ?? 0)) : base);
+  const tierRef = useRef(tier);
+  useEffect(() => {
+    if (tierRef.current === tier) return;
+    tierRef.current = tier;
+    // কাস্টমার বদলালে আগে যোগ করা আইটেমের দামও নতুন ক্যাটাগরিতে
+    setLines((ls) => ls.map((l) => (l.base != null ? { ...l, price: String(priceFor(l.base, l.tiers)) } : l)));
+  }, [tier]); // eslint-disable-line react-hooks/exhaustive-deps
   const hasPrice = mode !== "transfer";
   const showStock = mode === "sale" || mode === "transfer" || mode === "adjust";
 
@@ -164,10 +179,16 @@ export function DocEditor({
         copy[i] = { ...copy[i], qty: String(n(copy[i].qty) + 1), stock: it.stock };
         return copy;
       }
-      const price = mode === "sale" ? it.salePrice : it.purchasePrice;
+      if (mode === "sale") {
+        const base = Number(it.salePrice);
+        return [
+          ...ls,
+          { itemId: it.id, sku: it.sku, name: it.name, unit: it.unit, qty: "1", price: String(priceFor(base, it.tiers)), discount: "0", stock: it.stock, base, tiers: it.tiers ?? null },
+        ];
+      }
       return [
         ...ls,
-        { itemId: it.id, sku: it.sku, name: it.name, unit: it.unit, qty: "1", price: String(Number(price)), discount: "0", stock: it.stock },
+        { itemId: it.id, sku: it.sku, name: it.name, unit: it.unit, qty: "1", price: String(Number(it.purchasePrice)), discount: "0", stock: it.stock },
       ];
     });
     setQ("");
@@ -490,7 +511,7 @@ function PartyPicker({
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
-  const [adding, setAdding] = useState<null | { name: string; phone: string; address: string; err?: string; busy?: boolean }>(null);
+  const [adding, setAdding] = useState<ContactInput | null>(null);
   const [note, setNote] = useState("");
   const box = useRef<HTMLDivElement>(null);
   const sel = parties.find((p) => p.id === partyId) ?? null;
@@ -521,29 +542,8 @@ function PartyPicker({
   const startAdd = () => {
     const f = q.trim();
     const isNum = /^[\d+\-\s]{6,}$/.test(f);
-    setAdding({ name: isNum ? "" : f, phone: isNum ? f : "", address: "" });
+    setAdding(emptyContact({ name: isNum ? "" : f, phone: isNum ? f : "", isCustomer: cust, isSupplier: !cust }));
     setOpen(false);
-  };
-
-  const saveAdd = async () => {
-    if (!adding) return;
-    if (!adding.name.trim()) {
-      setAdding({ ...adding, err: t.name + "?" });
-      return;
-    }
-    setAdding({ ...adding, busy: true, err: undefined });
-    const r = await quickAddParty(kind, { name: adding.name, phone: adding.phone, address: adding.address });
-    if (!r.ok) {
-      setAdding({ ...adding, busy: false, err: r.error });
-      return;
-    }
-    const existing = parties.find((p) => p.id === r.id);
-    const p: PartyOpt = existing ?? { id: r.id, name: r.name, phone: r.phone, balance: 0 };
-    onAdded(p);
-    setPartyId(p.id);
-    setAdding(null);
-    setQ("");
-    setNote(r.existed ? t.existed : "");
   };
 
   // খোঁজার বক্সে পুরো মোবাইল নম্বর দিলেই সেই কাস্টমার বাছাই
@@ -668,8 +668,14 @@ function PartyPicker({
           </b>
         </div>
       </div>
-      {(note || (sel && Math.abs(due) > 0.004)) && (
+      {(note || (sel && Math.abs(due) > 0.004) || (cust && sel?.priceTier)) && (
         <div className="mt-1 flex flex-wrap gap-3 text-xs">
+          {cust && sel?.priceTier && (
+            <span className="rounded bg-blue-50 px-2 py-0.5 font-semibold text-blue-700">
+              {lang === "bn" ? "দামের ক্যাটাগরি: " : "Price list: "}
+              {TIERS.find((x) => x.key === sel.priceTier)?.label ?? sel.priceTier}
+            </span>
+          )}
           {note && <span className="text-amber-700">{note}</span>}
           {sel && Math.abs(due) > 0.004 && (
             <span className="text-gray-600">
@@ -680,16 +686,22 @@ function PartyPicker({
       )}
 
       {adding && (
-        <div className="mt-2 grid grid-cols-1 gap-2 rounded-lg border border-blue-200 bg-blue-50 p-3 md:grid-cols-[1fr_1fr_1.4fr_auto]">
-          <input autoFocus value={adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })} placeholder={t.name + " *"} className="input bg-white" />
-          <input value={adding.phone} onChange={(e) => setAdding({ ...adding, phone: e.target.value })} placeholder={t.mobile} inputMode="tel" className="input bg-white" />
-          <input value={adding.address} onChange={(e) => setAdding({ ...adding, address: e.target.value })} placeholder={t.address} className="input bg-white" />
-          <div className="flex gap-2">
-            <button type="button" disabled={adding.busy} onClick={saveAdd} className="btn-primary whitespace-nowrap">{adding.busy ? "…" : "+ " + t.save}</button>
-            <button type="button" onClick={() => setAdding(null)} className="btn-outline bg-white">{t.cancel}</button>
-          </div>
-          {adding.err && <p className="text-sm text-red-700 md:col-span-4">{adding.err}</p>}
-        </div>
+        <ContactForm
+          initial={adding}
+          lang={lang}
+          mode="popup"
+          onCancel={() => setAdding(null)}
+          onSaved={(r) => {
+            setAdding(null);
+            setQ("");
+            const id = cust ? r.customerId : r.supplierId;
+            if (!id) return;
+            const p: PartyOpt = parties.find((x) => x.id === id) ?? { id, name: r.name, phone: r.phone, balance: 0, priceTier: r.priceTier };
+            onAdded(p);
+            setPartyId(id);
+            setNote(r.existed ? t.existed : "");
+          }}
+        />
       )}
     </div>
   );

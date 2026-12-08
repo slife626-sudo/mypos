@@ -274,6 +274,10 @@ export const customers = pgTable(
     address: text("address"),
     openingBalance: numeric("opening_balance", { precision: 14, scale: 2 }).default("0").notNull(),
     creditLimit: numeric("credit_limit", { precision: 14, scale: 2 }).default("0").notNull(),
+    /** ডিফল্ট দামের ক্যাটাগরি (lib/tiers.ts-এর key); খালি = পূর্ণ দাম */
+    priceTier: varchar("price_tier", { length: 20 }),
+    /** একই মানুষ সাপ্লায়ারও হলে তার সাপ্লায়ার রেকর্ড */
+    supplierId: integer("supplier_id").references((): AnyPgColumn => suppliers.id, { onDelete: "set null" }),
     active: boolean("active").default(true).notNull(),
     ...timestamps(),
   },

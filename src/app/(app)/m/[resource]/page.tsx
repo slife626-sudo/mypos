@@ -24,6 +24,10 @@ export default async function ResourceList({ params, searchParams }: Props) {
   const res = getResource((await params).resource);
   if (!res) notFound();
   if (res.key === "items") redirect("/items"); // আইটেমের নিজস্ব পেইজ
+  if (res.key === "customers" || res.key === "suppliers") {
+    const sp0 = await searchParams;
+    redirect(`/contacts?type=${res.key === "customers" ? "customer" : "supplier"}${sp0.ok ? `&ok=${sp0.ok}` : ""}`);
+  }
   const user = await requirePerm(`${res.key}.view`);
   const canEdit = user.perms.has(`${res.key}.edit`);
   const { lang, t } = await getT();

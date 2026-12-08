@@ -144,11 +144,22 @@ export async function partyBalances(kind: "customer" | "supplier", ids?: number[
 }
 
 export async function partyOptionsWithBalance(kind: "customer" | "supplier") {
-  const t = kind === "customer" ? customers : suppliers;
-  const [list, bal] = await Promise.all([
-    db.select({ id: t.id, name: t.name, phone: t.phone }).from(t).where(eq(t.active, true)).orderBy(asc(t.name)),
-    partyBalances(kind),
-  ]);
+  type Row = { id: number; name: string; phone: string | null; priceTier: string | null };
+  const listQ: Promise<Row[]> =
+    kind === "customer"
+      ? db
+          .select({ id: customers.id, name: customers.name, phone: customers.phone, priceTier: customers.priceTier })
+          .from(customers)
+          .where(eq(customers.active, true))
+          .orderBy(asc(customers.name))
+          .then((r) => r)
+      : db
+          .select({ id: suppliers.id, name: suppliers.name, phone: suppliers.phone })
+          .from(suppliers)
+          .where(eq(suppliers.active, true))
+          .orderBy(asc(suppliers.name))
+          .then((r) => r.map((x) => ({ ...x, priceTier: null })));
+  const [list, bal] = await Promise.all([listQ, partyBalances(kind)]);
   return list.map((p) => ({ ...p, balance: bal.get(p.id) ?? 0 }));
 }
 

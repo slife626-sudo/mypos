@@ -22,6 +22,7 @@ export default async function EditResource({
   const id = Number(p.id);
   if (!res || !Number.isInteger(id) || id <= 0) notFound();
   if (res.key === "items") redirect(`/items/${id}`);
+  if ((res.key === "customers" || res.key === "suppliers") && !(await searchParams).err) redirect(`/contacts/edit?${res.key === "customers" ? "c" : "s"}=${id}`);
   await requirePerm(`${res.key}.edit`);
   const { lang, t } = await getT();
   const sp = await searchParams;

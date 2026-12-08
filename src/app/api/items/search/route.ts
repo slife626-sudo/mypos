@@ -25,6 +25,7 @@ export async function GET(req: NextRequest) {
   const res = await db.execute(sql`
     select i.id, i.sku, coalesce(v.barcode, i.barcode) as barcode, i.name, i.name_bn as "nameBn", i.unit,
            coalesce(v.price, i.sale_price) as "salePrice", i.purchase_price as "purchasePrice",
+           coalesce(nullif(v.tiers, '{}'::jsonb), i.price_tiers) as tiers,
            (select name from publications where id = i.publication_id) as publisher,
            case when i.is_package or i.item_type = 'service' then null
                 else coalesce((select sum(m.qty) from stock_movements m
