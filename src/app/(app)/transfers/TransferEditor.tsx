@@ -250,7 +250,7 @@ export function TransferEditor({
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
   const [searching, setSearching] = useState(false);
-  const reqId = useRef(0);
+  const searchSeq = useRef(0);
   const searchRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const query = q.trim();
@@ -258,19 +258,19 @@ export function TransferEditor({
       setHits([]);
       return;
     }
-    const id = ++reqId.current;
+    const id = ++searchSeq.current;
     const timer = setTimeout(async () => {
       setSearching(true);
       try {
         const r = await fetch(`/api/items/search?q=${encodeURIComponent(query)}&wh=${from}`);
         const j = r.ok ? await r.json() : { items: [] };
-        if (id === reqId.current) {
+        if (id === searchSeq.current) {
           setHits(j.items ?? []);
           setHi(0);
           setOpen(true);
         }
       } finally {
-        if (id === reqId.current) setSearching(false);
+        if (id === searchSeq.current) setSearching(false);
       }
     }, 200);
     return () => clearTimeout(timer);
@@ -334,7 +334,7 @@ export function TransferEditor({
   return (
     <form action={formAction} className="grid gap-4 lg:grid-cols-[300px_1fr]">
       <input type="hidden" name="payload" value={payload} />
-      {reqId && <input type="hidden" name="reqId" value={reqId} />}
+      {reqId ? <input type="hidden" name="reqId" value={reqId} /> : null}
 
       {/* ───── বাম প্যানেল ───── */}
       <aside className="space-y-4 lg:sticky lg:top-4 lg:self-start">
