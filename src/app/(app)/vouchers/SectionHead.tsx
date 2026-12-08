@@ -17,12 +17,16 @@ export function SectionHead({ sec, lang, active, canCreate, right }: { sec: Sect
         </div>
         {right && <div className="ml-auto flex items-center gap-2">{right}</div>}
       </div>
-      <div className="flex gap-1 border-b border-gray-200">
+      <div className="flex items-end gap-2 border-b border-gray-200">
         <Link href={sec.path} className={tab(active === "list")} style={active === "list" ? { borderColor: sec.color, color: sec.color } : undefined}>
           ☰ {bn ? "তালিকা" : "List"}
         </Link>
         {canCreate && (
-          <Link href={`${sec.path}/new`} className={tab(active === "new")} style={active === "new" ? { borderColor: sec.color, color: sec.color } : undefined}>
+          <Link
+            href={`${sec.path}/new`}
+            className={`mb-1.5 inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm transition hover:opacity-90`}
+            style={{ background: sec.color, boxShadow: active === "new" ? `0 0 0 2px #fff, 0 0 0 4px ${sec.color}` : undefined }}
+          >
             ＋ {tr(sec.newLabel, lang)}
           </Link>
         )}

@@ -150,16 +150,7 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
         lang={lang}
         active="list"
         canCreate={canCreate}
-        right={
-          <>
-            <PrintButton label={bn ? "প্রিন্ট" : "Print"} />
-            {canCreate && (
-              <Link href={`${sec.path}/new${kindF ? `?kind=${kindF}` : ""}`} className="btn-primary" style={{ background: sec.color, borderColor: sec.color }}>
-                ＋ {tr(sec.newLabel, lang)}
-              </Link>
-            )}
-          </>
-        }
+        right={<PrintButton label={bn ? "প্রিন্ট" : "Print"} />}
       />
 
       {/* ফিল্টার */}
@@ -312,12 +303,7 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
             {rows.length === 0 && (
               <tr>
                 <td colSpan={cols} className="py-14 text-center text-gray-500">
-                  <div>{bn ? "এই সময়ে কোনো এন্ট্রি নেই" : "No entries for this period"}</div>
-                  {canCreate && (
-                    <Link href={`${sec.path}/new`} className="mt-2 inline-block text-sm text-brand hover:underline">
-                      ＋ {tr(sec.newLabel, lang)}
-                    </Link>
-                  )}
+                  {bn ? "এই সময়ে কোনো এন্ট্রি নেই" : "No entries for this period"}
                 </td>
               </tr>
             )}
