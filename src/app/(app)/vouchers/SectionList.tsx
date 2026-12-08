@@ -1,5 +1,5 @@
 import { WhatsAppButton } from "@/components/WhatsAppButton";
-import { companyName, shortText } from "@/lib/share";
+import { companyName, docImages, shortText } from "@/lib/share";
 import { phoneList, waTk } from "@/lib/wa";
 import Link from "next/link";
 import { sql } from "drizzle-orm";
@@ -413,6 +413,8 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
                       <WhatsAppButton
                         variant="icon"
                         lang={lang}
+                        fileName={docNo(meta.prefix, r.id)}
+                        images={docImages("voucher", r.id, lang)}
                         text={shortText(
                           { company, title: tr(meta.label, lang), no: docNo(meta.prefix, r.id), date: r.doc_date },
                           [

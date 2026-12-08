@@ -49,7 +49,7 @@ export function PurchasePrintActions({ id, lang, justSaved, share }: { id: numbe
         <a href={`/print/purchase/${id}?size=pos`} target="_blank" rel="noreferrer" className="text-sm text-brand hover:underline">
           {bn ? "প্রিভিউ দেখুন ↗" : "Preview ↗"}
         </a>
-        {share && <WhatsAppButton text={share.text} phones={share.phones} lang={lang} />}
+        {share && <WhatsAppButton text={share.text} phones={share.phones} lang={lang} images={share.images} fileName={share.fileName} />}
         <label className="ml-auto flex items-center gap-2 text-sm text-gray-700">
           {bn ? "সেভ করলেই নিজে থেকে প্রিন্ট:" : "Auto-print after saving:"}
           <select value={pref} onChange={(e) => save(e.target.value)} className="rounded border border-gray-300 bg-white px-2 py-1 text-sm">

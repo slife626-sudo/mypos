@@ -1,5 +1,5 @@
 import { WhatsAppButton } from "@/components/WhatsAppButton";
-import { companyName, phoneIn, shortText } from "@/lib/share";
+import { companyName, docImages, phoneIn, shortText } from "@/lib/share";
 import { phoneList, waTk } from "@/lib/wa";
 import Link from "next/link";
 import { sql } from "drizzle-orm";
@@ -219,6 +219,8 @@ export default async function SaleDrafts({ searchParams }: { searchParams: Promi
                     <WhatsAppButton
                       variant="icon"
                       lang={lang}
+                      fileName={`D-${r.id}`}
+                      images={docImages("draft", r.id, lang)}
                       text={shortText(
                         { company, title: bn ? "অর্ডার" : "Order", no: `D-${r.id}` },
                         [

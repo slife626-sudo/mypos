@@ -1,7 +1,9 @@
 /** WhatsApp শেয়ারের ছোট সাহায্যকারী (ক্লায়েন্ট ও সার্ভার দুই জায়গাতেই) */
 
 export type SharePhone = { label: string; phone: string };
-export type ShareData = { text: string; phones: SharePhone[] };
+/** ছবির উৎস: url = প্রিন্ট পাতা (লুকিয়ে খুলে ছবি তোলা হয়), না থাকলে এই পাতাই */
+export type ShareImage = { label: string; url?: string };
+export type ShareData = { text: string; phones: SharePhone[]; images?: ShareImage[]; fileName?: string };
 
 /** "01712-345678" → "8801712345678"; বোঝা না গেলে "" */
 export function waNumber(raw: string | null | undefined): string {

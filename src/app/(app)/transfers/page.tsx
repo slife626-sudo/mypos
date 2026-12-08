@@ -1,5 +1,5 @@
 import { WhatsAppButton } from "@/components/WhatsAppButton";
-import { companyName, shortText } from "@/lib/share";
+import { companyName, docImages, shortText } from "@/lib/share";
 import { waQty } from "@/lib/wa";
 import Link from "next/link";
 import { sql } from "drizzle-orm";
@@ -349,6 +349,8 @@ export default async function Transfers({
                     <WhatsAppButton
                       variant="icon"
                       lang={lang}
+                      fileName={docNo("T", r.id)}
+                      images={docImages("transfer", r.id, lang)}
                       text={shortText(
                         { company, title: bn ? "ট্রান্সফার চালান" : "Transfer", no: docNo("T", r.id), date: r.doc_date },
                         [

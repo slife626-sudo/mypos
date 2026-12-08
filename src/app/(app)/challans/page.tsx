@@ -5,7 +5,7 @@ import { companies } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { docNo, fmtDate, isDate, todayDhaka } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
-import { shortDocText } from "@/lib/share";
+import { saleImages, shortDocText } from "@/lib/share";
 import { phoneList } from "@/lib/wa";
 import { PrintButton } from "@/components/PrintButton";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
@@ -291,6 +291,8 @@ export default async function ChallansPage({ searchParams }: { searchParams: Pro
                     <WhatsAppButton
                       variant="icon"
                       lang={lang}
+                      fileName={no}
+                      images={saleImages(r.id, lang, shipOn, false)}
                       text={shortDocText(
                         { company, title: bn ? "ইনভয়েস" : "Invoice", no, date: r.doc_date, party: r.customer, total: tot, paid: pd, dueWord: bn ? "বাকি" : "Due", ship: shipOn ? shipLine : null },
                         lang,

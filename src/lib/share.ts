@@ -5,7 +5,7 @@ import { docNo, fmtDate, itemInfo } from "./docs";
 import { isVoucherKind, partyBalances, VOUCHER_KINDS, type VoucherKind } from "./accounting";
 import { tr } from "./i18n-core";
 import { normShip } from "./shipping";
-import { phoneList, waQty, waTk, type ShareData } from "./wa";
+import { phoneList, waQty, waTk, type ShareData, type ShareImage } from "./wa";
 
 /**
  * WhatsApp-এ পাঠানোর মেসেজ (প্রতিটা প্রিন্টযোগ্য লেনদেনের জন্য)।
@@ -77,7 +77,7 @@ export async function saleShare(id: number, lang: Lang, kind: "invoice" | "chall
     );
     if (s.shipNote) out.push(`${bn ? "নোট" : "Note"}: ${s.shipNote}`);
     out.push("", bn ? "পার্সেল পেয়ে মিলিয়ে নেবেন। ধন্যবাদ।" : "Please check the parcel on arrival. Thank you.");
-    return { text: out.join("\n"), phones };
+    return { text: out.join("\n"), phones, fileName: `${no}-challan`, images: saleImages(id, lang, true, true) };
   }
 
   const total = Number(s.total), paid = Number(s.paid);
@@ -105,7 +105,7 @@ export async function saleShare(id: number, lang: Lang, kind: "invoice" | "chall
   if (shipOn) out.push("", `🚚 ${bn ? "পাঠানো হবে" : "Ship to"}: ${shipLine}`);
   if (s.status !== "posted") out.push("", bn ? "⚠ এই ইনভয়েস বাতিল করা হয়েছে" : "⚠ This invoice has been voided");
   out.push("", bn ? "আমাদের সাথে কেনাকাটার জন্য ধন্যবাদ।" : "Thank you for shopping with us.");
-  return { text: out.join("\n"), phones };
+  return { text: out.join("\n"), phones, fileName: no, images: saleImages(id, lang, shipOn, false) };
 }
 
 /* ───────── ক্রয় ───────── */
@@ -142,7 +142,12 @@ export async function purchaseShare(id: number, lang: Lang): Promise<ShareData |
     if (Math.abs(bal) > 0.004) out.push(`*${bal > 0 ? (bn ? "আপনার মোট পাওনা" : "Total payable to you") : bn ? "আপনার কাছে আমাদের অগ্রিম" : "Our advance with you"}: ৳ ${waTk(Math.abs(bal))}*`);
   }
   if (p.status !== "posted") out.push("", bn ? "⚠ এই ক্রয় বাতিল করা হয়েছে" : "⚠ This purchase has been voided");
-  return { text: out.join("\n"), phones: phoneList([{ label: bn ? "সাপ্লায়ার" : "Supplier", phone: row.sPhone }]) };
+  return {
+    text: out.join("\n"),
+    phones: phoneList([{ label: bn ? "সাপ্লায়ার" : "Supplier", phone: row.sPhone }]),
+    fileName: docNo("P", p.id, p.legacyNo),
+    images: docImages("purchase", id, lang),
+  };
 }
 
 /* ───────── আদায় / পরিশোধ / খরচ … ভাউচার ───────── */
@@ -194,7 +199,12 @@ export async function voucherShare(id: number, lang: Lang): Promise<ShareData | 
   }
   if (v.status !== "posted") out.push("", bn ? "⚠ এই ভাউচার বাতিল করা হয়েছে" : "⚠ This voucher has been voided");
   out.push("", bn ? "ধন্যবাদ।" : "Thank you.");
-  return { text: out.join("\n"), phones: phoneList([{ label: party ?? (bn ? "পার্টি" : "Party"), phone: row.cPhone ?? row.sPhone }]) };
+  return {
+    text: out.join("\n"),
+    phones: phoneList([{ label: party ?? (bn ? "পার্টি" : "Party"), phone: row.cPhone ?? row.sPhone }]),
+    fileName: docNo(meta.prefix, id),
+    images: docImages("voucher", id, lang),
+  };
 }
 
 /* ───────── ওয়্যারহাউস ট্রান্সফার ───────── */
@@ -226,7 +236,7 @@ export async function transferShare(id: number, lang: Lang): Promise<ShareData |
     `*${bn ? "মোট" : "Total"}: ${waQty(qtySum)} ${bn ? "কপি" : "pcs"}*`,
   ];
   if (t.note) out.push(`${bn ? "নোট" : "Note"}: ${t.note}`);
-  return { text: out.join("\n"), phones: [] };
+  return { text: out.join("\n"), phones: [], fileName: docNo("T", id), images: docImages("transfer", id, lang) };
 }
 
 /* ───────── অর্ডার / ড্রাফট ───────── */
@@ -268,6 +278,8 @@ export async function draftShare(id: number, lang: Lang): Promise<ShareData | nu
   const contactDigits = (row.d.contact ?? "").match(/[+\d][\d\s-]{9,}/)?.[0] ?? null;
   return {
     text: out.join("\n"),
+    fileName: `D-${id}`,
+    images: docImages("draft", id, lang),
     phones: phoneList([
       { label: bn ? "কাস্টমার" : "Customer", phone: row.phone },
       { label: bn ? "প্রাপক" : "Recipient", phone: ship.on ? ship.phone : null },
@@ -300,4 +312,21 @@ export const phoneIn = (s: string | null | undefined) => (s ?? "").match(/[+\d][
 /** তালিকার মেসেজের জন্য কোম্পানির নাম */
 export async function companyName(lang: Lang): Promise<string> {
   return coName(await firstCompany(), lang);
+}
+
+/* ───────── WhatsApp-এ পাঠানোর ছবি (প্রিন্ট পাতা লুকিয়ে খুলে) ───────── */
+export function saleImages(id: number, lang: Lang, ship: boolean, challanFirst: boolean): ShareImage[] {
+  const bn = lang === "bn";
+  const inv = { label: bn ? "A4 ইনভয়েস" : "A4 invoice", url: `/print/sale/${id}?size=a4` };
+  const pos = { label: bn ? "৮০ মিমি রিসিট" : "80mm receipt", url: `/print/sale/${id}?size=pos` };
+  const ch = { label: bn ? "ডেলিভারি চালান" : "Delivery challan", url: `/print/sale/${id}?size=challan` };
+  return challanFirst ? [ch, inv] : ship ? [inv, pos, ch] : [inv, pos];
+}
+
+export function docImages(kind: "purchase" | "voucher" | "transfer" | "draft", id: number, lang: Lang): ShareImage[] {
+  const bn = lang === "bn";
+  const a4 = { label: "A4", url: `/print/${kind}/${id}?size=a4` };
+  const pos = { label: bn ? "৮০ মিমি" : "80mm", url: `/print/${kind}/${id}?size=pos` };
+  if (kind === "draft") return [a4, pos, { label: bn ? "দাম ছাড়া" : "No price", url: `/print/draft/${id}?size=a4&price=0` }];
+  return [a4, pos];
 }

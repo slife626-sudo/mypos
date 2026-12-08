@@ -6,7 +6,7 @@ import { docNo, fmtDate, isDate, todayDhaka } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
 import { PrintButton } from "@/components/PrintButton";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
-import { shortDocText } from "@/lib/share";
+import { docImages, saleImages, shortDocText } from "@/lib/share";
 import { phoneList } from "@/lib/wa";
 
 const PAGE = 50;
@@ -350,6 +350,8 @@ export async function DocList({ kind, searchParams }: { kind: "sale" | "purchase
                       <WhatsAppButton
                         variant="icon"
                         lang={lang}
+                        fileName={docNo(prefix, r.id, r.legacy_no)}
+                        images={isSale ? saleImages(r.id, lang, Boolean(r.ship_name || r.ship_phone || r.ship_address), false) : docImages("purchase", r.id, lang)}
                         text={shortDocText(
                           {
                             company,

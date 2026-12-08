@@ -19,6 +19,7 @@
     "@vercel/blob": "^1.1.1",
     "bcryptjs": "^3.0.2",
     "drizzle-orm": "^0.44.0",
+    "html-to-image": "^1.11.13",
     "jose": "^6.0.0",
     "jsbarcode": "^3.12.1",
     "next": "^15.5.0",

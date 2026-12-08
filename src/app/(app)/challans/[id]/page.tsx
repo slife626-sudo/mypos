@@ -98,12 +98,14 @@ export default async function ChallanView({ params, searchParams }: { params: Pr
             🧾 {bn ? "রিসিট (৮০ মিমি)" : "Receipt (80mm)"}
           </a>
           <span className="mx-1 h-6 w-px bg-gray-200" />
-          {invShare && <WhatsAppButton text={invShare.text} phones={invShare.phones} lang={lang} title={bn ? "ইনভয়েস WhatsApp-এ পাঠান" : "Send invoice on WhatsApp"} buttonLabel={bn ? "ইনভয়েস" : "Invoice"} />}
+          {invShare && <WhatsAppButton text={invShare.text} phones={invShare.phones} lang={lang} images={invShare.images} fileName={invShare.fileName} title={bn ? "ইনভয়েস WhatsApp-এ পাঠান" : "Send invoice on WhatsApp"} buttonLabel={bn ? "ইনভয়েস" : "Invoice"} />}
           {share && (
             <WhatsAppButton
               text={share.text}
               phones={share.phones}
               lang={lang}
+              images={share.images}
+              fileName={share.fileName}
               title={bn ? "ডেলিভারি চালান WhatsApp-এ পাঠান" : "Send delivery challan on WhatsApp"}
               buttonLabel={bn ? "চালান" : "Challan"}
             />
