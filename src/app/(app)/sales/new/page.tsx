@@ -35,7 +35,10 @@ export default async function NewSale({ searchParams }: { searchParams: Promise<
       const x = d.data as Partial<EditorInitial> & { priceTier?: string };
       initial = {
         docDate: todayDhaka(),
-        warehouseId: warehouses.some((w) => w.id === x.warehouseId) ? (x.warehouseId ?? warehouses[0].id) : warehouses[0].id,
+        // ড্রাফটে ওয়্যারহাউস নেই — যে খুলছে তার ওয়্যারহাউস
+        warehouseId: warehouses[0].id,
+        draftSource: d.source,
+        contact: d.contact ?? "",
         partyId: x.partyId ?? null,
         discount: x.discount ?? "0",
         serviceCharge: x.serviceCharge ?? "0",
@@ -45,7 +48,9 @@ export default async function NewSale({ searchParams }: { searchParams: Promise<
         priceTier: x.priceTier ?? "",
         lines: Array.isArray(x.lines) ? x.lines : [],
       };
-      draftNote = bn ? `ড্রাফট #${d.id} খোলা হয়েছে — স্টক ঠিক থাকলে সেভ করুন, ড্রাফটটা নিজে থেকে মুছে যাবে।` : `Draft #${d.id} opened — save when stock is available; the draft is removed automatically.`;
+      draftNote = bn
+        ? `ড্রাফট / অর্ডার D-${d.id} খোলা হয়েছে${d.contact ? ` (${d.contact})` : ""} — ওয়্যারহাউস বেছে নিন, স্টক ঠিক থাকলে সেভ করুন; ড্রাফটটা নিজে থেকে মুছে যাবে।`
+        : `Draft / order D-${d.id} opened — pick your warehouse and save; the draft is removed automatically.`;
     }
   }
 

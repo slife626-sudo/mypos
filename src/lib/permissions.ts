@@ -108,6 +108,7 @@ export const MENU: MenuGroup[] = [
     items: [
       { href: "/purchases", perm: "purchases.view", label: { en: "Search Purchase", bn: "ক্রয় তালিকা" } },
       { href: "/purchases/new", perm: "purchases.create", label: { en: "Add Purchase", bn: "নতুন ক্রয়" } },
+      { href: "/purchases/orders", perm: "purchases.view", label: { en: "Purchase Demand List", bn: "ক্রয়ের চাহিদা তালিকা" } },
       { href: "/purchases/returns", perm: "purchases.view", label: { en: "Purchase Returns", bn: "ক্রয় ফেরত তালিকা" } },
       { href: "/purchases/returns/supplier", perm: "purchases.return", label: { en: "Supplier Return (multi-purchase)", bn: "সাপ্লায়ার ধরে ফেরত" } },
     ],
@@ -129,7 +130,7 @@ export const MENU: MenuGroup[] = [
     items: [
       { href: "/sales", perm: "sales.view", label: { en: "Search Sale", bn: "বিক্রয় তালিকা" } },
       { href: "/sales/new", perm: "sales.create", label: { en: "Add Sale", bn: "নতুন বিক্রয়" } },
-      { href: "/sales/drafts", perm: "sales.create", label: { en: "Sale Drafts", bn: "বিক্রয়ের ড্রাফট" } },
+      { href: "/sales/drafts", perm: "sales.create", label: { en: "Orders & Drafts", bn: "অর্ডার ও ড্রাফট" } },
       { href: "/sales/returns", perm: "sales.view", label: { en: "Sale Returns", bn: "বিক্রয় ফেরত তালিকা" } },
       { href: "/sales/returns/customer", perm: "sales.return", label: { en: "Customer Return (multi-invoice)", bn: "কাস্টমার ধরে ফেরত" } },
     ],

@@ -1,5 +1,6 @@
 "use server";
 
+import { markRequestsPurchased } from "@/lib/purchase-requests";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -52,7 +53,10 @@ export async function createPurchase(_prev: ActionState, fd: FormData): Promise<
       ...(await purchaseLineOps(id, d)),
     ]),
   );
+  // চাহিদা তালিকা থেকে এলে সেই সারিগুলো "কেনা হয়েছে"
+  await markRequestsPurchased(fd.get("reqIds"), id);
   revalidatePath("/purchases");
+  revalidatePath("/purchases/orders");
   redirect(`/purchases/${id}?ok=saved`);
 }
 

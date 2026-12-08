@@ -7,6 +7,7 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { db } from "@/db";
 import { saleDrafts, saleLines, saleReturnLines, saleReturns, sales, stockMovements } from "@/db/schema";
 import { stockShortages, type Shortage } from "@/lib/stock-check";
+import { DRAFT_SOURCES } from "@/lib/draft-sources";
 import { requirePerm } from "@/lib/auth";
 import { moneyStr, parseMoney } from "@/lib/amount";
 import { saleChargeLeft } from "@/lib/sale-return";
@@ -103,20 +104,22 @@ function shortMsg(short: Shortage[], lang: "bn" | "en") {
 /** ড্রাফট সেভ (নতুন বা আগেরটা আপডেট) — স্টক/হিসাবে কোনো প্রভাব নেই */
 export async function saveSaleDraft(input: { draftId: number | null; data: unknown }): Promise<{ ok: true; id: number } | { ok: false; error: string }> {
   const user = await requirePerm("sales.create");
-  const d = (input.data ?? {}) as { warehouseId?: unknown; partyId?: unknown; note?: unknown; lines?: { qty?: unknown; price?: unknown; discount?: unknown }[]; total?: unknown };
+  const d = (input.data ?? {}) as { partyId?: unknown; note?: unknown; lines?: unknown[]; total?: unknown; source?: unknown; contact?: unknown };
   const lines = Array.isArray(d.lines) ? d.lines : [];
   if (!lines.length) return { ok: false, error: "অন্তত একটা আইটেম যোগ করুন" };
   const json = JSON.stringify(input.data);
   if (json.length > 500_000) return { ok: false, error: "ড্রাফট অনেক বড়" };
-  const wh = Number(d.warehouseId) || null;
-  if (wh && !(await canUseWarehouse(user, wh))) return { ok: false, error: "এই ওয়্যারহাউসে কাজ করার অনুমতি নেই" };
+  const source = DRAFT_SOURCES.some((x) => x.key === d.source) ? String(d.source) : "manual";
+  // ড্রাফটে ওয়্যারহাউস থাকে না — যে ফাইনাল করবে তার ওয়্যারহাউস থেকে স্টক যাবে
   const values = {
-    warehouseId: wh,
+    warehouseId: null,
     customerId: Number(d.partyId) || null,
     data: JSON.parse(json),
     itemCount: lines.length,
     total: (Math.round((Number(d.total) || 0) * 100) / 100).toFixed(2),
     note: String(d.note ?? "").slice(0, 500) || null,
+    source,
+    contact: String(d.contact ?? "").trim().slice(0, 200) || null,
     createdBy: user.id,
     updatedAt: new Date(),
   };

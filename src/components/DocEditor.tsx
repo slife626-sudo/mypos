@@ -5,6 +5,7 @@ import type { ItemHit } from "@/lib/item-hit";
 import { ContactForm } from "@/components/ContactForm";
 import { emptyContact, type ContactInput } from "@/lib/contact-types";
 import { TIERS } from "@/lib/tiers";
+import { DRAFT_SOURCES } from "@/lib/draft-sources";
 
 export type DocMode = "sale" | "purchase" | "transfer" | "adjust";
 export type ActionState = { error?: string } | null;
@@ -52,6 +53,9 @@ export type EditorInitial = {
   adjustKind?: "opening" | "adjust";
   /** বিক্রয়: পুরো ভাউচারের প্রাইস লিস্ট */
   priceTier?: string;
+  /** ড্রাফট: অর্ডারের উৎস ও যোগাযোগ */
+  draftSource?: string;
+  contact?: string;
   lines: EditorLine[];
 };
 
@@ -104,6 +108,7 @@ export function DocEditor({
   initial,
   saveDraft,
   draftId,
+  reqIds,
 }: {
   mode: DocMode;
   lang: "bn" | "en";
@@ -114,6 +119,8 @@ export function DocEditor({
   /** দিলে "ড্রাফট সেভ" বোতাম আসে (নতুন বিক্রয়) */
   saveDraft?: DraftSaver;
   draftId?: number | null;
+  /** ক্রয়ের চাহিদা তালিকা থেকে এলে সেই সারিগুলোর id (ক্রয় হলে "কেনা হয়েছে" হবে) */
+  reqIds?: number[];
 }) {
   const t = L[lang];
   const [state, formAction, pending] = useActionState(action, null);
@@ -179,6 +186,7 @@ export function DocEditor({
 
   /* ───── আইটেম খোঁজা ───── */
   const [q, setQ] = useState("");
+  const [searchNonce, setSearchNonce] = useState(0);
   const [hits, setHits] = useState<ItemHit[]>([]);
   const [searching, setSearching] = useState(false);
   const [hi, setHi] = useState(0);
@@ -195,7 +203,7 @@ export function DocEditor({
     const timer = setTimeout(async () => {
       setSearching(true);
       try {
-        const r = await fetch(`/api/items/search?q=${encodeURIComponent(query)}&wh=${warehouseId ?? 0}`);
+        const r = await fetch(`/api/items/search?q=${encodeURIComponent(query)}&wh=${warehouseId ?? 0}`, { cache: "no-store" });
         const j = r.ok ? await r.json() : { items: [] };
         if (id === reqId.current) {
           setHits(j.items ?? []);
@@ -206,7 +214,7 @@ export function DocEditor({
       }
     }, 200);
     return () => clearTimeout(timer);
-  }, [q, warehouseId]);
+  }, [q, warehouseId, searchNonce]);
 
   const addItem = (it: ItemHit) => {
     setLines((ls) => {
@@ -248,7 +256,7 @@ export function DocEditor({
       const code = q.trim();
       if (!code) return;
       reqId.current++;
-      fetch(`/api/items/search?q=${encodeURIComponent(code)}&wh=${warehouseId ?? 0}`)
+      fetch(`/api/items/search?q=${encodeURIComponent(code)}&wh=${warehouseId ?? 0}`, { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : { items: [] }))
         .then((j: { items?: ItemHit[] }) => {
           const exact = (j.items ?? []).find((it) => it.barcode === code || it.sku === code);
@@ -294,14 +302,24 @@ export function DocEditor({
   const shortLines = mode === "sale" ? lines.filter((l) => l.stock !== null && n(l.qty) > n(l.stock)) : [];
   const [refreshing, setRefreshing] = useState(false);
   const [refreshedAt, setRefreshedAt] = useState<string>("");
+  /** অন্য ট্যাবে স্টক ঠিক করা / নতুন আইটেম যোগের পরে: লাইনের স্টক ও তথ্য নতুন করে, খোঁজাও আবার */
   const refreshStock = async () => {
-    if (!lines.length || !warehouseId) return;
+    setSearchNonce((x) => x + 1);
+    const stamp = () => setRefreshedAt(new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
+    if (!lines.length) return stamp();
     setRefreshing(true);
     try {
-      const r = await fetch(`/api/items/stock?wh=${warehouseId}&ids=${lines.map((l) => l.itemId).join(",")}`, { cache: "no-store" });
-      const j: { stock?: Record<string, string | null> } = r.ok ? await r.json() : {};
-      setLines((ls) => ls.map((l) => (j.stock && String(l.itemId) in j.stock ? { ...l, stock: j.stock[String(l.itemId)] ?? null } : l)));
-      setRefreshedAt(new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
+      const r = await fetch(`/api/items/byids?wh=${warehouseId ?? 0}&ids=${lines.map((l) => l.itemId).join(",")}`, { cache: "no-store" });
+      const j: { items?: ItemHit[] } = r.ok ? await r.json() : {};
+      const by = new Map((j.items ?? []).map((it) => [Number(it.id), it]));
+      setLines((ls) =>
+        ls.map((l) => {
+          const it = by.get(l.itemId);
+          if (!it) return l;
+          return { ...l, stock: it.stock, name: it.name, sku: it.sku, unit: it.unit, ...details(it), remarks: l.remarks, tiers: it.tiers ?? l.tiers };
+        }),
+      );
+      stamp();
     } finally {
       setRefreshing(false);
     }
@@ -312,6 +330,8 @@ export function DocEditor({
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [curDraft, setCurDraft] = useState<number | null>(draftId ?? null);
+  const [draftSource, setDraftSource] = useState<string>(initial.draftSource ?? "");
+  const [contact, setContact] = useState(initial.contact ?? "");
   const [draftMsg, setDraftMsg] = useState("");
   const [draftPending, startDraft] = useTransition();
   const doSaveDraft = () => {
@@ -319,7 +339,21 @@ export function DocEditor({
     startDraft(async () => {
       const r = await saveDraft({
         draftId: curDraft,
-        data: { docDate, warehouseId, partyId, discount, discPct, serviceCharge: charge, paid, paymentMethod: method, note, priceTier: docTier, total: grand, lines },
+        data: {
+          docDate,
+          partyId,
+          discount,
+          discPct,
+          serviceCharge: charge,
+          paid,
+          paymentMethod: method,
+          note,
+          priceTier: docTier,
+          total: grand,
+          source: draftSource || (shortLines.length ? "stock" : "manual"),
+          contact,
+          lines: lines.map((l) => ({ ...l, stock: null })),
+        },
       });
       if (r.ok) {
         setCurDraft(r.id);
@@ -332,6 +366,7 @@ export function DocEditor({
   const saveBtn = (
     <div className={hasMoney ? "space-y-2" : "flex justify-end"}>
       {curDraft && <input type="hidden" name="draftId" value={curDraft} />}
+      {reqIds && reqIds.length > 0 && <input type="hidden" name="reqIds" value={reqIds.join(",")} />}
       {blocked && (
         <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">
           <div className="font-semibold">⚠ {lang === "bn" ? `${shortLines.length}টি বই স্টকে নেই বা কম — ভাউচার সেভ হবে না` : `${shortLines.length} item(s) out of stock — cannot save`}</div>
@@ -352,6 +387,18 @@ export function DocEditor({
       <button disabled={pending || lines.length === 0 || blocked} className={`btn-primary py-2.5 text-base disabled:opacity-50 ${hasMoney ? "w-full justify-center" : "px-6"}`}>
         {pending ? t.saving : t.save}
       </button>
+      {saveDraft && lines.length > 0 && (
+        <div className="grid grid-cols-2 gap-2 rounded-lg border border-dashed border-amber-300 bg-amber-50/50 p-2">
+          <select value={draftSource || (blocked ? "stock" : "manual")} onChange={(e) => setDraftSource(e.target.value)} className="input py-1 text-sm" title={lang === "bn" ? "অর্ডারের উৎস" : "Order source"}>
+            {DRAFT_SOURCES.map((x) => (
+              <option key={x.key} value={x.key}>
+                {x.icon} {lang === "bn" ? x.bn : x.en}
+              </option>
+            ))}
+          </select>
+          <input value={contact} onChange={(e) => setContact(e.target.value)} maxLength={200} placeholder={lang === "bn" ? "যোগাযোগ (ঐচ্ছিক)" : "Contact (optional)"} className="input py-1 text-sm" />
+        </div>
+      )}
       {saveDraft && lines.length > 0 && (
         <button
           type="button"
@@ -409,26 +456,8 @@ export function DocEditor({
           </div>
         )}
         {hasMoney && (
-          <div className={mode === "sale" ? "md:col-span-8" : "md:col-span-6"}>
+          <div className="md:col-span-6">
             <PartyPicker
-              rightSlot={
-                mode === "sale" ? (
-                  <select
-                    value={docTier}
-                    onChange={(e) => applyTier(e.target.value)}
-                    title={lang === "bn" ? "প্রাইস লিস্ট — সব আইটেমে প্রযোজ্য" : "Price list — applies to all items"}
-                    className={`input ${docTier ? "border-blue-300 bg-blue-50 font-semibold text-blue-800" : ""}`}
-                  >
-                    <option value="">{lang === "bn" ? "প্রাইস লিস্ট: নেই (মুদ্রিত মূল্য)" : "Price list: none (MRP)"}</option>
-                    {TIERS.map((x) => (
-                      <option key={x.key} value={x.key}>
-                        {lang === "bn" ? "প্রাইস লিস্ট: " : "Price list: "}
-                        {x.label}
-                      </option>
-                    ))}
-                  </select>
-                ) : undefined
-              }
               kind={mode === "sale" ? "customer" : "supplier"}
               lang={lang}
               parties={partyList}
@@ -437,6 +466,24 @@ export function DocEditor({
               onAdded={(p) => setPartyList((ls) => (ls.some((x) => x.id === p.id) ? ls : [...ls, p].sort((a, b) => a.name.localeCompare(b.name))))}
               due={due}
             />
+          </div>
+        )}
+        {mode === "sale" && (
+          <div className="md:col-span-2">
+            <label className="label">{lang === "bn" ? "প্রাইস লিস্ট" : "Price list"}</label>
+            <select
+              value={docTier}
+              onChange={(e) => applyTier(e.target.value)}
+              title={lang === "bn" ? "সব আইটেমে প্রযোজ্য" : "Applies to all items"}
+              className={`input ${docTier ? "border-blue-300 bg-blue-50 font-semibold text-blue-800" : ""}`}
+            >
+              <option value="">{lang === "bn" ? "— নেই (MRP) —" : "— None (MRP) —"}</option>
+              {TIERS.map((x) => (
+                <option key={x.key} value={x.key}>
+                  {x.label}
+                </option>
+              ))}
+            </select>
           </div>
         )}
         {mode === "purchase" && (
@@ -1034,12 +1081,16 @@ function MoneyLines({
               <button
                 type="button"
                 onClick={onRefresh}
-                disabled={refreshing || !lines.length}
-                title={(bn ? "স্টক রিফ্রেশ — অন্য ট্যাবে স্টক ঠিক করার পর চাপুন" : "Refresh stock") + (refreshedAt ? ` (${refreshedAt})` : "")}
-                className="inline-flex items-center gap-1 rounded border border-white/30 px-1.5 py-0.5 text-[12px] font-normal hover:bg-white/10 disabled:opacity-40"
+                disabled={refreshing}
+                title={
+                  (sale
+                    ? bn ? "স্টক রিফ্রেশ — অন্য ট্যাবে স্টক ঠিক করার পর চাপুন" : "Refresh stock"
+                    : bn ? "আইটেম রিলোড — অন্য ট্যাবে নতুন আইটেম যোগ বা তথ্য বদলানোর পর চাপুন" : "Reload items") + (refreshedAt ? ` (${refreshedAt})` : "")
+                }
+                className="inline-flex items-center gap-1 rounded-md bg-amber-400 px-2 py-1 text-[12px] font-bold text-gray-900 shadow-sm ring-1 ring-amber-200 hover:bg-amber-300 disabled:opacity-50"
               >
                 <span className={refreshing ? "inline-block animate-spin" : "inline-block"}>⟳</span>
-                {bn ? "স্টক" : "Stock"}
+                {sale ? (bn ? "স্টক" : "Stock") : bn ? "রিলোড" : "Reload"}
               </button>
             </th>
           </tr>
@@ -1159,3 +1210,4 @@ function MoneyLines({
 }
 
 const fmtNum = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+

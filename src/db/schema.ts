@@ -457,10 +457,34 @@ export const saleDrafts = pgTable(
     itemCount: integer("item_count").default(0).notNull(),
     total: numeric("total", { precision: 14, scale: 2 }).default("0").notNull(),
     note: text("note"),
+    /** manual | stock | ecommerce | messenger | whatsapp | call | other */
+    source: varchar("source", { length: 20 }).default("manual").notNull(),
+    /** কাস্টমার না থাকলে যোগাযোগের তথ্য (নাম / মোবাইল / ঠিকানা) */
+    contact: varchar("contact", { length: 200 }),
     createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
     ...timestamps(),
   },
-  (t) => [index("sale_drafts_wh_idx").on(t.warehouseId)],
+  (t) => [index("sale_drafts_wh_idx").on(t.warehouseId), index("sale_drafts_source_idx").on(t.source)],
+);
+
+/** ক্রয়ের চাহিদা তালিকা — সব ওয়্যারহাউস মিলে (sql/orders-drafts.sql) */
+export const purchaseRequests = pgTable(
+  "purchase_requests",
+  {
+    id: serial("id").primaryKey(),
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    qty: numeric("qty", { precision: 12, scale: 3 }).notNull(),
+    warehouseId: integer("warehouse_id").references(() => warehouses.id, { onDelete: "set null" }),
+    note: varchar("note", { length: 300 }),
+    /** open | purchased | cancelled */
+    status: varchar("status", { length: 12 }).default("open").notNull(),
+    purchaseId: integer("purchase_id").references((): AnyPgColumn => purchases.id, { onDelete: "set null" }),
+    requestedBy: integer("requested_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps(),
+  },
+  (t) => [index("purchase_requests_status_idx").on(t.status), index("purchase_requests_item_idx").on(t.itemId)],
 );
 
 export const purchases = pgTable(
