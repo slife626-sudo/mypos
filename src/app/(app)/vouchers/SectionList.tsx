@@ -2,7 +2,7 @@ import Link from "next/link";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { requirePerm } from "@/lib/auth";
-import { cashAccounts, VOUCHER_KINDS, type VoucherKind } from "@/lib/accounting";
+import { cashAccounts, VOUCHER_KINDS, type AcctOpt, type VoucherKind } from "@/lib/accounting";
 import { docNo, fmtDate, isDate, todayDhaka } from "@/lib/docs";
 import { getT, tr } from "@/lib/i18n";
 import { sectionByKey, type SectionKey } from "@/lib/voucher-sections";
@@ -101,7 +101,8 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
   for (const r of posted) {
     const key = sec.groupBy === "account" ? `a${r.acc_id}` : sec.groupBy === "counter" ? `c${r.ctr_id}` : `k${r.kind}`;
     const label = sec.groupBy === "account" ? (r.acc ?? "—") : sec.groupBy === "counter" ? (r.ctr ?? "—") : tr(VOUCHER_KINDS[r.kind].label, lang);
-    const href = sec.groupBy === "account" ? { acc: String(r.acc_id ?? "") } : sec.groupBy === "counter" ? { ctr: String(r.ctr_id ?? "") } : { kind: r.kind };
+    const href: Record<string, string> =
+      sec.groupBy === "account" ? { acc: String(r.acc_id ?? "") } : sec.groupBy === "counter" ? { ctr: String(r.ctr_id ?? "") } : { kind: r.kind };
     const g = groups.get(key) ?? { label, sum: 0, n: 0, href };
     g.sum += r.amt;
     g.n++;
@@ -110,10 +111,12 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
   const groupList = [...groups.values()].sort((a, b) => b.sum - a.sum);
 
   const [cash, tiersRes] = await Promise.all([
-    hasAccount ? cashAccounts() : Promise.resolve([]),
-    customerParty ? db.execute(sql`select distinct price_tier as t from customers where price_tier is not null and price_tier <> '' order by 1`) : Promise.resolve({ rows: [] }),
+    hasAccount ? cashAccounts() : Promise.resolve([] as AcctOpt[]),
+    customerParty
+      ? db.execute(sql`select distinct price_tier as t from customers where price_tier is not null and price_tier <> '' order by 1`).then((r) => r.rows as { t: string }[])
+      : Promise.resolve([] as { t: string }[]),
   ]);
-  const tiers = (tiersRes.rows as { t: string }[]).map((r) => r.t);
+  const tiers = tiersRes.map((r) => r.t);
 
   const link = (o: Record<string, string>) => {
     const base: Record<string, string> = { from, to };
