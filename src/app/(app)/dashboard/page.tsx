@@ -95,8 +95,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     { href: "/sales/new", perm: "sales.create", label: "🛒 নতুন বিক্রয়" },
     { href: "/purchases/new", perm: "purchases.create", label: "📦 নতুন ক্রয়" },
     { href: "/inventory", perm: "inventory.view", label: "📊 স্টক" },
-    { href: "/vouchers/new?kind=receive", perm: "vouchers.create", label: "💰 আদায়" },
-    { href: "/vouchers/new?kind=expense", perm: "vouchers.create", label: "💳 খরচ" },
+    { href: "/receives/new", perm: "vouchers.create", label: "💰 আদায়" },
+    { href: "/expenses/new", perm: "vouchers.create", label: "💳 খরচ" },
   ].filter((q) => can(q.perm));
 
   const denied = sp.denied ? <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{t("denied")}</p> : null;

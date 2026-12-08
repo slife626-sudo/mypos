@@ -12,6 +12,7 @@ import { ConfirmButton } from "@/components/ConfirmButton";
 import { Flash } from "@/components/Flash";
 import { PrintButton } from "@/components/PrintButton";
 import { voidVoucher } from "../actions";
+import { sectionOfKind } from "@/lib/voucher-sections";
 
 export default async function VoucherView({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string }> }) {
   const user = await requirePerm("vouchers.view");
@@ -52,11 +53,11 @@ export default async function VoucherView({ params, searchParams }: { params: Pr
   return (
     <div className="space-y-4">
       <div className="no-print flex items-center gap-2">
-        <Link href={`/vouchers?kind=${v.kind}`} className="text-sm text-brand hover:underline">← {tr(meta.label, lang)}</Link>
+        <Link href={sectionOfKind(v.kind).path} className="text-sm text-brand hover:underline">← {tr(sectionOfKind(v.kind).title, lang)}</Link>
         <div className="ml-auto flex gap-2">
           <PrintButton label={bn ? "প্রিন্ট" : "Print"} />
           {user.perms.has("vouchers.create") && (
-            <Link href={`/vouchers/new?kind=${v.kind}`} className="btn-outline">+ {bn ? "আরেকটা" : "Another"}</Link>
+            <Link href={`${sectionOfKind(v.kind).path}/new?kind=${v.kind}`} className="btn-outline">+ {bn ? "আরেকটা" : "Another"}</Link>
           )}
           {!voided && user.perms.has("vouchers.void") && (
             <form action={voidVoucher.bind(null, id)}>
