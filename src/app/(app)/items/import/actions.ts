@@ -115,8 +115,8 @@ export async function importItemsChunk(input: { prefix: string; keepBarcode: boo
       };
     });
     // বড় অংশ ছোট ছোট করে লেখা (Neon HTTP অনুরোধ ছোট রাখতে)
-    for (let i = 0; i < values.length; i += 250) {
-      await db.insert(items).values(values.slice(i, i + 250));
+    for (let i = 0; i < values.length; i += 100) {
+      await db.insert(items).values(values.slice(i, i + 100));
     }
     revalidatePath("/items");
     return {
@@ -130,8 +130,11 @@ export async function importItemsChunk(input: { prefix: string; keepBarcode: boo
       newCats: c.created,
     };
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    if (/legacy_code/.test(msg) && /does not exist/.test(msg)) return { ok: false, error: "আগে Neon-এ sql/items-import.sql চালান (legacy_code কলাম নেই)" };
-    return { ok: false, error: msg.slice(0, 300) };
+    // drizzle "Failed query: …" দেয়; আসল কারণ থাকে cause-এ
+    const cause = e instanceof Error && e.cause instanceof Error ? e.cause.message : "";
+    const msg = cause || (e instanceof Error ? e.message : String(e));
+    if (/legacy_code/.test(msg) && /does not exist/.test(msg)) return { ok: false, error: "আগে Neon SQL Editor-এ items-import.sql চালান — legacy_code কলাম এখনো তৈরি হয়নি" };
+    if (/column .* does not exist/.test(msg)) return { ok: false, error: `ডাটাবেসে একটা কলাম নেই: ${msg} — আগের SQL ফাইলগুলো চালানো হয়েছে কিনা দেখুন` };
+    return { ok: false, error: (cause ? msg : msg.replace(/^Failed query:[\s\S]*?params:.*$/m, "").trim() || msg).slice(0, 400) };
   }
 }
