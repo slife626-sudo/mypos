@@ -47,7 +47,7 @@ export function LedgerPicker({
 
   const hits = useMemo(() => {
     const f = q.trim().toLowerCase();
-    if (!f || (sel && f === sel.name.toLowerCase())) return users.slice(0, 50);
+    if (!f || (sel && f === sel.name.toLowerCase())) return [];
     const d = f.replace(/\D/g, "");
     return users
       .filter((u) => u.name.toLowerCase().includes(f) || (u.address ?? "").toLowerCase().includes(f) || (d.length >= 3 && (u.phone ?? "").replace(/\D/g, "").includes(d)))
@@ -87,14 +87,11 @@ export function LedgerPicker({
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
-              setOpen(true);
+              setOpen(e.target.value.trim() !== "");
               setHi(0);
               if (!e.target.value.trim()) setSel(null);
             }}
-            onFocus={(e) => {
-              e.target.select();
-              setOpen(true);
-            }}
+            onFocus={(e) => e.target.select()}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") {
                 e.preventDefault();

@@ -11,12 +11,15 @@ export function SearchSelect({
   options,
   value,
   onChange,
+  typeToSearch = false,
 }: {
   name: string;
   placeholder: string;
   options: SelOpt[];
   value: string;
   onChange: (v: string) => void;
+  /** true হলে ক্লিকে পুরো তালিকা নয় — টাইপ করলে তবেই মিলে যাওয়াগুলো (কাস্টমার/সাপ্লায়ার) */
+  typeToSearch?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -27,8 +30,12 @@ export function SearchSelect({
   const selected = options.find((o) => String(o.id) === value);
   const list = useMemo(() => {
     const f = q.trim().toLowerCase();
-    return (f ? options.filter((o) => o.name.toLowerCase().includes(f)) : options).slice(0, 1000);
-  }, [options, q]);
+    if (!f) return typeToSearch ? [] : options.slice(0, 1000);
+    const d = f.replace(/\D/g, "");
+    return options
+      .filter((o) => o.name.toLowerCase().includes(f) || (d.length >= 3 && o.name.replace(/\D/g, "").includes(d)))
+      .slice(0, typeToSearch ? 50 : 1000);
+  }, [options, q, typeToSearch]);
 
   useEffect(() => {
     if (!open) return;
@@ -107,7 +114,9 @@ export function SearchSelect({
             />
           </div>
           <ul className="max-h-64 overflow-auto py-1 text-[.9rem]">
-            {list.length === 0 && <li className="px-3 py-1.5 text-[#6c757d]">No results found</li>}
+            {list.length === 0 && (
+              <li className="px-3 py-1.5 text-[#6c757d]">{typeToSearch && !q.trim() ? "নাম বা মোবাইল নম্বর লিখুন…" : "কিছু পাওয়া যায়নি"}</li>
+            )}
             {list.map((o, i) => (
               <li
                 key={o.id}

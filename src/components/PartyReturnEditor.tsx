@@ -125,6 +125,7 @@ export function PartyReturnEditor({
             options={customers.map((c) => ({ id: c.id, name: c.name + (c.phone ? ` — ${c.phone}` : "") }))}
             value={customer ? String(customer.id) : ""}
             onChange={(v) => router.push(v ? base + v : base.split("?")[0])}
+            typeToSearch
           />
         </div>
         <div>
