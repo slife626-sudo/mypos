@@ -58,7 +58,6 @@ export const MODULE_LABELS: Record<string, L> = {
   purchase: { en: "Purchase", bn: "ক্রয়" },
   inventory: { en: "Inventory", bn: "ইনভেন্টরি" },
   sale: { en: "Sale", bn: "বিক্রয়" },
-  challan: { en: "Challan", bn: "চালান" },
   report: { en: "Report", bn: "রিপোর্ট" },
 };
 
@@ -139,19 +138,11 @@ export const MENU: MenuGroup[] = [
     ],
   },
   {
-    key: "challan",
-    label: MODULE_LABELS.challan,
-    items: [
-      { href: "/challans", perm: "sales.view", label: { en: "Challan List", bn: "চালান তালিকা (ইনভয়েস · চালান · ৮০ মিমি)" } },
-      { href: "/challans?f=ship", perm: "sales.view", label: { en: "Ship to other address", bn: "🚚 ভিন্ন ঠিকানায় পাঠানো" } },
-      { href: "/challans?f=pending", perm: "sales.view", label: { en: "Delivery pending", bn: "⏳ ডেলিভারি বাকি / আজ" } },
-    ],
-  },
-  {
     key: "report",
     label: MODULE_LABELS.report,
     items: [
       { href: "/reports/ledger", perm: "reports.view", label: { en: "Ledger", bn: "লেজার" } },
+      { href: "/challans", perm: "sales.view", label: { en: "Challans", bn: "চালান (ইনভয়েস · ডেলিভারি চালান · ৮০ মিমি)" } },
       { href: "/reports/dues", perm: "reports.view", label: { en: "Dues (receivable / payable)", bn: "বাকি / দেনার তালিকা" } },
       { href: "/reports/cash-flow", perm: "reports.view", label: { en: "Cash Flow Statement", bn: "ক্যাশ ফ্লো স্টেটমেন্ট" } },
       { href: "/reports/sales", perm: "reports.view", label: { en: "Sales report", bn: "বিক্রয় রিপোর্ট" } },
