@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { saleLines, sales } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { returnedSoFar } from "@/lib/doc-actions";
+import { saleChargeLeft } from "@/lib/sale-return";
 import { docNo, itemInfo, todayDhaka } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
 import { ReturnEditor } from "@/components/ReturnEditor";
@@ -18,9 +19,10 @@ export default async function SaleReturnPage({ params }: { params: Promise<{ id:
   const [s] = await db.select().from(sales).where(eq(sales.id, id));
   if (!s || s.status !== "posted") notFound();
   const lines = await db.select().from(saleLines).where(eq(saleLines.saleId, id)).orderBy(asc(saleLines.id));
-  const [info, returned] = await Promise.all([
+  const [info, returned, chargeLeft] = await Promise.all([
     itemInfo(lines.map((l) => l.itemId)),
     returnedSoFar("sale_return_lines", lines.map((l) => l.id)),
+    saleChargeLeft(id, s.serviceCharge),
   ]);
 
   return (
@@ -33,7 +35,8 @@ export default async function SaleReturnPage({ params }: { params: Promise<{ id:
         action={createSaleReturn.bind(null, id)}
         today={todayDhaka()}
         subtotal={Number(s.subtotal)}
-        total={Number(s.total)}
+        total={Number(s.total) - Number(s.serviceCharge)}
+        charge={Number(chargeLeft) / 100}
         lines={lines.map((l) => ({
           id: l.id,
           sku: info.get(l.itemId)?.sku ?? "",

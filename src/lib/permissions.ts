@@ -127,6 +127,7 @@ export const MENU: MenuGroup[] = [
       { href: "/sales", perm: "sales.view", label: { en: "Search Sale", bn: "বিক্রয় তালিকা" } },
       { href: "/sales/new", perm: "sales.create", label: { en: "Add Sale", bn: "নতুন বিক্রয়" } },
       { href: "/sales/returns", perm: "sales.view", label: { en: "Sale Returns", bn: "বিক্রয় ফেরত তালিকা" } },
+      { href: "/sales/returns/customer", perm: "sales.return", label: { en: "Customer Return (multi-invoice)", bn: "কাস্টমার ধরে ফেরত" } },
     ],
   },
   {

@@ -38,6 +38,7 @@ export function ReturnEditor({
   subtotal,
   total,
   today,
+  charge = 0,
 }: {
   lang: "bn" | "en";
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
@@ -45,6 +46,8 @@ export function ReturnEditor({
   subtotal: number;
   total: number;
   today: string;
+  /** ফেরতযোগ্য ডেলিভারি/সার্ভিস চার্জ (বিক্রয়) */
+  charge?: number;
 }) {
   const t = L[lang];
   const [state, formAction, pending] = useActionState(action, null);
@@ -52,15 +55,18 @@ export function ReturnEditor({
   const [qty, setQty] = useState<Record<number, string>>({});
   const [refunded, setRefunded] = useState("0");
   const [note, setNote] = useState("");
+  const [refundCharge, setRefundCharge] = useState(false);
 
   const factor = subtotal > 0 ? total / subtotal : 0;
   const amountOf = (l: ReturnSourceLine) => (l.qty > 0 ? (l.lineTotal / l.qty) * n(qty[l.id] ?? "0") * factor : 0);
-  const retTotal = useMemo(() => lines.reduce((s, l) => s + amountOf(l), 0), [qty]); // eslint-disable-line react-hooks/exhaustive-deps
+  const goodsTotal = useMemo(() => lines.reduce((s, l) => s + amountOf(l), 0), [qty]); // eslint-disable-line react-hooks/exhaustive-deps
+  const retTotal = goodsTotal + (refundCharge && charge > 0 ? charge : 0);
 
   const payload = JSON.stringify({
     docDate,
     refunded,
     note,
+    refundCharge,
     lines: Object.entries(qty).map(([lineId, q]) => ({ lineId: Number(lineId), qty: q })),
   });
 
@@ -130,6 +136,27 @@ export function ReturnEditor({
           <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} className="input" />
         </div>
         <div className="card space-y-3 text-sm">
+          {charge > 0 && (
+            <label className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2 ${refundCharge ? "border-amber-400 bg-amber-50" : "border-gray-200"}`}>
+              <input type="checkbox" checked={refundCharge} onChange={(e) => setRefundCharge(e.target.checked)} className="mt-0.5 h-4 w-4" />
+              <span>
+                <b>
+                  {lang === "bn" ? "ডেলিভারি/সার্ভিস চার্জও ফেরত" : "Also refund delivery/service charge"} (৳ {fmt(charge)})
+                </b>
+                <span className="block text-xs text-gray-500">
+                  {lang === "bn"
+                    ? "ডেলিভারি বুকিংয়ের আগেই অর্ডার বাতিল হলে টিক দিন। বুকিংয়ের পরে ফেরত হলে টিক দেবেন না — শুধু বইয়ের দাম ফেরত হবে।"
+                    : "Tick if the order was cancelled before the delivery was booked. After booking, only the books are refunded."}
+                </span>
+              </span>
+            </label>
+          )}
+          {charge > 0 && (
+            <div className="flex justify-between text-gray-600">
+              <span>{lang === "bn" ? "বইয়ের দাম" : "Books"}</span>
+              <span className="tabular-nums">{fmt(goodsTotal)}</span>
+            </div>
+          )}
           <div className="flex justify-between text-base font-bold">
             <span>{t.total}</span>
             <span className="tabular-nums">{fmt(retTotal)}</span>

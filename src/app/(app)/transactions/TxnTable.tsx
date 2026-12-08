@@ -94,7 +94,7 @@ export function TxnTable({
               <th className="px-3 py-2">{bn ? "রেফারেন্স" : "Reference"}</th>
               <th className="px-3 py-2">{bn ? "বিবরণ" : "Description"}</th>
               <th className="px-3 py-2 text-right">{bn ? "টাকা" : "Amount"}</th>
-              <th className="px-3 py-2 text-center print:hidden">{bn ? "অ্যাকশন" : "Actions"}</th>
+              <th className="w-[1%] px-3 py-2 text-center whitespace-nowrap print:hidden">{bn ? "অ্যাকশন" : "Actions"}</th>
             </tr>
           </thead>
           <tbody>
@@ -114,10 +114,10 @@ export function TxnTable({
                     </span>
                   </td>
                   <td className="px-3 py-[.65rem] font-semibold whitespace-nowrap text-[#111827]">{r.ref}</td>
-                  <td className="max-w-[520px] px-3 py-[.65rem] text-[#374151]">{r.desc}</td>
+                  <td className="min-w-[200px] px-3 py-[.65rem] text-[#374151]">{r.desc}</td>
                   <td className="px-3 py-[.65rem] text-right font-semibold whitespace-nowrap tabular-nums">{tk(r.amount)}</td>
-                  <td className="px-3 py-[.5rem] print:hidden">
-                    <div className="flex justify-center gap-2">
+                  <td className="w-[1%] px-2 py-[.5rem] whitespace-nowrap print:hidden">
+                    <div className="flex justify-center gap-1.5">
                       {r.href ? (
                         <Link href={r.href} title={bn ? "দেখুন" : "View"} className={`${iconBtn} border-[#4b5563] text-[#374151] hover:bg-[#4b5563] hover:text-white`}>
                           <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current [stroke-width:2]">

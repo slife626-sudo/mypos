@@ -410,6 +410,12 @@ export const saleReturns = pgTable(
     total: money("total"),
     /** নগদ ফেরত; বাকিটা কাস্টমারের বকেয়া থেকে কমে */
     refunded: money("refunded"),
+    /** ডেলিভারি/সার্ভিস চার্জ ফেরত (মোটের মধ্যে ধরা) */
+    chargeRefund: money("charge_refund"),
+    /** নগদ ফেরতের মাধ্যম (খালি = ইনভয়েসের মাধ্যম) */
+    refundMethod: varchar("refund_method", { length: 10 }),
+    /** কাস্টমার ধরে এক সাথে নেওয়া ফেরতগুলোর দল (প্রথম ফেরতের id) */
+    batchId: integer("batch_id"),
     ...timestamps(),
   },
   (t) => [index("sale_returns_sale_idx").on(t.saleId), index("sale_returns_date_idx").on(t.docDate)],

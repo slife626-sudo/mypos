@@ -7,6 +7,8 @@ import type { BatchItem } from "drizzle-orm/batch";
 import { db } from "@/db";
 import { saleLines, saleReturnLines, saleReturns, sales, stockMovements } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
+import { moneyStr, parseMoney } from "@/lib/amount";
+import { saleChargeLeft } from "@/lib/sale-return";
 import { expandStock, movementRows } from "@/lib/stock-expand";
 import { canUseWarehouse, nextIds } from "@/lib/docs";
 import { docMsg, parseDocPayload, type ParsedDoc } from "@/lib/doc-input";
@@ -157,7 +159,10 @@ export async function createSaleReturn(saleId: number, _prev: ActionState, fd: F
 
   const lines = await db.select().from(saleLines).where(eq(saleLines.saleId, saleId)).orderBy(saleLines.id);
   const returned = await returnedSoFar("sale_return_lines", lines.map((l) => l.id));
-  const parsed = parseReturnPayload(fd, lang, { lines, subtotal: s.subtotal, total: s.total }, returned);
+  // ফেরতের দাম বইয়ের অংশ থেকে (সার্ভিস চার্জ বাদে); চার্জ আলাদা করে ফেরত দেওয়া যায়
+  const goods = moneyStr(parseMoney(s.total)! - parseMoney(s.serviceCharge)!);
+  const chargeLeft = await saleChargeLeft(saleId, s.serviceCharge);
+  const parsed = parseReturnPayload(fd, lang, { lines, subtotal: s.subtotal, total: goods }, returned, chargeLeft);
   if ("error" in parsed) return parsed;
   const r = parsed.ret;
 
@@ -181,6 +186,7 @@ export async function createSaleReturn(saleId: number, _prev: ActionState, fd: F
         note: r.note,
         total: r.total,
         refunded: r.refunded,
+        chargeRefund: r.chargeRefund,
         createdBy: user.id,
       }),
       db.insert(saleReturnLines).values(

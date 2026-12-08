@@ -32,6 +32,7 @@ export type ParsedReturn = {
   note: string | null;
   refunded: string;
   total: string;
+  chargeRefund: string;
   lines: { sourceLineId: number; itemId: number; qtyMilli: bigint; qty: string; amount: string; unitCost: string }[];
 };
 
@@ -44,6 +45,8 @@ export function parseReturnPayload(
   lang: Lang,
   source: { lines: SourceLine[]; subtotal: string; total: string },
   alreadyReturned: Map<number, bigint>,
+  /** বিক্রয়: ফেরতযোগ্য ডেলিভারি/সার্ভিস চার্জ (payload-এ refundCharge থাকলে যোগ হয়) */
+  chargeLeft = 0n,
 ): { error: string } | { ret: ParsedReturn } {
   let p: Record<string, unknown>;
   try {
@@ -74,14 +77,15 @@ export function parseReturnPayload(
   }
   if (!lines.length) return { error: retMsg("none", lang) };
 
-  const retTotal = lines.reduce((a, l) => a + parseMoney(l.amount)!, 0n);
+  const charge = p.refundCharge === true && chargeLeft > 0n ? chargeLeft : 0n;
+  const retTotal = lines.reduce((a, l) => a + parseMoney(l.amount)!, 0n) + charge;
   let refunded = parseMoney(p.refunded);
   // স্ক্রিনের হিসাবের সাথে পয়সার রাউন্ডিং পার্থক্য (≤ ৫ পয়সা) মেনে নেওয়া
   if (refunded !== null && refunded > retTotal && refunded - retTotal <= 5n) refunded = retTotal;
   if (refunded === null || refunded < 0n || refunded > retTotal) return { error: retMsg("refund", lang) };
 
   const note = String(p.note ?? "").trim().slice(0, 2000) || null;
-  return { ret: { docDate: p.docDate as string, note, refunded: moneyStr(refunded), total: moneyStr(retTotal), lines } };
+  return { ret: { docDate: p.docDate as string, note, refunded: moneyStr(refunded), total: moneyStr(retTotal), chargeRefund: moneyStr(charge), lines } };
 }
 
 /** লাইন আইডি → আগে মোট কত ফেরত হয়েছে (মিলি-একক) */
