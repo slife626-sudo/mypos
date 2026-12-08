@@ -33,6 +33,8 @@ type Row = {
   party_type: string | null;
   party_id: number | null;
   by: string | null;
+  linked_amt: string | null;
+  link_to: number | null;
 };
 
 type SP = { q?: string; from?: string; to?: string; kind?: string; acc?: string; ctr?: string; grp?: string; void?: string };
@@ -74,7 +76,9 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
     select v.id, v.doc_date::text as doc_date, to_char(v.created_at at time zone 'Asia/Dhaka', 'HH12:MI AM') as tm,
            v.kind, v.amount::text as amount, v.note, v.status, v.party_type, v.party_id,
            a.id as acc_id, ${nameCol("a")} as acc, c.id as ctr_id, ${nameCol("c")} as ctr,
-           coalesce(cu.name, su.name) as party, coalesce(cu.phone, su.phone) as phone, u.full_name as by
+           coalesce(cu.name, su.name) as party, coalesce(cu.phone, su.phone) as phone, u.full_name as by,
+           (select sum(c.amount) from vouchers c where c.linked_id = v.id and c.status = 'posted')::text as linked_amt,
+           (select p.id from vouchers p where p.id = v.linked_id) as link_to
     from vouchers v
     left join accounts a on a.id = v.account_id
     left join accounts c on c.id = v.counter_account_id
@@ -99,10 +103,24 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
   // ভাগ করে মোট (কোথায় জমা / কোন খাত / কোন ধরন)
   const groups = new Map<string, { label: string; sum: number; n: number; href: Record<string, string> }>();
   for (const r of posted) {
-    const key = sec.groupBy === "account" ? `a${r.acc_id}` : sec.groupBy === "counter" ? `c${r.ctr_id}` : `k${r.kind}`;
-    const label = sec.groupBy === "account" ? (r.acc ?? "—") : sec.groupBy === "counter" ? (r.ctr ?? "—") : tr(VOUCHER_KINDS[r.kind].label, lang);
+    const key =
+      sec.groupBy === "account" ? `a${r.acc_id}` : sec.groupBy === "counter" ? `c${r.ctr_id}` : sec.groupBy === "party" ? `p${r.party_type}${r.party_id}` : `k${r.kind}`;
+    const label =
+      sec.groupBy === "account"
+        ? (r.acc ?? "—")
+        : sec.groupBy === "counter"
+          ? (r.ctr ?? "—")
+          : sec.groupBy === "party"
+            ? (r.party ?? "—")
+            : tr(VOUCHER_KINDS[r.kind].label, lang);
     const href: Record<string, string> =
-      sec.groupBy === "account" ? { acc: String(r.acc_id ?? "") } : sec.groupBy === "counter" ? { ctr: String(r.ctr_id ?? "") } : { kind: r.kind };
+      sec.groupBy === "account"
+        ? { acc: String(r.acc_id ?? "") }
+        : sec.groupBy === "counter"
+          ? { ctr: String(r.ctr_id ?? "") }
+          : sec.groupBy === "party"
+            ? { q: r.party ?? "" }
+            : { kind: r.kind };
     const g = groups.get(key) ?? { label, sum: 0, n: 0, href };
     g.sum += r.amt;
     g.n++;
@@ -251,7 +269,13 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
       {groupList.length > 1 && (
         <div className="no-print card p-3">
           <div className="mb-2 text-xs font-semibold text-gray-500">
-            {sec.groupBy === "account" ? tr(m0.accountLabel, lang) : sec.groupBy === "counter" ? (m0.counterLabel ? tr(m0.counterLabel, lang) : "") : bn ? "ধরন অনুযায়ী" : "By type"}
+            {sec.groupBy === "account"
+              ? tr(m0.accountLabel, lang)
+              : sec.groupBy === "counter"
+                ? m0.counterLabel ? tr(m0.counterLabel, lang) : ""
+                : sec.groupBy === "party"
+                  ? bn ? "সাপ্লায়ার অনুযায়ী" : "By supplier"
+                  : bn ? "ধরন অনুযায়ী" : "By type"}
             {bn ? " — ভাগ করে মোট (চাপলে শুধু সেগুলো দেখাবে)" : " — breakdown (click to filter)"}
           </div>
           <div className="flex flex-wrap gap-2">
@@ -356,7 +380,19 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
                       {r.note || <span className="text-gray-300">—</span>}
                     </div>
                   </td>
-                  <td className={`text-right font-semibold whitespace-nowrap tabular-nums ${voided ? "line-through" : ""}`}>{fmt(r.amt)}</td>
+                  <td className={`text-right font-semibold whitespace-nowrap tabular-nums ${voided ? "line-through" : ""}`}>
+                    {fmt(r.amt)}
+                    {Number(r.linked_amt) > 0 && (
+                      <div className="text-[11px] font-normal text-teal-700">
+                        + {bn ? "কমিশন" : "comm."} {fmt(Number(r.linked_amt))}
+                      </div>
+                    )}
+                    {r.link_to && (
+                      <Link href={`/vouchers/${r.link_to}`} className="block text-[11px] font-normal text-gray-500 hover:underline">
+                        ↔ PV-{String(r.link_to).padStart(6, "0")}
+                      </Link>
+                    )}
+                  </td>
                   <td className="text-xs whitespace-nowrap text-gray-500">{r.by ?? "—"}</td>
                   <td className="no-print text-center whitespace-nowrap">
                     <Link href={`/vouchers/${r.id}`} title={bn ? "দেখুন" : "View"} className="inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">

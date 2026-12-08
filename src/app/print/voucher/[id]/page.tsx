@@ -16,6 +16,7 @@ export const metadata = { title: "Print voucher" };
 const TITLE: Partial<Record<VoucherKind, { bn: string; en: string }>> = {
   receive: { bn: "মানি রিসিট (আদায় রশিদ)", en: "MONEY RECEIPT" },
   payment: { bn: "পেমেন্ট ভাউচার (পরিশোধ রশিদ)", en: "PAYMENT VOUCHER" },
+  commission: { bn: "সাপ্লায়ার কমিশন / ছাড়ের ভাউচার", en: "SUPPLIER COMMISSION VOUCHER" },
   expense: { bn: "খরচের ভাউচার", en: "EXPENSE VOUCHER" },
   income: { bn: "আয়ের রশিদ", en: "INCOME RECEIPT" },
   transfer: { bn: "ফান্ড ট্রান্সফার ভাউচার", en: "FUND TRANSFER VOUCHER" },
@@ -78,15 +79,23 @@ export default async function PrintVoucher({
   const meta = VOUCHER_KINDS[kind];
   const [co] = await db.select().from(companies).where(eq(companies.active, true)).orderBy(asc(companies.id)).limit(1);
 
-  // পার্টির আগের ও পরের জের (এই ভাউচার পর্যন্ত)
+  // পরিশোধের সাথে যুক্ত কমিশন
+  const [lc] = await db
+    .select({ id: vouchers.id, amount: vouchers.amount })
+    .from(vouchers)
+    .where(and(eq(vouchers.linkedId, id), eq(vouchers.kind, "commission"), eq(vouchers.status, "posted")));
+  const refIds = lc ? [id, lc.id] : [id];
+
+  // পার্টির আগের ও পরের জের (এই ভাউচার ও তার কমিশন পর্যন্ত)
   let bal: { before: number; after: number } | null = null;
   if (v.partyType && v.partyId && v.status === "posted") {
     const r = await db.execute(sql`
-      with me as (select id, doc_date from journal_entries where ref_type = 'voucher' and ref_id = ${id} order by id desc limit 1)
+      with me as (select max(id) as id, max(doc_date) as doc_date from journal_entries
+                  where ref_type = 'voucher' and ref_id in (${sql.join(refIds.map((x) => sql`${x}`), sql`, `)}))
       select coalesce(sum(l.debit - l.credit), 0)::float as after,
-             coalesce(sum(case when e.id = me.id then l.debit - l.credit else 0 end), 0)::float as own
+             coalesce(sum(case when e.ref_type = 'voucher' and e.ref_id in (${sql.join(refIds.map((x) => sql`${x}`), sql`, `)}) then l.debit - l.credit else 0 end), 0)::float as own
       from journal_lines l join journal_entries e on e.id = l.entry_id cross join me
-      where l.party_type = ${v.partyType} and l.party_id = ${v.partyId}
+      where me.id is not null and l.party_type = ${v.partyType} and l.party_id = ${v.partyId}
         and (e.doc_date < me.doc_date or (e.doc_date = me.doc_date and e.id <= me.id))`);
     const x = r.rows[0] as { after: number; own: number } | undefined;
     if (x) {
@@ -120,6 +129,12 @@ export default async function PrintVoucher({
 
   const partyLabel = meta.party === "customer" ? (inflow ? (bn ? "যার কাছ থেকে প্রাপ্ত" : "Received from") : bn ? "কাস্টমার" : "Customer") : inflow ? (bn ? "যার কাছ থেকে প্রাপ্ত" : "Received from") : bn ? "যাকে প্রদান" : "Paid to";
   const words = takaInWords(amount, lang);
+  const amtLabel =
+    kind === "commission"
+      ? bn ? "কমিশন / ছাড়ের পরিমাণ" : "Commission amount"
+      : inflow
+        ? bn ? "প্রাপ্ত টাকা" : "Amount received"
+        : bn ? "প্রদত্ত টাকা" : "Amount paid";
   const sigLeft = inflow ? (bn ? "প্রদানকারীর স্বাক্ষর" : "Payer's signature") : bn ? "গ্রহীতার স্বাক্ষর" : "Receiver's signature";
   const sigRight = inflow ? (bn ? "আদায়কারীর স্বাক্ষর" : "Received by") : bn ? "অনুমোদনকারী" : "Authorized by";
   const copyNames = copies === 2 ? (bn ? ["অফিস কপি", inflow ? "গ্রাহক কপি" : "প্রাপক কপি"] : ["Office copy", inflow ? "Customer copy" : "Payee copy"]) : [""];
@@ -128,6 +143,7 @@ export default async function PrintVoucher({
   if (meta.party && party) rows.push([partyLabel, <><b>{party}</b>{phone ? ` · ${phone}` : ""}{addr ? <div style={{ fontSize: "0.9em", color: "#444" }}>{addr}</div> : null}</>]);
   if (meta.counterLabel) rows.push([tr(meta.counterLabel, lang), nm(row.counter, row.counterBn)]);
   if (!meta.noAccount) rows.push([tr(meta.accountLabel, lang), nm(row.account, row.accountBn)]);
+  if (lc) rows.push([bn ? "সাথে কমিশন / ছাড়" : "Commission received", `৳ ${tk(Number(lc.amount))} (${docNo("SC", lc.id)})`]);
   if (v.note) rows.push([bn ? "বিবরণ" : "Description", v.note]);
 
   const css = `
@@ -188,6 +204,12 @@ export default async function PrintVoucher({
           <td>{tr(meta.label, lang)}</td>
           <td className="r">{tk(amount)}</td>
         </tr>
+        {lc && (
+          <tr>
+            <td>{bn ? "কমিশন / ছাড়" : "Commission"}</td>
+            <td className="r">{tk(Number(lc.amount))}</td>
+          </tr>
+        )}
         <tr className="b" style={{ borderTop: "1px solid #000" }}>
           <td>{bn ? "বর্তমান জের" : "Current balance"}</td>
           <td className="r">
@@ -235,7 +257,7 @@ export default async function PrintVoucher({
               </table>
               <div className="dash" />
               <div className="c" style={{ margin: "6px 0" }}>
-                <div style={{ fontSize: 11 }}>{inflow ? (bn ? "প্রাপ্ত টাকা" : "Amount received") : bn ? "প্রদত্ত টাকা" : "Amount paid"}</div>
+                <div style={{ fontSize: 11 }}>{amtLabel}</div>
                 <div className="b" style={{ fontSize: 20 }}>৳ {tk(amount)}</div>
                 <div className="words" style={{ fontSize: 11 }}>{words}</div>
               </div>
@@ -314,7 +336,7 @@ export default async function PrintVoucher({
 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 16, marginTop: 12 }}>
               <div>
-                <div style={{ fontSize: 12, color: "#444" }}>{inflow ? (bn ? "প্রাপ্ত টাকা" : "Amount received") : bn ? "প্রদত্ত টাকা" : "Amount paid"}</div>
+                <div style={{ fontSize: 12, color: "#444" }}>{amtLabel}</div>
                 <span className="amt">৳ {tk(amount)}</span>
               </div>
               {balBlock}

@@ -806,6 +806,8 @@ export const vouchers = pgTable(
     status: varchar("status", { length: 10 }).default("posted").notNull(),
     /** কিস্তি আদায় হলে কোন কিস্তির */
     installmentDueId: integer("installment_due_id").references((): AnyPgColumn => installmentDues.id, { onDelete: "set null" }),
+    /** কমিশন ভাউচার কোন পরিশোধের সাথে দেওয়া (sql/supplier-commission.sql) */
+    linkedId: integer("linked_id").references((): AnyPgColumn => vouchers.id, { onDelete: "set null" }),
     createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
     ...timestamps(),
   },

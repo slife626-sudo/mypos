@@ -25,6 +25,7 @@ export function VoucherForm({
   initialCounterId,
   initialNote,
   submitLabel,
+  initialCommission,
 }: {
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
   kind: string;
@@ -43,12 +44,17 @@ export function VoucherForm({
   initialCounterId?: number | null;
   initialNote?: string;
   submitLabel?: string;
+  /** পরিশোধ: সাথে দেওয়া সাপ্লায়ারের কমিশন (এডিটে আগের মান) */
+  initialCommission?: string;
 }) {
   const bn = lang === "bn";
   const [state, formAction, pending] = useActionState(action, null);
   const [partyId, setPartyId] = useState<number | "">(initialPartyId ?? "");
   const [filter, setFilter] = useState("");
   const [amount, setAmount] = useState(initialAmount ?? "");
+  const withComm = kind === "payment";
+  const [comm, setComm] = useState(initialCommission ?? "");
+  const commN = Number(comm) || 0;
 
   // শুধু লিখলে তালিকা দেখায় (ক্লিকে নয়)
   const [open, setOpen] = useState(false);
@@ -100,16 +106,38 @@ export function VoucherForm({
       )}
       {state?.error && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{state.error}</p>}
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className={`grid grid-cols-1 gap-4 ${withComm ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
         <div>
           <label className="label">{bn ? "তারিখ" : "Date"}</label>
           <input type="date" name="docDate" defaultValue={today} required className="input" />
         </div>
         <div>
-          <label className="label">{bn ? "টাকার পরিমাণ" : "Amount"}</label>
+          <label className="label">{withComm ? (bn ? "পরিশোধ (নগদ/ব্যাংক)" : "Paid (cash/bank)") : bn ? "টাকার পরিমাণ" : "Amount"}</label>
           <input name="amount" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" required className="input text-right text-lg font-semibold tabular-nums" />
         </div>
+        {withComm && (
+          <div>
+            <label className="label">{bn ? "সাপ্লায়ারের কমিশন / ছাড়" : "Supplier commission"}</label>
+            <input
+              name="commission"
+              value={comm}
+              onChange={(e) => setComm(e.target.value)}
+              inputMode="decimal"
+              placeholder="0"
+              className="input border-teal-300 text-right text-lg font-semibold text-teal-800 tabular-nums"
+            />
+          </div>
+        )}
       </div>
+      {withComm && commN > 0 && (
+        <p className="rounded-lg bg-teal-50 px-3 py-2 text-sm text-teal-900">
+          {bn ? "সাপ্লায়ারের দেনা কমবে মোট " : "Payable reduces by "}
+          <b>৳ {fmt((Number(amount) || 0) + commN)}</b> ({bn ? "পরিশোধ" : "paid"} ৳ {fmt(Number(amount) || 0)} + {bn ? "কমিশন" : "commission"} ৳ {fmt(commN)})
+          <span className="block text-xs text-teal-700">
+            {bn ? "কমিশন আলাদা রেফারেন্সে (SC) সেভ হবে, এই পরিশোধের সাথে যুক্ত থাকবে।" : "Commission is saved as a linked SC voucher."}
+          </span>
+        </p>
+      )}
 
       {parties && (
         <div>
@@ -184,7 +212,7 @@ export function VoucherForm({
                 {balWord(party.balance)}: ৳ {fmt(Math.abs(party.balance))}
               </span>
               {owed(party.balance) > 0 && (
-                <button type="button" onClick={() => setAmount(owed(party.balance).toFixed(2))} className="btn-outline px-2 py-0.5 text-xs">
+                <button type="button" onClick={() => setAmount(Math.max(0, owed(party.balance) - (withComm ? commN : 0)).toFixed(2))} className="btn-outline px-2 py-0.5 text-xs">
                   {bn ? "পুরোটা" : "Full"}
                 </button>
               )}

@@ -5,7 +5,7 @@ import type { VoucherKind } from "./accounting";
  * Accounting মেনুর প্রতিটা ভাউচার-অংশ আলাদা পেইজ: তালিকা + নতুন যোগ।
  * একটা অংশে একাধিক ধরন থাকতে পারে (যেমন ঋণ: গ্রহণ/পরিশোধ/প্রদান/আদায়)।
  */
-export type SectionKey = "receive" | "payment" | "expense" | "income" | "transfer" | "loan" | "refund" | "writeoff";
+export type SectionKey = "receive" | "payment" | "expense" | "income" | "transfer" | "loan" | "refund" | "writeoff" | "commission";
 
 export type Section = {
   key: SectionKey;
@@ -16,7 +16,7 @@ export type Section = {
   newLabel: L;
   color: string;
   /** তালিকায় কোন কলামে ভাগ করে মোট দেখাবে */
-  groupBy: "account" | "counter" | "kind";
+  groupBy: "account" | "counter" | "kind" | "party";
 };
 
 export const SECTIONS: Section[] = [
@@ -59,6 +59,16 @@ export const SECTIONS: Section[] = [
     newLabel: { en: "Add income", bn: "নতুন আয়" },
     color: "#0d9488",
     groupBy: "counter",
+  },
+  {
+    key: "commission",
+    path: "/supplier-commissions",
+    kinds: ["commission"],
+    title: { en: "Supplier commissions", bn: "সাপ্লায়ার কমিশন / ছাড়" },
+    sub: { en: "Commission / discount received from suppliers — reduces payable", bn: "সাপ্লায়ারের দেওয়া কমিশন বা ছাড় — দেনা কমে, আয় হিসেবে ওঠে" },
+    newLabel: { en: "Add commission", bn: "নতুন কমিশন" },
+    color: "#0f766e",
+    groupBy: "party",
   },
   {
     key: "transfer",

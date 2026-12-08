@@ -93,6 +93,7 @@ export const MENU: MenuGroup[] = [
       { href: "/transactions", perm: "transactions.view", label: { en: "Transactions", bn: "লেনদেন (Transactions)" } },
       { href: "/receives", perm: "vouchers.view", label: { en: "Receives", bn: "আদায় (Receive)" } },
       { href: "/payments", perm: "vouchers.view", label: { en: "Payments", bn: "পরিশোধ (Payment)" } },
+      { href: "/supplier-commissions", perm: "vouchers.view", label: { en: "Supplier Commissions", bn: "সাপ্লায়ার কমিশন / ছাড়" } },
       { href: "/expenses", perm: "vouchers.view", label: { en: "Expenses", bn: "খরচ (Expense)" } },
       { href: "/incomes", perm: "vouchers.view", label: { en: "Incomes", bn: "অন্যান্য আয় (Income)" } },
       { href: "/cash-transfers", perm: "vouchers.view", label: { en: "Bank/Cash Transfers", bn: "ক্যাশ/ব্যাংক ট্রান্সফার" } },

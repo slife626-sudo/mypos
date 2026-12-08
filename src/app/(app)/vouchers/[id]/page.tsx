@@ -46,6 +46,11 @@ export default async function VoucherView({ params, searchParams }: { params: Pr
     .where(eq(vouchers.id, id));
   if (!row || !isVoucherKind(row.v.kind)) notFound();
   const v = row.v;
+  // পরিশোধ ↔ কমিশন সংযোগ
+  const [linkedComm] = await db
+    .select({ id: vouchers.id, amount: vouchers.amount })
+    .from(vouchers)
+    .where(and(eq(vouchers.linkedId, id), eq(vouchers.kind, "commission"), eq(vouchers.status, "posted")));
   const meta = VOUCHER_KINDS[row.v.kind as keyof typeof VOUCHER_KINDS];
   const nm = (en: string | null, b: string | null) => (bn && b ? b : en) ?? "";
   const voided = v.status === "void";
@@ -113,6 +118,30 @@ export default async function VoucherView({ params, searchParams }: { params: Pr
                 <div className="text-xs text-gray-500 italic">{takaInWords(v.amount, lang)}</div>
               </td>
             </tr>
+            {linkedComm && (
+              <tr>
+                <td>{bn ? "সাথে কমিশন" : "With commission"}</td>
+                <td>
+                  <Link href={`/vouchers/${linkedComm.id}`} className="font-semibold text-teal-700 hover:underline">
+                    {docNo("SC", linkedComm.id)} — {money(linkedComm.amount, lang)}
+                  </Link>
+                  <div className="text-xs text-gray-500">
+                    {bn ? "সাপ্লায়ারের দেনা মোট কমেছে " : "Payable reduced by "}
+                    {money(Number(v.amount) + Number(linkedComm.amount), lang)}
+                  </div>
+                </td>
+              </tr>
+            )}
+            {v.linkedId && (
+              <tr>
+                <td>{bn ? "যে পরিশোধের সাথে" : "Linked payment"}</td>
+                <td>
+                  <Link href={`/vouchers/${v.linkedId}`} className="font-semibold text-brand hover:underline">
+                    {docNo("PV", v.linkedId)}
+                  </Link>
+                </td>
+              </tr>
+            )}
             {v.note && (
               <tr>
                 <td>{bn ? "নোট" : "Note"}</td>

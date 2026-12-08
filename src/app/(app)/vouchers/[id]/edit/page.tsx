@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { vouchers } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
@@ -30,12 +30,18 @@ export default async function EditVoucher({ params }: { params: Promise<{ id: st
   const opt = (a: { id: number; code: string; name: string; nameBn: string | null }) => ({ id: a.id, label: acctLabel(a, lang) });
   // এই ভাউচারের নিজের প্রভাব বাদ দিয়ে পার্টির জের (ফর্মে "পুরোটা" ঠিক দেখাতে)
   const own = Number(v.amount);
-  const effect = (k: string) => (k === "receive" || k === "writeoff" ? -own : k === "refund_customer" ? own : k === "payment" ? -own : k === "refund_supplier" ? own : 0);
+  const effect = (k: string) =>
+    k === "receive" || k === "writeoff" ? -own : k === "refund_customer" ? own : k === "payment" || k === "commission" ? -own : k === "refund_supplier" ? own : 0;
   const partiesPrev = parties?.map((p) => (p.id === v.partyId ? { ...p, balance: p.balance - effect(kind) } : p)) ?? null;
 
+  // পরিশোধের সাথে যুক্ত কমিশন
+  const [lc] =
+    kind === "payment"
+      ? await db.select().from(vouchers).where(and(eq(vouchers.linkedId, id), eq(vouchers.kind, "commission"), eq(vouchers.status, "posted")))
+      : [];
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-bold">
+      <h1 className="mx-auto w-full max-w-2xl text-xl font-bold">
         {bn ? "এডিট" : "Edit"} — {tr(meta.label, lang)} {meta.prefix}-{String(id).padStart(6, "0")}
       </h1>
       <VoucherForm
@@ -45,12 +51,13 @@ export default async function EditVoucher({ params }: { params: Promise<{ id: st
         today={v.docDate}
         accounts={cash.map(opt)}
         counters={counters ? counters.map(opt) : null}
-        parties={partiesPrev}
+        parties={lc && partiesPrev ? partiesPrev.map((p) => (p.id === v.partyId ? { ...p, balance: p.balance + Number(lc.amount) } : p)) : partiesPrev}
         initialPartyId={v.partyId ?? undefined}
         initialAmount={String(Number(v.amount))}
         initialAccountId={v.accountId}
         initialCounterId={v.counterAccountId}
         initialNote={v.note ?? ""}
+        initialCommission={lc ? String(Number(lc.amount)) : ""}
         noAccount={meta.noAccount}
         submitLabel={bn ? "পরিবর্তন সেভ করুন" : "Save changes"}
         labels={{

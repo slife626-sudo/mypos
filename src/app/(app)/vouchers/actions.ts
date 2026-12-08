@@ -7,7 +7,9 @@ import { db } from "@/db";
 import { accounts, customers, installmentDues, installmentPlans, suppliers, vouchers } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { moneyStr, parseMoney } from "@/lib/amount";
-import { isDate } from "@/lib/docs";
+import { isDate, nextIds } from "@/lib/docs";
+import { docNo } from "@/lib/docs";
+import { asBatch } from "@/lib/doc-actions";
 import { counterFits, isVoucherKind, VOUCHER_KINDS } from "@/lib/accounting";
 import { getT } from "@/lib/i18n";
 import type { ActionState } from "@/components/DocEditor";
@@ -91,19 +93,52 @@ async function readVoucher(fd: FormData, lang: "bn" | "en"): Promise<{ error: st
   };
 }
 
+/** পরিশোধের সাথে দেওয়া কমিশনের টাকা (না থাকলে ০) */
+function readCommission(fd: FormData, kind: string): bigint | null {
+  if (kind !== "payment") return 0n;
+  const raw = String(fd.get("commission") ?? "").trim();
+  if (!raw) return 0n;
+  const c = parseMoney(raw);
+  return c === null || c < 0n ? null : c;
+}
+const commNote = (paymentId: number, note: string | null, lang: "bn" | "en") =>
+  (lang === "bn" ? `কমিশন / ছাড় — ${docNo("PV", paymentId)} পরিশোধের সাথে` : `Commission with payment ${docNo("PV", paymentId)}`) + (note ? ` · ${note}` : "");
+
 export async function createVoucher(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const user = await requirePerm("vouchers.create");
   const { lang } = await getT();
   const v = await readVoucher(fd, lang);
   if ("error" in v) return v;
+  const comm = readCommission(fd, v.kind);
+  if (comm === null) return { error: lang === "bn" ? "কমিশনের টাকা সঠিক নয়" : "Invalid commission amount" };
   const installmentDueId = v.installmentDueId;
-  const [row] = await db
-    .insert(vouchers)
-    .values({ ...v, createdBy: user.id })
-    .returning({ id: vouchers.id });
+  // পরিশোধ + কমিশন এক সাথে (আলাদা দুই রেফারেন্স, linked_id দিয়ে যুক্ত)
+  const [id, cid] = await nextIds("vouchers", comm > 0n ? 2 : 1);
+  await db.batch(
+    asBatch([
+      db.insert(vouchers).values({ ...v, id, createdBy: user.id }),
+      ...(comm > 0n
+        ? [
+            db.insert(vouchers).values({
+              id: cid,
+              docDate: v.docDate,
+              kind: "commission",
+              accountId: null,
+              counterAccountId: null,
+              partyType: "supplier",
+              partyId: v.partyId,
+              amount: moneyStr(comm),
+              note: commNote(id, v.note, lang),
+              linkedId: id,
+              createdBy: user.id,
+            }),
+          ]
+        : []),
+    ]),
+  );
   revalidatePath("/vouchers");
   if (installmentDueId) revalidatePath("/installments");
-  redirect(`/vouchers/${row.id}?ok=saved`);
+  redirect(`/vouchers/${id}?ok=saved`);
 }
 
 /** ভাউচার এডিট — ধরন একই থাকে; হিসাব নিজে থেকে নতুন করে পোস্ট হয় */
@@ -116,7 +151,32 @@ export async function updateVoucher(id: number, _prev: ActionState, fd: FormData
   if (cur.installmentDueId) fd.set("installmentDueId", String(cur.installmentDueId));
   const v = await readVoucher(fd, lang);
   if ("error" in v) return v;
+  const comm = readCommission(fd, v.kind);
+  if (comm === null) return { error: lang === "bn" ? "কমিশনের টাকা সঠিক নয়" : "Invalid commission amount" };
   await db.update(vouchers).set({ ...v, updatedAt: new Date() }).where(eq(vouchers.id, id));
+  // পরিশোধের সাথে যুক্ত কমিশন: থাকলে আপডেট, নতুন হলে তৈরি, ০ হলে বাতিল
+  if (v.kind === "payment") {
+    const [lc] = await db.select().from(vouchers).where(and(eq(vouchers.linkedId, id), eq(vouchers.kind, "commission"), eq(vouchers.status, "posted")));
+    if (comm > 0n && lc) {
+      await db
+        .update(vouchers)
+        .set({ docDate: v.docDate, partyId: v.partyId, amount: moneyStr(comm), note: commNote(id, v.note, lang), updatedAt: new Date() })
+        .where(eq(vouchers.id, lc.id));
+    } else if (comm > 0n) {
+      await db.insert(vouchers).values({
+        docDate: v.docDate,
+        kind: "commission",
+        partyType: "supplier",
+        partyId: v.partyId,
+        amount: moneyStr(comm),
+        note: commNote(id, v.note, lang),
+        linkedId: id,
+        createdBy: cur.createdBy,
+      });
+    } else if (lc) {
+      await db.update(vouchers).set({ status: "void", updatedAt: new Date() }).where(eq(vouchers.id, lc.id));
+    }
+  }
   revalidatePath("/vouchers");
   revalidatePath("/transactions");
   redirect(`/vouchers/${id}?ok=saved`);
@@ -126,6 +186,11 @@ export async function updateVoucher(id: number, _prev: ActionState, fd: FormData
 export async function voidVoucher(id: number) {
   await requirePerm("vouchers.void");
   await db.update(vouchers).set({ status: "void", updatedAt: new Date() }).where(eq(vouchers.id, id));
+  // পরিশোধ বাতিল হলে তার সাথে দেওয়া কমিশনও বাতিল
+  await db
+    .update(vouchers)
+    .set({ status: "void", updatedAt: new Date() })
+    .where(and(eq(vouchers.linkedId, id), eq(vouchers.kind, "commission"), eq(vouchers.status, "posted")));
   revalidatePath("/vouchers");
   redirect(`/vouchers/${id}?ok=voided`);
 }
