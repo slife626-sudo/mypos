@@ -209,7 +209,7 @@ export default async function SaleDrafts({ searchParams }: { searchParams: Promi
                     {r.by ?? "—"}
                     {r.updated !== r.created && <div className="text-[10px] text-gray-400">↻ {r.updated}</div>}
                   </td>
-                  <td className="text-center whitespace-nowrap">
+                  <td className="no-print text-center whitespace-nowrap">
                     <Link href={`/sales/new?draft=${r.id}`} className="btn-primary px-3 py-1 text-xs">
                       {bn ? "খুলুন / ফাইনাল" : "Open / finalize"}
                     </Link>

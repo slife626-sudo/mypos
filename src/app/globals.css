@@ -43,6 +43,27 @@
   }
 }
 
+/* পর্দায় লেখা ও আইকন একটু বড় (প্রিন্টে আগের মতো) */
+@media screen {
+  html {
+    font-size: 106.25%; /* ১৬px → ১৭px: সব rem-ভিত্তিক লেখা, বাটন, ঘর একসাথে বড় হয় */
+  }
+  .text-\[10px\] {
+    font-size: 11.5px !important;
+  }
+  .text-\[11px\] {
+    font-size: 12.5px !important;
+  }
+  /* তালিকার অ্যাকশন আইকন (👁 🖨 🚚 ✏️ WhatsApp) */
+  td.no-print > a:not([class*="btn"]),
+  td.no-print > button:not([class*="btn"]),
+  td.no-print > form button:not([class*="btn"]) {
+    font-size: 1.2rem;
+    line-height: 1.2;
+    padding: 0.2rem 0.4rem;
+  }
+}
+
 @media print {
   nav,
   .no-print {
