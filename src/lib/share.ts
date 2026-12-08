@@ -5,6 +5,7 @@ import { docNo, fmtDate, itemInfo } from "./docs";
 import { isVoucherKind, partyBalances, VOUCHER_KINDS, type VoucherKind } from "./accounting";
 import { tr } from "./i18n-core";
 import { normShip } from "./shipping";
+import { REQ_STATES, reqLines, reqNo, reqSummarySql } from "./requisition";
 import { phoneList, waQty, waTk, type ShareData, type ShareImage } from "./wa";
 
 /**
@@ -323,10 +324,38 @@ export function saleImages(id: number, lang: Lang, ship: boolean, challanFirst: 
   return challanFirst ? [ch, inv] : ship ? [inv, pos, ch] : [inv, pos];
 }
 
-export function docImages(kind: "purchase" | "voucher" | "transfer" | "draft", id: number, lang: Lang): ShareImage[] {
+export function docImages(kind: "purchase" | "voucher" | "transfer" | "draft" | "requisition", id: number, lang: Lang): ShareImage[] {
   const bn = lang === "bn";
   const a4 = { label: "A4", url: `/print/${kind}/${id}?size=a4` };
   const pos = { label: bn ? "৮০ মিমি" : "80mm", url: `/print/${kind}/${id}?size=pos` };
   if (kind === "draft") return [a4, pos, { label: bn ? "দাম ছাড়া" : "No price", url: `/print/draft/${id}?size=a4&price=0` }];
   return [a4, pos];
+}
+
+/* ───────── রিকুইজিশন (চাহিদাপত্র) ───────── */
+export async function requisitionShare(id: number, lang: Lang): Promise<ShareData | null> {
+  const bn = lang === "bn";
+  const res = await db.execute(reqSummarySql(sql`r.id = ${id}`));
+  const r = res.rows[0] as { req_warehouse_id: number; supply_warehouse_id: number; req_wh: string; sup_wh: string; doc_date: string; needed_by: string | null; priority: string; note: string | null; state: keyof typeof REQ_STATES } | undefined;
+  if (!r) return null;
+  const lines = await reqLines(id, r.req_warehouse_id, r.supply_warehouse_id);
+  const co = await firstCompany();
+  const st = REQ_STATES[r.state];
+  const out = [
+    `*${coName(co, lang)}*`,
+    `${bn ? "রিকুইজিশন" : "Requisition"}: ${reqNo(id)}${r.priority === "urgent" ? (bn ? " ⚠ জরুরি" : " ⚠ URGENT") : ""}`,
+    `${bn ? "তারিখ" : "Date"}: ${fmtDate(r.doc_date, "en")}${r.needed_by ? ` · ${bn ? "লাগবে" : "Needed by"}: ${fmtDate(r.needed_by, "en")}` : ""}`,
+    `${r.sup_wh} → ${r.req_wh}`,
+    `${bn ? "অবস্থা" : "Status"}: ${bn ? st.bn : st.en}`,
+    "",
+    ...lines.slice(0, MAX_LINES).map((l, i) => {
+      const rem = Math.max(0, l.qty - l.sent);
+      return `${i + 1}. ${l.name} — ${waQty(l.qty)}${l.sent ? ` (${bn ? "পাঠানো" : "sent"} ${waQty(l.sent)}${rem ? `, ${bn ? "বাকি" : "left"} ${waQty(rem)}` : ""})` : ""}${l.note ? ` · ${l.note}` : ""}`;
+    }),
+    ...more(lines.length, lang),
+    "",
+    `*${bn ? "মোট" : "Total"}: ${waQty(lines.reduce((a, l) => a + l.qty, 0))} ${bn ? "কপি" : "pcs"}*`,
+  ];
+  if (r.note) out.push(`${bn ? "বিবরণ" : "Note"}: ${r.note}`);
+  return { text: out.join("\n"), phones: [], fileName: reqNo(id), images: docImages("requisition", id, lang) };
 }

@@ -598,10 +598,57 @@ export const transfers = pgTable(
     receivedAt: timestamp("received_at", { withTimezone: true }),
     receivedBy: integer("received_by").references(() => users.id, { onDelete: "set null" }),
     receiveNote: text("receive_note"),
+    /** কোন রিকুইজিশনের জন্য পাঠানো (sql/requisitions.sql) */
+    requisitionId: integer("requisition_id").references((): AnyPgColumn => requisitions.id, { onDelete: "set null" }),
     createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
     ...timestamps(),
   },
   (t) => [index("transfers_date_idx").on(t.docDate), index("transfers_status_idx").on(t.status)],
+);
+
+/** রিকুইজিশন (চাহিদাপত্র): এক শাখা আরেক শাখার কাছে বই চায় — sql/requisitions.sql */
+export const requisitions = pgTable(
+  "requisitions",
+  {
+    id: serial("id").primaryKey(),
+    docDate: date("doc_date").notNull(),
+    /** যে শাখা চাইছে */
+    reqWarehouseId: integer("req_warehouse_id")
+      .notNull()
+      .references(() => warehouses.id, { onDelete: "restrict" }),
+    /** যার কাছে চাওয়া হচ্ছে */
+    supplyWarehouseId: integer("supply_warehouse_id")
+      .notNull()
+      .references(() => warehouses.id, { onDelete: "restrict" }),
+    neededBy: date("needed_by"),
+    /** normal | urgent */
+    priority: varchar("priority", { length: 10 }).default("normal").notNull(),
+    note: text("note"),
+    /** open | rejected | cancelled | closed — পাঠানো/গৃহীত অংশ ট্রান্সফার থেকে হিসাব হয় */
+    status: varchar("status", { length: 12 }).default("open").notNull(),
+    decidedBy: integer("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    decideNote: text("decide_note"),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps(),
+  },
+  (t) => [index("requisitions_date_idx").on(t.docDate), index("requisitions_status_idx").on(t.status)],
+);
+
+export const requisitionLines = pgTable(
+  "requisition_lines",
+  {
+    id: serial("id").primaryKey(),
+    requisitionId: integer("requisition_id")
+      .notNull()
+      .references(() => requisitions.id, { onDelete: "cascade" }),
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "restrict" }),
+    qty: numeric("qty", { precision: 12, scale: 3 }).notNull(),
+    note: varchar("note", { length: 200 }),
+  },
+  (t) => [index("requisition_lines_req_idx").on(t.requisitionId)],
 );
 
 export const transferLines = pgTable(

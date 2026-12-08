@@ -5,7 +5,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { likeEscape } from "@/lib/crud";
 import type { ItemHit } from "@/lib/item-hit";
 
-const ALLOWED = ["items.edit", "sales.create", "sales.modify", "purchases.create", "transfers.manage", "inventory.adjust", "inventory.view"];
+const ALLOWED = ["items.edit", "sales.create", "sales.modify", "purchases.create", "transfers.manage", "requisitions.create", "requisitions.approve", "inventory.adjust", "inventory.view"];
 
 
 /**

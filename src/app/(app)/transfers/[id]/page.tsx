@@ -1,3 +1,4 @@
+import { reqNo } from "@/lib/requisition";
 import { transferShare } from "@/lib/share";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -18,7 +19,7 @@ const fq = (v: number) => v.toLocaleString("en-IN", { maximumFractionDigits: 3 }
 
 export default async function TransferView({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; err?: string }> }) {
   const user = await requireUser();
-  if (!user.perms.has("transfers.manage") && !user.perms.has("transfers.receive")) redirect("/dashboard?denied=1");
+  if (!["transfers.manage", "transfers.receive", "requisitions.approve", "requisitions.create"].some((p) => user.perms.has(p))) redirect("/dashboard?denied=1");
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) notFound();
   const { lang } = await getT();
@@ -240,6 +241,15 @@ export default async function TransferView({ params, searchParams }: { params: P
           </table>
         </div>
 
+        {row.t.requisitionId && (
+          <div className="no-print mt-4 rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-sm">
+            📋 {bn ? "এই ট্রান্সফার রিকুইজিশন " : "Sent for requisition "}
+            <Link href={`/requisitions/${row.t.requisitionId}`} className="font-mono font-semibold text-violet-800 hover:underline">
+              {reqNo(row.t.requisitionId)}
+            </Link>
+            {bn ? " অনুযায়ী পাঠানো" : ""}
+          </div>
+        )}
         {row.t.note && (
           <div className="mt-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm print:bg-white">
             <span className="text-gray-500">{bn ? "বিবরণ: " : "Note: "}</span>

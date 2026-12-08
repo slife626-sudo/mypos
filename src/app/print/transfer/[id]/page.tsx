@@ -27,7 +27,7 @@ export default async function PrintTransfer({
   searchParams: Promise<{ size?: string; auto?: string; copies?: string; price?: string }>;
 }) {
   const user = await requireUser();
-  if (!user.perms.has("transfers.manage") && !user.perms.has("transfers.receive")) notFound();
+  if (!["transfers.manage", "transfers.receive", "requisitions.approve", "requisitions.create"].some((p) => user.perms.has(p))) notFound();
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) notFound();
   const sp = await searchParams;

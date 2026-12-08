@@ -16,6 +16,8 @@ const SPECIAL: FunctionDef[] = [
   { code: "inventory.adjust", module: "inventory", name: { en: "Stock adjustment / opening stock", bn: "স্টক সমন্বয় / ওপেনিং স্টক" } },
   { code: "transfers.manage", module: "inventory", name: { en: "Warehouse transfers", bn: "ওয়্যারহাউস ট্রান্সফার" } },
   { code: "transfers.receive", module: "inventory", name: { en: "Warehouse transfers — receive", bn: "ওয়্যারহাউস ট্রান্সফার — গ্রহণ (Receive)" } },
+  { code: "requisitions.create", module: "inventory", name: { en: "Requisitions — request books from another warehouse", bn: "রিকুইজিশন — অন্য শাখার কাছে বই চাওয়া" } },
+  { code: "requisitions.approve", module: "inventory", name: { en: "Requisitions — send / reject incoming requests", bn: "রিকুইজিশন — আগত চাহিদা পাঠানো / প্রত্যাখ্যান" } },
   { code: "sales.view", module: "sale", name: { en: "Sales — view", bn: "বিক্রয় — দেখা" } },
   { code: "sales.create", module: "sale", name: { en: "Sales — add", bn: "বিক্রয় — নতুন যোগ" } },
   { code: "sales.modify", module: "sale", name: { en: "Sales — modify / void", bn: "বিক্রয় — পরিবর্তন / বাতিল" } },
@@ -124,6 +126,8 @@ export const MENU: MenuGroup[] = [
       { href: "/inventory/adjustments", perm: "inventory.adjust", label: { en: "Stock Adjustments", bn: "স্টক সমন্বয়" } },
       { href: "/transfers", perm: "transfers.manage", label: { en: "Warehouse Transfers", bn: "ওয়্যারহাউস ট্রান্সফার" } },
       { href: "/transfers/receive", perm: "transfers.receive", label: { en: "Warehouse Receive", bn: "ট্রান্সফার গ্রহণ (Receive)" } },
+      { href: "/requisitions", perm: "requisitions.create", label: { en: "Requisitions", bn: "রিকুইজিশন (চাহিদাপত্র)" } },
+      { href: "/requisitions?box=in", perm: "requisitions.approve", label: { en: "Incoming Requisitions", bn: "আগত রিকুইজিশন" } },
     ],
   },
   {

@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
 
-const ALLOWED = ["sales.create", "purchases.create", "transfers.manage", "inventory.adjust", "inventory.view"];
+const ALLOWED = ["sales.create", "purchases.create", "transfers.manage", "requisitions.create", "requisitions.approve", "inventory.adjust", "inventory.view"];
 
 /**
  * GET /api/items/stock?wh=1&ids=3,5,9

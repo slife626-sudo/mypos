@@ -5,8 +5,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { parseQty, qtyStr } from "@/lib/amount";
-import { items, stockAdjustmentLines, stockAdjustments, stockMovements, transferLines, transfers } from "@/db/schema";
-import { requirePerm } from "@/lib/auth";
+import { items, requisitions, stockAdjustmentLines, stockAdjustments, stockMovements, transferLines, transfers } from "@/db/schema";
+import { requirePerm, requireUser } from "@/lib/auth";
 import type { BatchItem } from "drizzle-orm/batch";
 import { expandStock, movementRows } from "@/lib/stock-expand";
 import { canUseWarehouse, isDate, nextIds } from "@/lib/docs";
@@ -20,8 +20,13 @@ import type { ActionState } from "@/components/DocEditor";
  * যেখান থেকে যাচ্ছে সেখানে যতটা স্টক আছে তার বেশি পাঠানো যায় না।
  */
 export async function createTransfer(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const user = await requirePerm("transfers.manage");
+  const user = await requireUser();
   const { lang } = await getT();
+  // রিকুইজিশন অনুযায়ী পাঠালে: যার কাছে চাওয়া সেই শাখার অনুমতি থাকলেই হবে (requisitions.approve)
+  const reqId = Number(fd.get("reqId")) || 0;
+  const [req] = reqId ? await db.select().from(requisitions).where(eq(requisitions.id, reqId)) : [];
+  if (reqId && (!req || req.status !== "open")) return { error: lang === "bn" ? "রিকুইজিশনটি আর খোলা নেই" : "Requisition is not open" };
+  if (!user.perms.has("transfers.manage") && !(req && user.perms.has("requisitions.approve"))) return { error: docMsg("whAccess", lang) };
   const bn = lang === "bn";
   let p: { docDate?: unknown; from?: unknown; to?: unknown; note?: unknown; lines?: { itemId: unknown; qty: unknown; condition?: unknown }[] };
   try {
@@ -33,7 +38,10 @@ export async function createTransfer(_prev: ActionState, fd: FormData): Promise<
   const from = Number(p.from), to = Number(p.to);
   if (!Number.isInteger(from) || from <= 0) return { error: docMsg("wh", lang) };
   if (!Number.isInteger(to) || to <= 0 || to === from) return { error: docMsg("toWh", lang) };
-  if (!(await canUseWarehouse(user, from)) || !(await canUseWarehouse(user, to))) return { error: docMsg("whAccess", lang) };
+  if (req) {
+    if (req.supplyWarehouseId !== from || req.reqWarehouseId !== to) return { error: lang === "bn" ? "রিকুইজিশনের শাখা মিলছে না" : "Warehouses don't match the requisition" };
+    if (!(await canUseWarehouse(user, from))) return { error: docMsg("whAccess", lang) };
+  } else if (!(await canUseWarehouse(user, from)) || !(await canUseWarehouse(user, to))) return { error: docMsg("whAccess", lang) };
 
   // একই বই একাধিকবার থাকলে অবস্থা অনুযায়ী যোগ
   const merged = new Map<string, { itemId: number; qtyMilli: bigint; condition: "good" | "damaged" }>();
@@ -89,7 +97,7 @@ export async function createTransfer(_prev: ActionState, fd: FormData): Promise<
   const tStock: BatchItem<"pg">[] = tRows.length ? [db.insert(stockMovements).values(tRows)] : [];
   await db.batch(
     asBatch([
-      db.insert(transfers).values({ id, docDate, fromWarehouseId: from, toWarehouseId: to, note, status: "pending", createdBy: user.id }),
+      db.insert(transfers).values({ id, docDate, fromWarehouseId: from, toWarehouseId: to, note, status: "pending", requisitionId: req ? req.id : null, createdBy: user.id }),
       db.insert(transferLines).values(
         lines.map((l) => ({
           transferId: id,
@@ -106,6 +114,7 @@ export async function createTransfer(_prev: ActionState, fd: FormData): Promise<
   revalidatePath("/transfers");
   revalidatePath("/transfers/receive");
   revalidatePath("/inventory");
+  if (req) revalidatePath("/requisitions");
   redirect(`/transfers/${id}?ok=saved`);
 }
 

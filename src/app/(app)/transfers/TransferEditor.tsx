@@ -6,6 +6,7 @@ import type { ItemHit } from "@/lib/item-hit";
 import type { ActionState } from "@/components/DocEditor";
 
 type Wh = { id: number; name: string };
+export type TransferLine = Line;
 type Line = {
   itemId: number;
   sku: string;
@@ -132,20 +133,28 @@ export function TransferEditor({
   warehouses,
   today,
   action,
+  initial,
+  reqId,
+  reqLabel,
 }: {
   lang: "bn" | "en";
   warehouses: Wh[];
   today: string;
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
+  /** রিকুইজিশন থেকে এলে: শাখা দুটো ও বইগুলো আগে থেকে বসানো */
+  initial?: { from: number; to: number; note: string; lines: Line[] };
+  reqId?: number;
+  reqLabel?: string;
 }) {
   const t = T[lang];
   const [state, formAction, pending] = useActionState(action, null);
 
   const [docDate, setDocDate] = useState(today);
-  const [from, setFrom] = useState(warehouses[0]?.id ?? 0);
-  const [to, setTo] = useState(warehouses[1]?.id ?? 0);
-  const [note, setNote] = useState("");
-  const [lines, setLines] = useState<Line[]>([]);
+  const [from, setFrom] = useState(initial?.from ?? warehouses[0]?.id ?? 0);
+  const [to, setTo] = useState(initial?.to ?? warehouses[1]?.id ?? 0);
+  const [note, setNote] = useState(initial?.note ?? "");
+  const [lines, setLines] = useState<Line[]>(initial?.lines ?? []);
+  const locked = Boolean(reqId);
 
   /* ───── উৎস ওয়্যারহাউস বদলালে স্টক নতুন করে আনা ───── */
   const stockReq = useRef(0);
@@ -167,6 +176,10 @@ export function TransferEditor({
       /* নেটওয়ার্ক সমস্যা — আগের মতোই থাকবে */
     }
   };
+  // রিকুইজিশনের বইগুলোর বর্তমান স্টক
+  useEffect(() => {
+    if (initial?.lines.length) void loadStock(initial.from, initial.lines.map((l) => l.itemId));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const changeFrom = (wh: number) => {
     setFrom(wh);
     if (wh === to) setTo(from); // একই হলে স্বয়ংক্রিয় অদলবদল
@@ -321,6 +334,7 @@ export function TransferEditor({
   return (
     <form action={formAction} className="grid gap-4 lg:grid-cols-[300px_1fr]">
       <input type="hidden" name="payload" value={payload} />
+      {reqId && <input type="hidden" name="reqId" value={reqId} />}
 
       {/* ───── বাম প্যানেল ───── */}
       <aside className="space-y-4 lg:sticky lg:top-4 lg:self-start">
@@ -332,7 +346,8 @@ export function TransferEditor({
           </div>
           <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
             <label className="label">{t.from}</label>
-            <select className="input bg-white" value={from} onChange={(e) => changeFrom(Number(e.target.value))}>
+            {locked && <p className="mb-2 rounded bg-violet-100 px-2 py-1 text-xs font-semibold text-violet-800">📋 {reqLabel}</p>}
+            <select className="input bg-white" value={from} disabled={locked} onChange={(e) => changeFrom(Number(e.target.value))}>
               {warehouses.map((w) => (
                 <option key={w.id} value={w.id}>
                   {w.name}
@@ -343,6 +358,7 @@ export function TransferEditor({
               <button
                 type="button"
                 onClick={swap}
+                disabled={locked}
                 title={t.swap}
                 className="flex h-8 w-8 items-center justify-center rounded-full border border-gray-300 bg-white text-gray-600 shadow-sm hover:bg-blue-50 hover:text-blue-700"
               >
@@ -350,7 +366,7 @@ export function TransferEditor({
               </button>
             </div>
             <label className="label">{t.to}</label>
-            <select className="input bg-white" value={to} onChange={(e) => setTo(Number(e.target.value))}>
+            <select className="input bg-white" value={to} disabled={locked} onChange={(e) => setTo(Number(e.target.value))}>
               {warehouses.map((w) => (
                 <option key={w.id} value={w.id} disabled={w.id === from}>
                   {w.name}
