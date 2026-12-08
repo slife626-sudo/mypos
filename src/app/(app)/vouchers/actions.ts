@@ -22,9 +22,20 @@ const M = {
   party: { bn: "কাস্টমার/সাপ্লায়ার বাছুন", en: "Select the customer/supplier" },
 };
 
-export async function createVoucher(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const user = await requirePerm("vouchers.create");
-  const { lang } = await getT();
+type VoucherVals = {
+  docDate: string;
+  kind: string;
+  accountId: number | null;
+  counterAccountId: number | null;
+  installmentDueId: number | null;
+  partyType: string | null;
+  partyId: number | null;
+  amount: string;
+  note: string | null;
+};
+
+/** ভাউচার ফর্ম যাচাই (নতুন ও এডিট দুই জায়গায়) */
+async function readVoucher(fd: FormData, lang: "bn" | "en"): Promise<{ error: string } | VoucherVals> {
   const kind = String(fd.get("kind") ?? "");
   if (!isVoucherKind(kind)) return { error: M.kind[lang] };
   const meta = VOUCHER_KINDS[kind];
@@ -67,24 +78,48 @@ export async function createVoucher(_prev: ActionState, fd: FormData): Promise<A
     if (d && d.customerId === partyId) installmentDueId = d.id;
   }
 
+  return {
+    docDate,
+    kind,
+    accountId: meta.noAccount ? null : accountId,
+    counterAccountId: meta.counter ? counterId : null,
+    installmentDueId,
+    partyType: meta.party,
+    partyId: meta.party ? partyId : null,
+    amount: moneyStr(amount),
+    note,
+  };
+}
+
+export async function createVoucher(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const user = await requirePerm("vouchers.create");
+  const { lang } = await getT();
+  const v = await readVoucher(fd, lang);
+  if ("error" in v) return v;
+  const installmentDueId = v.installmentDueId;
   const [row] = await db
     .insert(vouchers)
-    .values({
-      docDate,
-      kind,
-      accountId: meta.noAccount ? null : accountId,
-      counterAccountId: meta.counter ? counterId : null,
-      installmentDueId,
-      partyType: meta.party,
-      partyId: meta.party ? partyId : null,
-      amount: moneyStr(amount),
-      note,
-      createdBy: user.id,
-    })
+    .values({ ...v, createdBy: user.id })
     .returning({ id: vouchers.id });
   revalidatePath("/vouchers");
   if (installmentDueId) revalidatePath("/installments");
   redirect(`/vouchers/${row.id}?ok=saved`);
+}
+
+/** ভাউচার এডিট — ধরন একই থাকে; হিসাব নিজে থেকে নতুন করে পোস্ট হয় */
+export async function updateVoucher(id: number, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePerm("vouchers.create");
+  const { lang } = await getT();
+  const [cur] = await db.select().from(vouchers).where(eq(vouchers.id, id));
+  if (!cur || cur.status !== "posted") return { error: lang === "bn" ? "এই ভাউচার এডিট করা যায় না" : "This voucher cannot be edited" };
+  fd.set("kind", cur.kind);
+  if (cur.installmentDueId) fd.set("installmentDueId", String(cur.installmentDueId));
+  const v = await readVoucher(fd, lang);
+  if ("error" in v) return v;
+  await db.update(vouchers).set({ ...v, updatedAt: new Date() }).where(eq(vouchers.id, id));
+  revalidatePath("/vouchers");
+  revalidatePath("/transactions");
+  redirect(`/vouchers/${id}?ok=saved`);
 }
 
 /** ভাউচার বাতিল — হিসাব থেকে উঠে যায়, রেকর্ড থেকে যায় */

@@ -2,15 +2,44 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { deleteTransaction } from "./actions";
 
-export type TxnRow = { id: number; date: string; type: string; ref: string; desc: string; amount: number; href: string | null; editHref: string | null };
+export type TxnRow = {
+  id: number;
+  date: string;
+  type: string;
+  ref: string;
+  desc: string;
+  amount: number;
+  href: string | null;
+  editHref: string | null;
+  refType: string;
+  refId: number;
+  canDelete: boolean;
+};
 type TypeMeta = Record<string, { label: string; tone: string; icon: string }>;
 
 const BN = "০১২৩৪৫৬৭৮৯";
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MON_BN = ["জানু", "ফেব্রু", "মার্চ", "এপ্রি", "মে", "জুন", "জুলা", "আগ", "সেপ্টে", "অক্টো", "নভে", "ডিসে"];
 
-export function TxnTable({ rows, lang, types, title, capped }: { rows: TxnRow[]; lang: "bn" | "en"; types: TypeMeta; title: string; capped: boolean }) {
+export function TxnTable({
+  rows,
+  lang,
+  types,
+  title,
+  capped,
+  back,
+  manage,
+}: {
+  rows: TxnRow[];
+  lang: "bn" | "en";
+  types: TypeMeta;
+  title: string;
+  capped: boolean;
+  back: string;
+  manage: boolean;
+}) {
   const bn = lang === "bn";
   const [q, setQ] = useState("");
   const dig = (s: string) => (bn ? s.replace(/\d/g, (d) => BN[Number(d)]) : s);
@@ -99,12 +128,39 @@ export function TxnTable({ rows, lang, types, title, capped }: { rows: TxnRow[];
                       ) : (
                         <span className={`${iconBtn} border-[#e5e7eb] text-[#d1d5db]`}>—</span>
                       )}
-                      {r.editHref && (
-                        <Link href={r.editHref} title={bn ? "এডিট" : "Edit"} className={`${iconBtn} border-[#0d6efd] text-[#0d6efd] hover:bg-[#0d6efd] hover:text-white`}>
-                          <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:2]">
-                            <path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" />
-                          </svg>
-                        </Link>
+                      {manage &&
+                        (r.editHref ? (
+                          <Link href={r.editHref} title={bn ? "এডিট" : "Edit"} className={`${iconBtn} border-[#0d6efd] text-[#0d6efd] hover:bg-[#0d6efd] hover:text-white`}>
+                            <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:2]">
+                              <path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" />
+                            </svg>
+                          </Link>
+                        ) : (
+                          <span title={bn ? "এই ধরনের লেনদেন এডিট করা যায় না — মুছে নতুন করে দিন" : "Not editable — delete and re-enter"} className={`${iconBtn} cursor-not-allowed border-[#e5e7eb] text-[#d1d5db]`}>
+                            <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:2]">
+                              <path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" />
+                            </svg>
+                          </span>
+                        ))}
+                      {manage && r.canDelete && (
+                        <form
+                          action={deleteTransaction}
+                          onSubmit={(e) => {
+                            const msg = bn
+                              ? `${r.ref} মুছে ফেলবেন? হিসাব ও স্টক থেকে উঠে যাবে।`
+                              : `Delete ${r.ref}? It will be removed from accounts and stock.`;
+                            if (!window.confirm(msg)) e.preventDefault();
+                          }}
+                        >
+                          <input type="hidden" name="refType" value={r.refType} />
+                          <input type="hidden" name="refId" value={r.refId} />
+                          <input type="hidden" name="back" value={back} />
+                          <button title={bn ? "মুছে ফেলুন" : "Delete"} className={`${iconBtn} border-[#dc3545] text-[#dc3545] hover:bg-[#dc3545] hover:text-white`}>
+                            <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:2]">
+                              <path d="M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3" />
+                            </svg>
+                          </button>
+                        </form>
                       )}
                     </div>
                   </td>

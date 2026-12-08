@@ -24,6 +24,7 @@ const SPECIAL: FunctionDef[] = [
   { code: "vouchers.create", module: "accounting", name: { en: "Receipts, payments, expenses — add", bn: "আদায়, পরিশোধ, খরচ — নতুন যোগ" } },
   { code: "vouchers.void", module: "accounting", name: { en: "Vouchers — void", bn: "ভাউচার বাতিল" } },
   { code: "transactions.view", module: "accounting", name: { en: "Transactions (all journal entries) — view", bn: "লেনদেন (সব জার্নাল এন্ট্রি) — দেখা" } },
+  { code: "transactions.manage", module: "accounting", name: { en: "Transactions — edit / delete", bn: "লেনদেন — এডিট / মুছে ফেলা" } },
   { code: "journals.manage", module: "accounting", name: { en: "Manual journal / opening balances", bn: "ম্যানুয়াল জার্নাল / শুরুর ব্যালান্স" } },
   { code: "installments.view", module: "accounting", name: { en: "Installments — view", bn: "কিস্তি — দেখা" } },
   { code: "installments.manage", module: "accounting", name: { en: "Installments — create / close", bn: "কিস্তি — তৈরি / বন্ধ" } },

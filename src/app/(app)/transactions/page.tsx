@@ -62,7 +62,7 @@ const BASE = sql.raw(`
       when e.ref_type = 'voucher' and v.party_type = 'supplier' then v.party_id
       when e.ref_type = 'opening_supplier' then e.ref_id end`);
 
-export default async function Transactions({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; type?: string }> }) {
+export default async function Transactions({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; type?: string; ok?: string; err?: string }> }) {
   const user = await requirePerm("transactions.view");
   const { lang } = await getT();
   const bn = lang === "bn";
@@ -72,6 +72,14 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
   const to = isDate(sp.to) ? sp.to : today;
   const type = TXN_TYPES.some((t) => t.key === sp.type) ? sp.type! : "all";
   const can = (p: string) => user.perms.has(p);
+  const manage = can("transactions.manage");
+  const EDIT: Record<string, (id: number) => string> = {
+    sale: (id) => `/sales/${id}/edit`,
+    purchase: (id) => `/purchases/${id}/edit`,
+    voucher: (id) => `/vouchers/${id}/edit`,
+    manual: (id) => `/journals/${id}/edit`,
+  };
+  const DELETABLE = new Set(["sale", "purchase", "sale_return", "purchase_return", "adjust", "voucher", "manual"]);
 
   const monthStart = today.slice(0, 8) + "01";
   const lastMonthEnd = addDays(monthStart, -1);
@@ -135,7 +143,11 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
       desc,
       amount: Number(r.amt),
       href: link.href !== "#" && perm && can(perm) ? link.href : null,
-      editHref: r.ref_type === "sale" && can("sales.modify") ? `/sales/${r.ref_id}/edit` : null,
+      // এডিট/মুছে ফেলা শুধু "লেনদেন — এডিট / মুছে ফেলা" অনুমতি থাকলে (অ্যাডমিন); কর্মচারী শুধু দেখবে
+      editHref: manage ? (EDIT[r.ref_type]?.(Number(r.ref_id)) ?? null) : null,
+      refType: r.ref_type,
+      refId: Number(r.ref_id),
+      canDelete: manage && DELETABLE.has(r.ref_type),
     };
   });
 
@@ -175,6 +187,22 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
           </div>
         )}
       </div>
+
+      {(sp.ok === "deleted" || sp.err) && (
+        <p className={`rounded-xl px-4 py-3 text-sm ${sp.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-700"}`}>
+          {sp.ok
+            ? bn
+              ? "লেনদেন মুছে ফেলা হয়েছে — হিসাব ও স্টক থেকে উঠে গেছে।"
+              : "Transaction deleted — removed from accounts and stock."
+            : sp.err === "returns"
+              ? bn
+                ? "এই ইনভয়েসে ফেরত আছে — আগে ফেরতটা মুছুন।"
+                : "This document has returns — delete the return first."
+              : bn
+                ? "মুছে ফেলা যায়নি (আগেই মুছে গেছে বা অনুমতি নেই)।"
+                : "Could not delete (already gone or not allowed)."}
+        </p>
+      )}
 
       {/* তারিখ */}
       <div className={`${box} px-6 py-5 print:hidden`}>
@@ -227,6 +255,8 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
           types={Object.fromEntries(TXN_TYPES.map((t) => [t.key, { label: bn ? t.bn : t.en, tone: t.tone, icon: t.icon }]))}
           title={`${bn ? "লেনদেন" : "Transactions"} ${from} — ${to}`}
           capped={rows.length >= 3000}
+          back={qs({})}
+          manage={manage}
         />
       </div>
     </div>

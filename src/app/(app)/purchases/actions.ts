@@ -1,6 +1,6 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -10,14 +10,15 @@ import { requirePerm } from "@/lib/auth";
 import { moneyStr, parseMoney, ratio } from "@/lib/amount";
 import { expandStock, movementRows } from "@/lib/stock-expand";
 import { canUseWarehouse, nextIds } from "@/lib/docs";
-import { docMsg, parseDocPayload } from "@/lib/doc-input";
+import { docMsg, parseDocPayload, type ParsedDoc } from "@/lib/doc-input";
 import { asBatch, parseReturnPayload, partyExists, returnedSoFar } from "@/lib/doc-actions";
 import { getT } from "@/lib/i18n";
 import type { ActionState } from "@/components/DocEditor";
 
 const M = {
   supplier: { bn: "সাপ্লায়ার পাওয়া যায়নি বা নিষ্ক্রিয়", en: "Supplier not found or inactive" },
-  notFound: { bn: "ক্রয় পাওয়া যায়নি", en: "Purchase not found" },
+  notFound: { bn: "ক্রয় পাওয়া যায়নি বা বাতিল", en: "Purchase not found or voided" },
+  hasReturns: { bn: "এই ক্রয়ে ফেরত আছে — এডিট বা বাতিল করা যাবে না", en: "This purchase has returns — it cannot be edited or voided" },
 };
 
 export async function createPurchase(_prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -29,6 +30,74 @@ export async function createPurchase(_prev: ActionState, fd: FormData): Promise<
   if (!(await canUseWarehouse(user, d.warehouseId))) return { error: docMsg("whAccess", lang) };
   if (!(await partyExists("supplier", d.partyId))) return { error: M.supplier[lang] };
 
+  const [id] = await nextIds("purchases");
+  await db.batch(
+    asBatch([
+      db.insert(purchases).values({
+        id,
+        docDate: d.docDate,
+        warehouseId: d.warehouseId,
+        supplierId: d.partyId,
+        supplierRef: d.supplierRef,
+        subtotal: d.subtotal,
+        discount: d.discount,
+        total: d.total,
+        paid: d.paid,
+        paymentMethod: d.paymentMethod,
+        note: d.note,
+        createdBy: user.id,
+      }),
+      ...(await purchaseLineOps(id, d)),
+    ]),
+  );
+  revalidatePath("/purchases");
+  redirect(`/purchases/${id}?ok=saved`);
+}
+
+/** ক্রয় এডিট — ফেরত না থাকলে; পুরনো লাইন ও স্টক মুছে নতুন করে, এক ট্রানজেকশনে */
+export async function updatePurchase(id: number, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  const user = await requirePerm("purchases.create");
+  const { lang } = await getT();
+  const [cur] = await db.select().from(purchases).where(eq(purchases.id, id));
+  if (!cur || cur.status !== "posted") return { error: M.notFound[lang] };
+  const [r] = await db.select({ id: purchaseReturns.id }).from(purchaseReturns).where(eq(purchaseReturns.purchaseId, id)).limit(1);
+  if (r) return { error: M.hasReturns[lang] };
+  if (!(await canUseWarehouse(user, cur.warehouseId))) return { error: docMsg("whAccess", lang) };
+  const parsed = await parseDocPayload(fd, "purchase", lang);
+  if ("error" in parsed) return parsed;
+  const d = parsed.doc;
+  if (!(await canUseWarehouse(user, d.warehouseId))) return { error: docMsg("whAccess", lang) };
+  if (!(await partyExists("supplier", d.partyId))) return { error: M.supplier[lang] };
+  await db.batch(
+    asBatch([
+      db
+        .update(purchases)
+        .set({
+          docDate: d.docDate,
+          warehouseId: d.warehouseId,
+          supplierId: d.partyId,
+          supplierRef: d.supplierRef,
+          subtotal: d.subtotal,
+          discount: d.discount,
+          total: d.total,
+          paid: d.paid,
+          paymentMethod: d.paymentMethod,
+          note: d.note,
+          updatedAt: new Date(),
+        })
+        .where(eq(purchases.id, id)),
+      db.delete(stockMovements).where(and(eq(stockMovements.refType, "purchase"), eq(stockMovements.refId, id))),
+      db.delete(purchaseLines).where(eq(purchaseLines.purchaseId, id)),
+      ...(await purchaseLineOps(id, d)),
+    ]),
+  );
+  revalidatePath("/purchases");
+  revalidatePath("/transactions");
+  redirect(`/purchases/${id}?ok=saved`);
+}
+
+/** ক্রয়ের লাইন, স্টক ও আইটেমের ক্রয়মূল্য — নতুন ও এডিট দুই জায়গায় */
+async function purchaseLineOps(id: number, d: ParsedDoc): Promise<BatchItem<"pg">[]> {
   // প্রতি এককের আসল খরচ = লাইনের মোট ÷ পরিমাণ, তারপর ইনভয়েসের ছাড় অনুপাতে
   const subtotal = parseMoney(d.subtotal)!;
   const total = parseMoney(d.total)!;
@@ -37,22 +106,7 @@ export async function createPurchase(_prev: ActionState, fd: FormData): Promise<
     return moneyStr(subtotal > 0n ? ratio(perUnit, total, subtotal) : perUnit);
   });
 
-  const [id] = await nextIds("purchases");
   const ops: BatchItem<"pg">[] = [
-    db.insert(purchases).values({
-      id,
-      docDate: d.docDate,
-      warehouseId: d.warehouseId,
-      supplierId: d.partyId,
-      supplierRef: d.supplierRef,
-      subtotal: d.subtotal,
-      discount: d.discount,
-      total: d.total,
-      paid: d.paid,
-      paymentMethod: d.paymentMethod,
-      note: d.note,
-      createdBy: user.id,
-    }),
     db.insert(purchaseLines).values(
       d.lines.map((l) => ({
         purchaseId: id,
@@ -80,9 +134,7 @@ export async function createPurchase(_prev: ActionState, fd: FormData): Promise<
     ops.push(db.update(items).set({ purchasePrice: cost, updatedAt: new Date() }).where(eq(items.id, itemId)));
   }
 
-  await db.batch(asBatch(ops));
-  revalidatePath("/purchases");
-  redirect(`/purchases/${id}?ok=saved`);
+  return ops;
 }
 
 export async function createPurchaseReturn(purchaseId: number, _prev: ActionState, fd: FormData): Promise<ActionState> {

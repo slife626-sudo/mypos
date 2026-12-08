@@ -24,9 +24,10 @@ const M = {
   unbalanced: { bn: "মোট ডেবিট আর মোট ক্রেডিট সমান হতে হবে", en: "Total debit must equal total credit" },
 };
 
-export async function createJournal(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const user = await requirePerm("journals.manage");
-  const { lang } = await getT();
+type JLine = { accountId: number; debit: string; credit: string; partyType: string | null; partyId: number | null; note: string | null };
+
+/** জার্নাল ফর্ম যাচাই (নতুন ও এডিট দুই জায়গায়) */
+async function parseJournal(fd: FormData, lang: "bn" | "en"): Promise<{ error: string } | { docDate: string; memo: string | null; lines: JLine[] }> {
   let p: { docDate?: unknown; memo?: unknown; lines?: InLine[] };
   try {
     p = JSON.parse(String(fd.get("payload") ?? ""));
@@ -44,7 +45,7 @@ export async function createJournal(_prev: ActionState, fd: FormData): Promise<A
   const accts = ids.length ? await db.select().from(accounts).where(and(inArray(accounts.id, ids), eq(accounts.active, true))) : [];
   const byId = new Map(accts.map((a) => [a.id, a]));
 
-  const lines: { accountId: number; debit: string; credit: string; partyType: string | null; partyId: number | null; note: string | null }[] = [];
+  const lines: JLine[] = [];
   let dr = 0n,
     cr = 0n;
   for (let i = 0; i < raw.length; i++) {
@@ -66,15 +67,43 @@ export async function createJournal(_prev: ActionState, fd: FormData): Promise<A
     lines.push({ accountId: a.id, debit: moneyStr(d), credit: moneyStr(c), partyType: pid ? pt : null, partyId: pid, note: String(l.note ?? "").trim().slice(0, 300) || null });
   }
   if (dr !== cr || dr === 0n) return { error: M.unbalanced[lang] };
+  return { docDate: p.docDate as string, memo: String(p.memo ?? "").trim().slice(0, 2000) || null, lines };
+}
+
+export async function createJournal(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const user = await requirePerm("journals.manage");
+  const { lang } = await getT();
+  const j = await parseJournal(fd, lang);
+  if ("error" in j) return j;
+  const lines = j.lines;
 
   const [id] = await nextIds("manual_journals");
   await db.batch(
     asBatch([
-      db.insert(manualJournals).values({ id, docDate: p.docDate, memo: String(p.memo ?? "").trim().slice(0, 2000) || null, createdBy: user.id }),
+      db.insert(manualJournals).values({ id, docDate: j.docDate, memo: j.memo, createdBy: user.id }),
       db.insert(manualJournalLines).values(lines.map((l) => ({ journalId: id, ...l }))),
     ]),
   );
   revalidatePath("/journals");
+  redirect(`/journals/${id}?ok=saved`);
+}
+
+/** জার্নাল এডিট — লাইন মুছে নতুন করে, হিসাব নিজে থেকে নতুন করে পোস্ট হয় */
+export async function updateJournal(id: number, _prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requirePerm("journals.manage");
+  const { lang } = await getT();
+  const [cur] = await db.select({ status: manualJournals.status }).from(manualJournals).where(eq(manualJournals.id, id));
+  if (!cur || cur.status !== "posted") return { error: lang === "bn" ? "এই জার্নাল এডিট করা যায় না" : "This journal cannot be edited" };
+  const j = await parseJournal(fd, lang);
+  if ("error" in j) return j;
+  await db.batch(
+    asBatch([
+      db.delete(manualJournalLines).where(eq(manualJournalLines.journalId, id)),
+      db.insert(manualJournalLines).values(j.lines.map((l) => ({ journalId: id, ...l }))),
+      db.update(manualJournals).set({ docDate: j.docDate, memo: j.memo, updatedAt: new Date() }).where(eq(manualJournals.id, id)),
+    ]),
+  );
+  revalidatePath("/transactions");
   redirect(`/journals/${id}?ok=saved`);
 }
 

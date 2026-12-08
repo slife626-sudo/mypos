@@ -21,6 +21,10 @@ export function VoucherForm({
   installmentDueId,
   initialAmount,
   noAccount,
+  initialAccountId,
+  initialCounterId,
+  initialNote,
+  submitLabel,
 }: {
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
   kind: string;
@@ -34,6 +38,11 @@ export function VoucherForm({
   installmentDueId?: number;
   initialAmount?: string;
   noAccount?: boolean;
+  /** এডিটের জন্য আগের মান */
+  initialAccountId?: number | null;
+  initialCounterId?: number | null;
+  initialNote?: string;
+  submitLabel?: string;
 }) {
   const bn = lang === "bn";
   const [state, formAction, pending] = useActionState(action, null);
@@ -120,7 +129,7 @@ export function VoucherForm({
         {!noAccount && (
           <div>
             <label className="label">{labels.account}</label>
-            <select name="accountId" required className="input">
+            <select name="accountId" required className="input" defaultValue={initialAccountId ?? undefined}>
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>{a.label}</option>
               ))}
@@ -130,7 +139,7 @@ export function VoucherForm({
         {counters && (
           <div>
             <label className="label">{labels.counter}</label>
-            <select name="counterAccountId" required className="input" defaultValue="">
+            <select name="counterAccountId" required className="input" defaultValue={initialCounterId ? String(initialCounterId) : ""}>
               <option value="">—</option>
               {counters.map((a) => (
                 <option key={a.id} value={a.id}>{a.label}</option>
@@ -142,12 +151,12 @@ export function VoucherForm({
 
       <div>
         <label className="label">{bn ? "নোট / বিবরণ" : "Note"}</label>
-        <textarea name="note" rows={2} className="input" />
+        <textarea name="note" rows={2} className="input" defaultValue={initialNote ?? ""} />
       </div>
 
       <div className="flex justify-end">
         <button disabled={pending} className="btn-primary px-6 py-2 text-base disabled:opacity-50">
-          {pending ? (bn ? "সেভ হচ্ছে…" : "Saving…") : bn ? "সেভ করুন" : "Save"}
+          {pending ? (bn ? "সেভ হচ্ছে…" : "Saving…") : (submitLabel ?? (bn ? "সেভ করুন" : "Save"))}
         </button>
       </div>
     </form>
