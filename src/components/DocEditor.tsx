@@ -403,8 +403,8 @@ export function DocEditor({
               <th>{t.item}</th>
               {showStock && <th className="text-right">{t.stock}</th>}
               <th className="w-28 text-right">{t.qty}</th>
-              {hasPrice && <th className="w-32 text-right">{mode === "sale" ? t.price : mode === "purchase" ? t.cost : t.unitCost}</th>}
-              {hasMoney && <th className={`${mode === "sale" ? "w-60" : "w-28"} text-right`}>{t.lineDisc}</th>}
+              {hasPrice && <th className="w-32 text-right">{(mode as DocMode) === "sale" ? t.price : (mode as DocMode) === "purchase" ? t.cost : t.unitCost}</th>}
+              {hasMoney && <th className={`${(mode as DocMode) === "sale" ? "w-60" : "w-28"} text-right`}>{t.lineDisc}</th>}
               {hasPrice && <th className="w-32 text-right">{t.total}</th>}
               <th className="w-10" />
             </tr>
@@ -416,7 +416,7 @@ export function DocEditor({
               </tr>
             )}
             {lines.map((l, i) => {
-              const over = (mode === "sale" || mode === "transfer") && l.stock !== null && n(l.qty) > n(l.stock);
+              const over = ((mode as DocMode) === "sale" || (mode as DocMode) === "transfer") && l.stock !== null && n(l.qty) > n(l.stock);
               return (
                 <tr key={l.itemId}>
                   <td className="text-gray-400">{i + 1}</td>
@@ -439,7 +439,7 @@ export function DocEditor({
                   )}
                   {hasMoney && (
                     <td>
-                      {mode === "sale" ? (
+                      {(mode as DocMode) === "sale" ? (
                         <div className="flex gap-1">
                           <select
                             value={l.tier ?? ""}
