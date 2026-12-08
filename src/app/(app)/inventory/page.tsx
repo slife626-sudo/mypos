@@ -30,7 +30,7 @@ type Row = {
   reorder_level: number;
 };
 
-export default async function Inventory({ searchParams }: { searchParams: Promise<{ wh?: string; q?: string; low?: string; page?: string }> }) {
+export default async function Inventory({ searchParams }: { searchParams: Promise<{ wh?: string; q?: string; low?: string; status?: string; page?: string }> }) {
   const user = await requirePerm("inventory.view");
   const { lang } = await getT();
   const bn = lang === "bn";
@@ -41,7 +41,8 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
   const whParam = Number(sp.wh);
   const selected = whs.some((w) => w.id === whParam) ? [whParam] : whs.map((w) => w.id);
   const q = (sp.q ?? "").trim().slice(0, 100);
-  const low = sp.low === "1";
+  // অবস্থা ফিল্টার: low = কম স্টক (স্টক আউটসহ), out = স্টক আউট, ok = ঠিক আছে
+  const status = sp.status === "out" || sp.status === "ok" || sp.status === "low" ? sp.status : sp.low === "1" ? "low" : "";
   const page = Math.max(1, Math.floor(Number(sp.page)) || 1);
 
   const whList = sql.join(selected.map((id) => sql`${id}`), sql`, `);
@@ -54,7 +55,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
   const itemFilter = sql`i.active and not i.is_package and i.item_type = 'product' ${search}`;
 
   // আইটেম × ওয়্যারহাউস: প্রারম্ভিক (ওপেনিং স্টক), এসেছে, গেছে, বর্তমান স্টক
-  const rowsSql = sql`
+  const baseSql = sql`
     with mv as (
       select m.item_id, m.warehouse_id,
              coalesce(sum(m.qty) filter (where a.kind = 'opening'), 0) as init,
@@ -79,31 +80,46 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
     left join publications p on p.id = i.publication_id
     left join authors au on au.id = i.author_id
     left join item_reorder_levels r on r.item_id = i.id and r.warehouse_id = mv.warehouse_id
-    where ${itemFilter}
-      ${low ? sql`and coalesce(r.level, i.reorder_level) > 0 and coalesce(mv.qty, 0) <= coalesce(r.level, i.reorder_level)` : sql``}`;
+    where ${itemFilter}`;
+  // অবস্থা: স্টক আউট (০ বা কম), লো স্টক (রিঅর্ডার লেভেল বা কম), স্টক আছে
+  const statusCond =
+    status === "low"
+      ? sql`and b.qty::numeric > 0 and b.reorder_level > 0 and b.qty::numeric <= b.reorder_level`
+      : status === "out"
+        ? sql`and b.qty::numeric <= 0`
+        : status === "ok"
+          ? sql`and b.qty::numeric > 0 and b.qty::numeric > b.reorder_level`
+          : sql``;
+  const rowsSql = sql`select * from (${baseSql}) b where true ${statusCond}`;
 
   const [rowsRes, sumRes] = await Promise.all([
-    db.execute(sql`${rowsSql} order by i.name, w.name limit ${PAGE + 1} offset ${(page - 1) * PAGE}`),
+    db.execute(sql`${rowsSql} order by name, wh limit ${PAGE + 1} offset ${(page - 1) * PAGE}`),
     db.execute(sql`
       select count(distinct x.id)::int as n,
              coalesce(sum(greatest(x.qty::numeric, 0) * x.purchase_price), 0)::text as cost_value,
              coalesce(sum(greatest(x.qty::numeric, 0) * x.sale_price), 0)::text as sale_value,
-             count(*) filter (where x.qty::numeric < 0)::int as negative
-      from (${rowsSql}) x`),
+             count(*) filter (where x.qty::numeric < 0)::int as negative,
+             coalesce(sum(greatest(x.qty::numeric, 0)), 0)::text as total_qty,
+             count(*) filter (where x.qty::numeric <= 0)::int as out_n,
+             count(*) filter (where x.qty::numeric > 0 and x.reorder_level > 0 and x.qty::numeric <= x.reorder_level)::int as low_n
+      from (${baseSql}) x`),
   ]);
   const rows = rowsRes.rows as Row[];
-  const sum = sumRes.rows[0] as { n: number; cost_value: string; sale_value: string; negative: number };
+  const sum = sumRes.rows[0] as { n: number; cost_value: string; sale_value: string; negative: number; total_qty: string; out_n: number; low_n: number };
   const hasNext = rows.length > PAGE;
   const list = rows.slice(0, PAGE);
 
   const params = (p: number) =>
-    `/inventory?${new URLSearchParams({ ...(sp.wh ? { wh: sp.wh } : {}), ...(q ? { q } : {}), ...(low ? { low: "1" } : {}), page: String(p) })}`;
+    `/inventory?${new URLSearchParams({ ...(sp.wh ? { wh: sp.wh } : {}), ...(q ? { q } : {}), ...(status ? { status } : {}), page: String(p) })}`;
+  const stHref = (st: string) => `/inventory?${new URLSearchParams({ ...(sp.wh ? { wh: sp.wh } : {}), ...(q ? { q } : {}), ...(st && st !== status ? { status: st } : {}) })}`;
   const n0 = (v: string) => (Number(v) ? prettyQty(v) : "");
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
-        <h1 className="text-xl font-bold">{low ? (bn ? "কম স্টক / রিঅর্ডার" : "Low stock / reorder") : bn ? "স্টক" : "Stock"}</h1>
+        <h1 className="text-xl font-bold">
+          {status === "low" ? (bn ? "লো স্টক / রিঅর্ডার" : "Low stock / reorder") : status === "out" ? (bn ? "স্টক আউট" : "Out of stock") : bn ? "স্টক" : "Stock"}
+        </h1>
         <form className="ml-auto flex flex-wrap items-center gap-2" action="/inventory">
           <select name="wh" defaultValue={selected.length === 1 ? String(selected[0]) : ""} className="input w-48">
             <option value="">{bn ? "সব ওয়্যারহাউস" : "All warehouses"}</option>
@@ -112,19 +128,23 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
             ))}
           </select>
           <input name="q" defaultValue={q} placeholder={bn ? "বই / কোড / বারকোড / লেখক / প্রকাশনী" : "Title / code / barcode / author / publisher"} className="input w-72" />
-          <label className="flex items-center gap-1 text-sm">
-            <input type="checkbox" name="low" value="1" defaultChecked={low} className="h-4 w-4" />
-            {bn ? "শুধু কম স্টক" : "Low only"}
-          </label>
+          <select name="status" defaultValue={status} className="input w-36">
+            <option value="">{bn ? "সব অবস্থা" : "All statuses"}</option>
+            <option value="ok">{bn ? "স্টক আছে" : "In stock"}</option>
+            <option value="low">{bn ? "লো স্টক" : "Low stock"}</option>
+            <option value="out">{bn ? "স্টক আউট" : "Out of stock"}</option>
+          </select>
           <button className="btn-outline">{bn ? "দেখুন" : "Show"}</button>
         </form>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
         <Stat label={bn ? "আইটেম" : "Items"} value={String(sum.n)} />
+        <Stat label={bn ? "মোট স্টক (কপি)" : "Total stock (pcs)"} value={prettyQty(sum.total_qty)} />
+        <Stat label={bn ? "লো স্টক" : "Low stock"} value={String(sum.low_n)} tone="amber" href={stHref("low")} active={status === "low"} />
+        <Stat label={bn ? "স্টক আউট" : "Out of stock"} value={String(sum.out_n)} tone="red" href={stHref("out")} active={status === "out"} />
         <Stat label={bn ? "স্টকের মূল্য (ক্রয়মূল্যে)" : "Stock value (cost)"} value={money(sum.cost_value, lang)} />
-        <Stat label={bn ? "স্টকের মূল্য (মুদ্রিত মূল্যে)" : "Stock value (printed price)"} value={money(sum.sale_value, lang)} />
-        <Stat label={bn ? "ঋণাত্মক স্টক" : "Negative stock"} value={String(sum.negative)} red={sum.negative > 0} />
+        <Stat label={bn ? "স্টকের মূল্য (মুদ্রিত মূল্যে)" : "Stock value (printed)"} value={money(sum.sale_value, lang)} />
       </div>
 
       <div className="card overflow-x-auto p-0">
@@ -141,18 +161,21 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
               <th className="text-right">{bn ? "এসেছে" : "In"}</th>
               <th className="text-right">{bn ? "গেছে" : "Out"}</th>
               <th className="text-right">{bn ? "স্টক" : "Stock qty"}</th>
+              <th className="text-right">{bn ? "রিঅর্ডার লেভেল" : "Reorder level"}</th>
+              <th>{bn ? "অবস্থা" : "Status"}</th>
               <th>{bn ? "ওয়্যারহাউস" : "Warehouse"}</th>
             </tr>
           </thead>
           <tbody>
             {list.length === 0 && (
               <tr>
-                <td colSpan={11} className="py-8 text-center text-gray-500">{bn ? "কিছু পাওয়া যায়নি" : "Nothing found"}</td>
+                <td colSpan={13} className="py-8 text-center text-gray-500">{bn ? "কিছু পাওয়া যায়নি" : "Nothing found"}</td>
               </tr>
             )}
             {list.map((r) => {
               const qty = Number(r.qty);
-              const isLow = r.reorder_level > 0 && qty <= r.reorder_level;
+              const isOut = qty <= 0;
+              const isLow = !isOut && r.reorder_level > 0 && qty <= r.reorder_level;
               const href = `/inventory/${r.id}${r.wh_id ? `?wh=${r.wh_id}` : selected.length === 1 ? `?wh=${selected[0]}` : ""}`;
               return (
                 <tr key={`${r.id}-${r.wh_id ?? 0}`} className="hover:bg-blue-50/40">
@@ -169,8 +192,18 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
                   <td className="text-right text-gray-600 tabular-nums">{n0(r.init)}</td>
                   <td className="text-right text-green-700 tabular-nums">{n0(r.inq)}</td>
                   <td className="text-right text-red-700 tabular-nums">{n0(r.outq)}</td>
-                  <td className={`text-right font-semibold whitespace-nowrap tabular-nums ${qty < 0 ? "text-red-700" : isLow ? "text-amber-700" : ""}`} title={isLow ? (bn ? `রিঅর্ডার লেভেল ${r.reorder_level}` : `Reorder at ${r.reorder_level}`) : undefined}>
+                  <td className={`text-right font-semibold whitespace-nowrap tabular-nums ${isOut ? "text-red-700" : isLow ? "text-amber-700" : ""}`}>
                     {prettyQty(r.qty)}
+                  </td>
+                  <td className="text-right text-gray-500 tabular-nums">{r.reorder_level || ""}</td>
+                  <td>
+                    {isOut ? (
+                      <span className="rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap text-red-700">{bn ? "স্টক আউট" : "Out"}</span>
+                    ) : isLow ? (
+                      <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap text-amber-800">{bn ? "লো স্টক" : "Low"}</span>
+                    ) : (
+                      <span className="rounded bg-green-50 px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap text-green-700">{bn ? "স্টক আছে" : "In stock"}</span>
+                    )}
                   </td>
                   <td className="whitespace-nowrap text-gray-600">{r.wh ?? "—"}</td>
                 </tr>
@@ -188,11 +221,22 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
   );
 }
 
-function Stat({ label, value, red }: { label: string; value: string; red?: boolean }) {
-  return (
-    <div className="card py-3">
-      <div className="text-xs font-semibold text-gray-500 uppercase">{label}</div>
-      <div className={`mt-1 text-lg font-bold tabular-nums ${red ? "text-red-600" : ""}`}>{value}</div>
-    </div>
+function Stat({ label, value, tone, href, active }: { label: string; value: string; tone?: "red" | "amber"; href?: string; active?: boolean }) {
+  const color = tone === "red" ? "text-red-600" : tone === "amber" ? "text-amber-600" : "text-gray-900";
+  const bar = tone === "red" ? "bg-red-500" : tone === "amber" ? "bg-amber-500" : "bg-brand";
+  const cls = `relative block overflow-hidden rounded-lg border bg-white py-2 pr-3 pl-4 ${active ? "border-brand ring-2 ring-brand/20" : "border-gray-200"} ${href ? "hover:border-brand/60" : ""}`;
+  const body = (
+    <>
+      <span className={`absolute inset-y-0 left-0 w-[3px] ${bar}`} />
+      <div className="text-[.72rem] font-semibold text-gray-500">{label}</div>
+      <div className={`text-lg leading-tight font-bold tabular-nums ${color}`}>{value}</div>
+    </>
+  );
+  return href ? (
+    <Link href={href} className={cls}>
+      {body}
+    </Link>
+  ) : (
+    <div className={cls}>{body}</div>
   );
 }
