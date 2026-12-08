@@ -92,7 +92,7 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
     { en: "This year", bn: "এই বছর", from: today.slice(0, 5) + "01-01", to: today },
   ];
 
-  const [listRes, countRes] = await Promise.all([
+  const [listRes, countRes, cashRes] = await Promise.all([
     db.execute(sql`
       select * from (
         select e.id, e.doc_date::text as d, e.ref_type, e.ref_id, e.memo, ${TKEY} as tkey,
@@ -107,10 +107,21 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
       ${type === "all" ? sql`` : sql`where x.tkey = ${type}`}
       order by x.d desc, x.id desc
       limit 3000`),
-    db.execute(sql`select ${TKEY} as tkey, count(*)::int as n ${BASE} where e.doc_date between ${from} and ${to} group by 1`),
+    db.execute(sql`select ${TKEY} as tkey, count(*)::int as n,
+        sum(coalesce(s.total, sr.total, p.total, pr.total, v.amount, (select sum(l.debit) from journal_lines l where l.entry_id = e.id), 0))::float as amt
+      ${BASE} where e.doc_date between ${from} and ${to} group by 1`),
+    // নগদ/ব্যাংকে টাকা আসা-যাওয়া (একই হিসাবের মধ্যে ট্রান্সফার বাদে)
+    db.execute(sql`
+      select coalesce(sum(greatest(net, 0)), 0)::float as cin, coalesce(sum(greatest(-net, 0)), 0)::float as cout
+      from (select e.id, sum(l.debit - l.credit) as net
+            from journal_lines l join accounts a on a.id = l.account_id and a.is_cash join journal_entries e on e.id = l.entry_id
+            where e.doc_date between ${from} and ${to} group by e.id) t`),
   ]);
 
   const counts = new Map((countRes.rows as { tkey: string; n: number }[]).map((r) => [r.tkey, Number(r.n)]));
+  const sums = new Map((countRes.rows as { tkey: string; amt: number }[]).map((r) => [r.tkey, Number(r.amt)]));
+  const cash = cashRes.rows[0] as { cin: number; cout: number };
+  const sum = (k: string) => sums.get(k) ?? 0;
   const totalCount = [...counts.values()].reduce((a, b) => a + b, 0);
 
   type Raw = {
@@ -233,6 +244,88 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
           </button>
         </form>
       </div>
+
+      {/* সারাংশ */}
+      {(() => {
+        const BN = "০১২৩৪৫৬৭৮৯";
+        const dig = (x: string) => (bn ? x.replace(/\d/g, (d) => BN[Number(d)]) : x);
+        const tk = (v: number) => "৳ " + dig(Math.round(v).toLocaleString("en-IN"));
+        const netSale = sum("sale") - sum("sale_return");
+        const netBuy = sum("purchase") - sum("purchase_return");
+        const netCash = Number(cash.cin) - Number(cash.cout);
+        const kpis = [
+          { k: "sale", label: bn ? "নিট বিক্রয়" : "Net sales", v: netSale, sub: `${bn ? "বিক্রয়" : "Sales"} ${tk(sum("sale"))} − ${bn ? "ফেরত" : "returns"} ${tk(sum("sale_return"))}`, tone: "text-[#1a6fd8]", bar: "bg-[#1a6fd8]" },
+          { k: "purchase", label: bn ? "নিট ক্রয়" : "Net purchases", v: netBuy, sub: `${bn ? "ক্রয়" : "Purchases"} ${tk(sum("purchase"))} − ${bn ? "ফেরত" : "returns"} ${tk(sum("purchase_return"))}`, tone: "text-[#6741d9]", bar: "bg-[#6741d9]" },
+          { k: "expense", label: bn ? "খরচ" : "Expenses", v: sum("expense"), sub: `${dig(String(counts.get("expense") ?? 0))} ${bn ? "টি ভাউচার" : "vouchers"}`, tone: "text-[#a52121]", bar: "bg-[#a52121]" },
+          {
+            k: "",
+            label: bn ? "নগদ ও ব্যাংকে নিট" : "Net cash flow",
+            v: netCash,
+            sub: `${bn ? "এলো" : "In"} ${tk(Number(cash.cin))} · ${bn ? "গেল" : "Out"} ${tk(Number(cash.cout))}`,
+            tone: netCash >= 0 ? "text-[#0f6b25]" : "text-[#a52121]",
+            bar: netCash >= 0 ? "bg-[#0f6b25]" : "bg-[#a52121]",
+          },
+        ];
+        const tiles = TXN_TYPES.filter((t) => counts.get(t.key));
+        const maxAmt = Math.max(1, ...tiles.map((t) => sum(t.key)));
+        return (
+          <div className="space-y-4 print:hidden">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {kpis.map((c) => {
+                const body = (
+                  <>
+                    <span className={`absolute inset-y-0 left-0 w-1 ${c.bar}`} />
+                    <div className="text-[.78rem] font-semibold tracking-[.04em] text-[#6b7280] uppercase">{c.label}</div>
+                    <div className={`mt-1 text-[1.6rem] leading-tight font-bold tabular-nums ${c.tone}`}>
+                      {c.v < 0 ? "−" : ""}
+                      {tk(Math.abs(c.v))}
+                    </div>
+                    <div className="mt-1 truncate text-[.78rem] text-[#6b7280]" title={c.sub}>{c.sub}</div>
+                  </>
+                );
+                const cls = `${box} relative block overflow-hidden px-5 py-4`;
+                return c.k ? (
+                  <Link key={c.label} href={qs({ type: c.k })} className={`${cls} transition hover:-translate-y-0.5 hover:shadow-md`}>
+                    {body}
+                  </Link>
+                ) : (
+                  <div key={c.label} className={cls}>
+                    {body}
+                  </div>
+                );
+              })}
+            </div>
+            {tiles.length > 0 && (
+              <div className={`${box} px-5 py-4`}>
+                <div className="mb-3 text-[.78rem] font-semibold tracking-[.04em] text-[#6b7280] uppercase">{bn ? "ধরন অনুযায়ী মোট" : "Totals by type"}</div>
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+                  {tiles.map((t) => (
+                    <Link
+                      key={t.key}
+                      href={qs({ type: type === t.key ? "all" : t.key })}
+                      className={`rounded-xl border px-3 py-2.5 transition hover:border-[#c7c9f9] hover:bg-[#fafaff] ${type === t.key ? "border-[#4f46e5] ring-2 ring-[#4f46e5]/20" : "border-[#eceef2]"}`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className={`inline-flex h-7 w-7 items-center justify-center rounded-lg ${t.tone}`}>
+                          <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:2]">
+                            <path d={t.icon} />
+                          </svg>
+                        </span>
+                        <span className="truncate text-[.82rem] font-semibold text-[#374151]">{bn ? t.bn : t.en}</span>
+                        <span className="ml-auto text-[.72rem] text-[#9ca3af]">{dig(String(counts.get(t.key) ?? 0))}</span>
+                      </div>
+                      <div className="mt-1.5 text-[1.05rem] font-bold text-[#111827] tabular-nums">{tk(sum(t.key))}</div>
+                      <div className="mt-1.5 h-1 overflow-hidden rounded bg-[#f1f3f5]">
+                        <div className="h-full rounded" style={{ width: `${(sum(t.key) / maxAmt) * 100}%`, backgroundColor: /text-\[(#[0-9a-f]+)\]/i.exec(t.tone)?.[1] ?? "#4f46e5" }} />
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ধরন + তালিকা */}
       <div className={`${box} px-6 py-5`}>
