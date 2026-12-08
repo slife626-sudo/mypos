@@ -88,14 +88,26 @@ export async function importItemsChunk(input: { prefix: string; keepBarcode: boo
       ensureNames("category", fresh.map((r) => r.category)),
     ]);
 
-    // পরের কোড নম্বর
-    const mx = await db.execute(sql`
-      select coalesce(max(substring(sku from ${prefix.length + 1})::bigint), 0)::text as n
-      from items where sku ~ ${"^" + prefix + "[0-9]{1,15}$"}`);
-    let n = BigInt((mx.rows[0] as { n: string }).n);
+    // পরের কোড নম্বর — এই প্রিফিক্সের সব কোড দেখে (ছোট/বড় হাতের অক্ষর, ফাঁকা জায়গা নির্বিশেষে) যেটা খালি সেটা
+    const taken = await db.execute(sql`
+      select upper(trim(sku)) as s from items where upper(trim(sku)) like ${prefix + "%"}`);
+    const used = new Set((taken.rows as { s: string }[]).map((r) => r.s));
+    let n = 0n;
+    for (const s of used) {
+      const m = s.slice(prefix.length);
+      if (/^[0-9]{1,15}$/.test(m)) {
+        const v = BigInt(m);
+        if (v > n) n = v;
+      }
+    }
     const code = () => {
-      n += 1n;
-      return prefix + n.toString().padStart(4, "0");
+      let c: string;
+      do {
+        n += 1n;
+        c = prefix + n.toString().padStart(4, "0");
+      } while (used.has(c));
+      used.add(c);
+      return c;
     };
 
     const values = fresh.map((r) => {
@@ -131,7 +143,8 @@ export async function importItemsChunk(input: { prefix: string; keepBarcode: boo
     };
   } catch (e) {
     // drizzle "Failed query: …" দেয়; আসল কারণ থাকে cause-এ
-    const cause = e instanceof Error && e.cause instanceof Error ? e.cause.message : "";
+    const ce = e instanceof Error && e.cause instanceof Error ? (e.cause as Error & { detail?: string }) : null;
+    const cause = ce ? [ce.message, ce.detail].filter(Boolean).join(" — ") : "";
     const msg = cause || (e instanceof Error ? e.message : String(e));
     if (/legacy_code/.test(msg) && /does not exist/.test(msg)) return { ok: false, error: "আগে Neon SQL Editor-এ items-import.sql চালান — legacy_code কলাম এখনো তৈরি হয়নি" };
     if (/column .* does not exist/.test(msg)) return { ok: false, error: `ডাটাবেসে একটা কলাম নেই: ${msg} — আগের SQL ফাইলগুলো চালানো হয়েছে কিনা দেখুন` };
