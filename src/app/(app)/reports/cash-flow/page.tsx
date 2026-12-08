@@ -65,7 +65,7 @@ export default async function CashFlow({ searchParams }: { searchParams: Promise
   const maxBar = Math.max(1, ...cf.inflows.map((g) => g.amount), ...cf.outflows.map((g) => g.amount));
 
   return (
-    <div className="space-y-4">
+    <div className="mx-auto w-full max-w-5xl space-y-4 print:max-w-none">
       {/* শিরোনাম + ফিল্টার */}
       <div className="no-print flex flex-wrap items-center gap-3">
         <span className="h-9 w-1.5 rounded-full bg-emerald-600" />
