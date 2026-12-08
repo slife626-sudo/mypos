@@ -119,6 +119,7 @@ async function purchaseLineOps(id: number, d: ParsedDoc): Promise<BatchItem<"pg"
         unitPrice: l.unitPrice,
         discount: l.discount,
         lineTotal: l.lineTotal,
+        remarks: l.remarks,
       })),
     ),
   ];

@@ -398,6 +398,8 @@ export const saleLines = pgTable(
     priceTier: varchar("price_tier", { length: 20 }),
     /** বিক্রির সময়ের ক্রয়মূল্য — লাভ হিসাবের জন্য */
     unitCost: money("unit_cost"),
+    /** লাইনের মন্তব্য */
+    remarks: varchar("remarks", { length: 200 }),
   },
   (t) => [index("sale_lines_sale_idx").on(t.saleId), index("sale_lines_item_idx").on(t.itemId)],
 );
@@ -479,6 +481,8 @@ export const purchaseLines = pgTable(
     unitPrice: money("unit_price"),
     discount: money("discount"),
     lineTotal: money("line_total"),
+    /** লাইনের মন্তব্য */
+    remarks: varchar("remarks", { length: 200 }),
   },
   (t) => [index("purchase_lines_purchase_idx").on(t.purchaseId), index("purchase_lines_item_idx").on(t.itemId)],
 );

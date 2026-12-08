@@ -73,6 +73,10 @@ export default async function EditPurchase({ params }: { params: Promise<{ id: s
               price: String(Number(l.unitPrice)),
               discount: String(Number(l.discount)),
               stock: null,
+              barcode: it?.barcode ?? null,
+              mrp: Number(it?.salePrice ?? 0),
+              cost: Number(it?.purchasePrice ?? 0),
+              remarks: l.remarks ?? "",
             };
           }),
         }}

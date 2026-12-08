@@ -69,9 +69,9 @@ export async function partyOptions(kind: "customer" | "supplier") {
 
 /** আইটেম আইডি → নাম/SKU/একক */
 export async function itemInfo(ids: number[]) {
-  if (!ids.length) return new Map<number, { sku: string; name: string; unit: string }>();
+  if (!ids.length) return new Map<number, { sku: string; name: string; unit: string; barcode: string | null; salePrice: string; purchasePrice: string }>();
   const rows = await db
-    .select({ id: items.id, sku: items.sku, name: items.name, unit: items.unit })
+    .select({ id: items.id, sku: items.sku, name: items.name, unit: items.unit, barcode: items.barcode, salePrice: items.salePrice, purchasePrice: items.purchasePrice })
     .from(items)
     .where(inArray(items.id, [...new Set(ids)]));
   return new Map(rows.map((r) => [r.id, r]));

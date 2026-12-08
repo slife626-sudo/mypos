@@ -38,6 +38,7 @@ async function lineAndStockOps(saleId: number, d: ParsedDoc): Promise<BatchItem<
         lineTotal: l.lineTotal,
         unitCost: l.itemCost,
         priceTier: l.priceTier,
+        remarks: l.remarks,
       })),
     ),
   ];

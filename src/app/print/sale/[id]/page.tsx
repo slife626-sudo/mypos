@@ -145,6 +145,7 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
                   <tr key={l.id}>
                     <td>
                       {dig(String(i + 1))}. {it?.name}
+                      {l.remarks && <div style={{ fontSize: 10, fontStyle: "italic" }}>({l.remarks})</div>}
                       <div style={{ color: "#333" }}>
                         {dig(prettyQty(l.qty))} × {tk(l.unitPrice)}
                         {Number(l.discount) ? ` − ${tk(l.discount)}` : ""}
@@ -238,6 +239,7 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
                   <td>{dig(String(i + 1))}</td>
                   <td>
                     {it?.name}
+                    {l.remarks && <div style={{ fontSize: 11, fontStyle: "italic", color: "#444" }}>{l.remarks}</div>}
                     {it?.sku && <span style={{ color: "#666", fontSize: 11, marginLeft: 6 }}>{it.sku}</span>}
                   </td>
                   <td className="r">{dig(prettyQty(l.qty))} {it?.unit}</td>

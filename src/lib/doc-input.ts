@@ -21,6 +21,7 @@ export type ParsedLine = {
   itemCost: string;
   /** বিক্রয়: ছাড়ের দামের ক্যাটাগরি */
   priceTier: string | null;
+  remarks: string | null;
 };
 
 export type ParsedDoc = {
@@ -109,6 +110,7 @@ export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): 
       lineTotal: moneyStr(lineTotalPaisa),
       itemCost: "0",
       priceTier: mode === "sale" && TIER_KEYS.includes(String(r.priceTier)) ? String(r.priceTier) : null,
+      remarks: hasMoney ? String(r.remarks ?? "").replace(/\s+/g, " ").trim().slice(0, 200) || null : null,
     });
   }
 

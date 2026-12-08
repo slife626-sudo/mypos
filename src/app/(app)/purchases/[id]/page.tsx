@@ -98,6 +98,7 @@ export default async function PurchaseView({
                   <td>{i + 1}</td>
                   <td>
                     {it?.name}
+                    {l.remarks && <div className="text-xs text-amber-700">✎ {l.remarks}</div>}
                     <span className="ml-2 font-mono text-xs text-gray-500">{it?.sku}</span>
                   </td>
                   <td className="text-right tabular-nums">

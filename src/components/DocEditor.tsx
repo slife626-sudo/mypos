@@ -27,6 +27,15 @@ export type EditorLine = {
   tier?: string;
   /** ছাড় ক্যাটাগরি থেকে নিজে হিসাব হচ্ছে (হাতে বদলালে false) */
   discAuto?: boolean;
+  /** হাতে দেওয়া ছাড় % (পরিমাণ বদলালেও % ঠিক থাকে) */
+  pct?: string;
+  /** বিবরণের ঘরে দেখানোর জন্য */
+  barcode?: string | null;
+  mrp?: number;
+  cost?: number;
+  meta?: string;
+  /** লাইনের মন্তব্য */
+  remarks?: string;
 };
 
 export type EditorInitial = {
@@ -193,12 +202,12 @@ export function DocEditor({
       }
       if (mode === "sale") {
         const base = Number(it.salePrice);
-        const line: EditorLine = { itemId: it.id, sku: it.sku, name: it.name, unit: it.unit, qty: "1", price: String(base), discount: "0", stock: it.stock, base, tiers: it.tiers ?? null };
+        const line: EditorLine = { itemId: it.id, sku: it.sku, name: it.name, unit: it.unit, qty: "1", price: String(base), discount: "0", stock: it.stock, base, tiers: it.tiers ?? null, ...details(it) };
         return [...ls, withTier(line, tier)];
       }
       return [
         ...ls,
-        { itemId: it.id, sku: it.sku, name: it.name, unit: it.unit, qty: "1", price: String(Number(it.purchasePrice)), discount: "0", stock: it.stock },
+        { itemId: it.id, sku: it.sku, name: it.name, unit: it.unit, qty: "1", price: String(Number(it.purchasePrice)), discount: "0", stock: it.stock, ...details(it) },
       ];
     });
     setQ("");
@@ -241,7 +250,9 @@ export function DocEditor({
       ls.map((l, j) => {
         if (j !== i) return l;
         const m = { ...l, ...patch };
-        return m.tier && m.discAuto ? { ...m, discount: r2((n(m.qty) * n(m.price) * tierPct(m, m.tier)) / 100) } : m;
+        if (m.tier && m.discAuto) return { ...m, discount: r2((n(m.qty) * n(m.price) * tierPct(m, m.tier)) / 100) };
+        if (m.pct !== undefined && m.pct.trim() !== "") return { ...m, discount: r2((n(m.qty) * n(m.price) * n(m.pct)) / 100) };
+        return m;
       }),
     );
 
@@ -258,7 +269,7 @@ export function DocEditor({
     paymentMethod: method,
     note,
     adjustKind,
-    lines: lines.map((l) => ({ itemId: l.itemId, qty: l.qty, price: l.price, discount: l.discount, priceTier: l.tier || null })),
+    lines: lines.map((l) => ({ itemId: l.itemId, qty: l.qty, price: l.price, discount: l.discount, priceTier: l.tier || null, remarks: l.remarks ?? "" })),
   });
 
   const due = grand - n(paid);
@@ -374,6 +385,16 @@ export function DocEditor({
       </div>
 
       {/* লাইন */}
+      {hasMoney ? (
+        <MoneyLines
+          mode={mode}
+          lang={lang}
+          lines={lines}
+          setLines={setLines}
+          setLine={setLine}
+          lineTotal={lineTotal}
+        />
+      ) : (
       <div className="card overflow-x-auto p-0">
         <table className="data-table">
           <thead>
@@ -458,6 +479,7 @@ export function DocEditor({
           </tbody>
         </table>
       </div>
+      )}
 
       {/* নোট */}
       <div className="card">
@@ -805,3 +827,221 @@ function PartyBalance({ kind, lang, party, due }: { kind: "customer" | "supplier
     </div>
   );
 }
+
+/** সার্চের ফল থেকে বিবরণের তথ্য */
+function details(it: ItemHit): Pick<EditorLine, "barcode" | "mrp" | "cost" | "meta" | "remarks"> {
+  return {
+    barcode: it.barcode,
+    mrp: Number(it.salePrice) || 0,
+    cost: Number(it.purchasePrice) || 0,
+    meta: [it.publisher, it.author].filter(Boolean).join(" - "),
+    remarks: "",
+  };
+}
+
+const pctOf = (l: EditorLine) => {
+  if (l.pct !== undefined && l.pct.trim() !== "") return l.pct;
+  const g = Number(l.qty) * Number(l.price);
+  return g > 0 ? r2((Number(l.discount) / g) * 100) : "0";
+};
+const rateOf = (l: EditorLine) => {
+  const q = Number(l.qty);
+  return q > 0 ? Number(l.price) - Number(l.discount) / q : Number(l.price);
+};
+
+/** গণনা থেকে আসা মান — টাইপ করার সময় নিজের লেখা ধরে রাখে, বাইরে গেলে হিসাবের মান দেখায় */
+function CalcInput({ value, onValue, className, title }: { value: string; onValue: (v: string) => void; className?: string; title?: string }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      value={draft ?? value}
+      onFocus={(e) => {
+        setDraft(value);
+        e.target.select();
+      }}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        onValue(e.target.value);
+      }}
+      onBlur={() => setDraft(null)}
+      inputMode="decimal"
+      title={title}
+      className={className}
+    />
+  );
+}
+
+/** বিক্রয় / ক্রয়ের লাইন: S/L · Product · Details · Rate · Qty · Discount(%) · Remarks · Amount · Actions */
+function MoneyLines({
+  mode,
+  lang,
+  lines,
+  setLines,
+  setLine,
+  lineTotal,
+}: {
+  mode: DocMode;
+  lang: "bn" | "en";
+  lines: EditorLine[];
+  setLines: React.Dispatch<React.SetStateAction<EditorLine[]>>;
+  setLine: (i: number, patch: Partial<EditorLine>) => void;
+  lineTotal: (l: EditorLine) => number;
+}) {
+  const bn = lang === "bn";
+  const sale = mode === "sale";
+  const move = (i: number, d: -1 | 1) =>
+    setLines((ls) => {
+      const j = i + d;
+      if (j < 0 || j >= ls.length) return ls;
+      const c = [...ls];
+      [c[i], c[j]] = [c[j], c[i]];
+      return c;
+    });
+  const totalQty = lines.reduce((a, l) => a + (Number(l.qty) || 0), 0);
+  const totalAmt = lines.reduce((a, l) => a + lineTotal(l), 0);
+  const totalDisc = lines.reduce((a, l) => a + (Number(l.discount) || 0), 0);
+  const inp = "w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm tabular-nums outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100";
+
+  return (
+    <div className="card overflow-x-auto p-0">
+      <table className="w-full min-w-[1000px] text-sm">
+        <thead>
+          <tr className="bg-[#212529] text-left text-[13px] font-semibold text-white [&_th]:px-2.5 [&_th]:py-2.5">
+            <th className="w-12">S/L</th>
+            <th>{bn ? "পণ্য" : "Product"}</th>
+            <th className="w-[210px]">{bn ? "বিবরণ" : "Details"}</th>
+            <th className="w-28 text-right">{bn ? "রেট" : "Rate"}</th>
+            <th className="w-32">{bn ? "পরিমাণ" : "Qty"}</th>
+            <th className="w-28">{bn ? "ছাড় (%)" : "Discount(%)"}</th>
+            <th className="w-36">{bn ? "মন্তব্য" : "Remarks"}</th>
+            <th className="w-28 text-right">{bn ? "টাকা" : "Amount"}</th>
+            <th className="w-24 text-center">{bn ? "অ্যাকশন" : "Actions"}</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-100 align-top [&_td]:px-2.5 [&_td]:py-2">
+          {lines.length === 0 && (
+            <tr>
+              <td colSpan={9} className="py-8 text-center text-gray-500">
+                {bn ? "উপরে বারকোড স্ক্যান করুন বা নাম লিখে বই যোগ করুন" : "Scan a barcode or search above to add items"}
+              </td>
+            </tr>
+          )}
+          {lines.map((l, i) => {
+            const over = sale && l.stock !== null && Number(l.qty) > Number(l.stock);
+            const rate = rateOf(l);
+            return (
+              <tr key={l.itemId} className={over ? "bg-red-50/60" : "hover:bg-gray-50"}>
+                <td className="pt-3 text-gray-500">#{i + 1}</td>
+                <td>
+                  <div className="leading-snug font-medium">{l.name}</div>
+                  {l.meta && <div className="text-xs leading-snug text-gray-500">{l.meta}</div>}
+                </td>
+                <td className="text-xs leading-relaxed text-gray-600">
+                  <div>
+                    {bn ? "মুদ্রিত মূল্য" : "Price"}: <b className="text-gray-800">{fmtNum(l.mrp ?? Number(l.price))}</b>
+                  </div>
+                  {l.stock !== null && (
+                    <div className={over ? "font-semibold text-red-600" : ""}>
+                      {bn ? "স্টক" : "Avl. Qty"}: {fmtNum(Number(l.stock))}
+                      {over && (bn ? " — কম আছে!" : " — short!")}
+                    </div>
+                  )}
+                  <div>
+                    {bn ? "কোড" : "Code"}: <span className="font-mono">{l.barcode || l.sku}</span>
+                  </div>
+                  <div className="group inline-flex cursor-help items-center gap-1 rounded bg-gray-100 px-1.5 py-0.5" title={bn ? "দেখতে মাউস রাখুন" : "Hover to see"}>
+                    {bn ? "ক্রয়মূল্য" : "Cost"}:
+                    <span className="tracking-widest text-gray-400 group-hover:hidden">••••</span>
+                    <b className="hidden text-gray-800 group-hover:inline">{fmtNum(l.cost ?? 0)}</b>
+                  </div>
+                </td>
+                <td>
+                  <CalcInput
+                    value={r2(rate)}
+                    className={`${inp} text-right`}
+                    title={bn ? "ছাড়ের পরের একক দাম" : "Net unit rate"}
+                    onValue={(v) => {
+                      const r = Number(v);
+                      const price = Number(l.price);
+                      if (!Number.isFinite(r) || v.trim() === "") return;
+                      if (r > price || price <= 0) setLine(i, { price: v, pct: "0", tier: "", discAuto: false });
+                      else setLine(i, { pct: String(Math.round((1 - r / price) * 1e6) / 1e4), tier: "", discAuto: false });
+                    }}
+                  />
+                  {Number(l.discount) > 0 && <div className="mt-0.5 text-right text-[11px] text-gray-400 line-through">{fmtNum(Number(l.price))}</div>}
+                </td>
+                <td>
+                  <div className="flex items-center gap-1.5">
+                    <input value={l.qty} onChange={(e) => setLine(i, { qty: e.target.value })} inputMode="decimal" className={`${inp} text-right ${over ? "border-red-400" : ""}`} />
+                    <span className="w-8 text-xs text-gray-500">{l.unit}</span>
+                  </div>
+                </td>
+                <td>
+                  <CalcInput
+                    value={pctOf(l)}
+                    className={`${inp} text-right ${l.tier && l.discAuto ? "border-blue-300 bg-blue-50" : ""}`}
+                    onValue={(v) => setLine(i, { pct: v, tier: "", discAuto: false })}
+                  />
+                  {sale && (
+                    <select
+                      value={l.tier ?? ""}
+                      onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...withTier(x, e.target.value), pct: undefined } : x)))}
+                      className={`mt-1 w-full rounded border border-gray-200 bg-white px-1 py-0.5 text-[11px] ${l.tier ? "font-semibold text-blue-700" : "text-gray-500"}`}
+                      title={bn ? "দামের ক্যাটাগরি" : "Price category"}
+                    >
+                      <option value="">{bn ? "ক্যাটাগরি —" : "Category —"}</option>
+                      {TIERS.map((x) => (
+                        <option key={x.key} value={x.key}>
+                          {x.label} ({tierPct(l, x.key)}%)
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </td>
+                <td>
+                  <input value={l.remarks ?? ""} maxLength={200} onChange={(e) => setLine(i, { remarks: e.target.value })} className={inp} />
+                </td>
+                <td className="pt-3 text-right font-semibold tabular-nums">
+                  {fmtNum(lineTotal(l))}
+                  {Number(l.discount) > 0 && <div className="text-[11px] font-normal text-orange-600">−{fmtNum(Number(l.discount))}</div>}
+                </td>
+                <td className="pt-2 text-center whitespace-nowrap">
+                  <button type="button" disabled={i === lines.length - 1} onClick={() => move(i, 1)} className="rounded px-1 text-gray-500 hover:bg-gray-100 disabled:opacity-30" title={bn ? "নিচে" : "Down"}>
+                    ⌄
+                  </button>
+                  <button type="button" disabled={i === 0} onClick={() => move(i, -1)} className="rounded px-1 text-gray-500 hover:bg-gray-100 disabled:opacity-30" title={bn ? "উপরে" : "Up"}>
+                    ⌃
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => confirm(bn ? "এই লাইনটি সরাবেন?" : "Remove this line?") && setLines((ls) => ls.filter((_, j) => j !== i))}
+                    className="rounded px-1.5 text-red-600 hover:bg-red-50"
+                    title={bn ? "সরান" : "Remove"}
+                  >
+                    🗑
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+        {lines.length > 0 && (
+          <tfoot>
+            <tr className="border-t-2 border-teal-700 font-semibold [&_td]:px-2.5 [&_td]:py-2.5">
+              <td colSpan={4} className="text-right">
+                {bn ? "মোট পরিমাণ:" : "Total Quantity:"}
+              </td>
+              <td className="tabular-nums">{fmtNum(totalQty)}</td>
+              <td className="text-right text-xs font-normal text-orange-600">{totalDisc > 0 ? `${bn ? "ছাড়" : "Disc."} −${fmtNum(totalDisc)}` : ""}</td>
+              <td />
+              <td className="text-right tabular-nums">{fmtNum(totalAmt)}</td>
+              <td />
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </div>
+  );
+}
+
+const fmtNum = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
