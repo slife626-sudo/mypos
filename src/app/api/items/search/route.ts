@@ -26,7 +26,8 @@ export async function GET(req: NextRequest) {
     select i.id, i.sku, coalesce(v.barcode, i.barcode) as barcode, i.name, i.name_bn as "nameBn", i.unit,
            coalesce(v.price, i.sale_price) as "salePrice", i.purchase_price as "purchasePrice",
            coalesce(nullif(v.tiers, '{}'::jsonb), i.price_tiers) as tiers,
-           (select name from publications where id = i.publication_id) as publisher,
+           (select coalesce(name_bn, name) from publications where id = i.publication_id) as publisher,
+           (select coalesce(name_bn, name) from authors where id = i.author_id) as author,
            case when i.is_package or i.item_type = 'service' then null
                 else coalesce((select sum(m.qty) from stock_movements m
                                where m.item_id = i.id and m.warehouse_id = ${wh}), 0)::text end as stock

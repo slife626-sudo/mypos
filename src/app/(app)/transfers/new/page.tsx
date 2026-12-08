@@ -1,9 +1,9 @@
 import { requirePerm } from "@/lib/auth";
 import { allowedWarehouses, todayDhaka } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
-import { DocEditor } from "@/components/DocEditor";
 import { NoWarehouse } from "@/components/NoWarehouse";
 import { createTransfer } from "../../inventory/actions";
+import { TransferEditor } from "../TransferEditor";
 
 export const metadata = { title: "New transfer" };
 
@@ -23,14 +23,17 @@ export default async function NewTransfer() {
   }
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-bold">{lang === "bn" ? "নতুন ওয়্যারহাউস ট্রান্সফার" : "New warehouse transfer"}</h1>
-      <DocEditor
-        mode="transfer"
-        lang={lang}
-        action={createTransfer}
-        warehouses={warehouses}
-        initial={{ docDate: todayDhaka(), warehouseId: warehouses[0].id, toWarehouseId: warehouses[1].id, lines: [] }}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-bold">{lang === "bn" ? "নতুন ওয়্যারহাউস ট্রান্সফার" : "New warehouse transfer"}</h1>
+          <p className="text-sm text-gray-500">
+            {lang === "bn"
+              ? "এক ওয়্যারহাউস থেকে আরেক ওয়্যারহাউসে বই পাঠান — স্টক সাথে সাথে আপডেট হবে"
+              : "Move stock between warehouses — stock updates instantly"}
+          </p>
+        </div>
+      </div>
+      <TransferEditor lang={lang} warehouses={warehouses.map((w) => ({ id: w.id, name: w.name }))} today={todayDhaka()} action={createTransfer} />
     </div>
   );
 }

@@ -1,15 +1,18 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
-import { transferLines, transfers, users, warehouses } from "@/db/schema";
+import { companies, transferLines, transfers, users, warehouses } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { prettyQty } from "@/lib/amount";
-import { docNo, fmtDate, itemInfo } from "@/lib/docs";
+import { docNo, fmtDate } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
 import { Flash } from "@/components/Flash";
 import { PrintButton } from "@/components/PrintButton";
+
+const fmt = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fq = (v: number) => v.toLocaleString("en-IN", { maximumFractionDigits: 3 });
 
 export default async function TransferView({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string }> }) {
   await requirePerm("transfers.manage");
@@ -29,59 +32,190 @@ export default async function TransferView({ params, searchParams }: { params: P
     .leftJoin(users, eq(users.id, transfers.createdBy))
     .where(eq(transfers.id, id));
   if (!row) notFound();
-  const lines = await db.select().from(transferLines).where(eq(transferLines.transferId, id)).orderBy(asc(transferLines.id));
-  const info = await itemInfo(lines.map((l) => l.itemId));
+
+  const res = await db.execute(sql`
+    select tl.id, tl.qty::text as qty, tl.condition, tl.sale_price::text as price, tl.unit_cost::text as cost,
+           i.sku, i.name, i.unit,
+           (select coalesce(name_bn, name) from publications where id = i.publication_id) as publisher,
+           (select coalesce(name_bn, name) from authors where id = i.author_id) as author
+    from ${transferLines} tl join items i on i.id = tl.item_id
+    where tl.transfer_id = ${id}
+    order by tl.id`);
+  const lines = (res.rows as { id: number; qty: string; condition: string; price: string; cost: string; sku: string; name: string; unit: string; publisher: string | null; author: string | null }[]).map(
+    (r) => ({ ...r, q: Number(r.qty), p: Number(r.price), c: Number(r.cost) }),
+  );
+  const tot = lines.reduce(
+    (a, l) => ({ qty: a.qty + l.q, dmg: a.dmg + (l.condition === "damaged" ? l.q : 0), mrp: a.mrp + l.q * l.p, cost: a.cost + l.q * l.c }),
+    { qty: 0, dmg: 0, mrp: 0, cost: 0 },
+  );
+
+  const [co] = await db.select().from(companies).where(eq(companies.active, true)).orderBy(asc(companies.id)).limit(1);
+  const coName = co ? (bn && co.nameBn ? co.nameBn : co.name) : "MY ERP";
+  const printedAt = new Intl.DateTimeFormat(bn ? "bn-BD" : "en-GB", { timeZone: "Asia/Dhaka", dateStyle: "medium", timeStyle: "short" }).format(new Date());
+  const no = docNo("T", id);
 
   return (
     <div className="space-y-4">
-      <div className="no-print flex items-center">
-        <Link href="/transfers" className="text-sm text-brand hover:underline">← {bn ? "ট্রান্সফার" : "Transfers"}</Link>
-        <div className="ml-auto">
+      <div className="no-print flex flex-wrap items-center gap-2">
+        <Link href="/transfers" className="text-sm text-brand hover:underline">
+          ← {bn ? "ট্রান্সফার তালিকা" : "Transfers"}
+        </Link>
+        <div className="ml-auto flex gap-2">
+          <Link href="/transfers/new" className="btn-outline">
+            + {bn ? "নতুন ট্রান্সফার" : "New transfer"}
+          </Link>
           <PrintButton label={bn ? "প্রিন্ট" : "Print"} />
         </div>
       </div>
       <div className="no-print">
-        <Flash ok={sp.ok ? (bn ? "সেভ হয়েছে" : "Saved") : undefined} />
+        <Flash ok={sp.ok ? (bn ? "ট্রান্সফার সেভ হয়েছে — স্টক আপডেট হয়েছে" : "Transfer saved — stock updated") : undefined} />
       </div>
-      <div className="card space-y-4">
-        <div className="flex justify-between">
-          <div>
-            <div className="text-lg font-bold">
-              {bn ? "ট্রান্সফার" : "Transfer"} {docNo("T", id)}
+
+      <div className="rounded-[10px] border border-gray-200 bg-white p-5 print:rounded-none print:border-0 print:p-0">
+        {/* লেটারহেড (প্রিন্ট) */}
+        <div className="hidden print:block">
+          <div className="flex items-end justify-between gap-6 border-b-2 border-gray-900 pb-2">
+            <div>
+              <div className="text-[20pt] leading-tight font-bold tracking-wide text-gray-900">{coName}</div>
+              {(co?.address || co?.phone) && <div className="mt-0.5 text-[9pt] text-gray-600">{[co?.address, co?.phone].filter(Boolean).join(" · ")}</div>}
             </div>
-            <div className="text-sm">
-              {row.from} → {row.to}
+            <div className="text-right">
+              <div className="text-[14pt] font-bold tracking-[.15em] text-gray-900 uppercase">{bn ? "ট্রান্সফার চালান" : "Transfer note"}</div>
+              <div className="text-[8.5pt] text-gray-500">{bn ? "ওয়্যারহাউস স্থানান্তর" : "Stock transfer between warehouses"}</div>
             </div>
-          </div>
-          <div className="text-right text-sm">
-            <div>{fmtDate(row.t.docDate, lang)}</div>
-            <div className="text-gray-500">{row.by}</div>
           </div>
         </div>
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>{bn ? "আইটেম" : "Item"}</th>
-              <th className="text-right">{bn ? "পরিমাণ" : "Qty"}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((l, i) => (
-              <tr key={l.id}>
-                <td>{i + 1}</td>
-                <td>
-                  {info.get(l.itemId)?.name} <span className="font-mono text-xs text-gray-500">{info.get(l.itemId)?.sku}</span>
-                </td>
-                <td className="text-right tabular-nums">
-                  {prettyQty(l.qty)} {info.get(l.itemId)?.unit}
-                </td>
+
+        {/* হেডার */}
+        <div className="flex flex-wrap items-start justify-between gap-3 print:mt-3">
+          <div>
+            <div className="text-xs tracking-wide text-gray-500 uppercase">{bn ? "ট্রান্সফার নং" : "Transfer no."}</div>
+            <div className="text-xl font-bold">{no}</div>
+          </div>
+          <div className="text-right text-sm">
+            <div>
+              <span className="text-gray-500">{bn ? "তারিখ: " : "Date: "}</span>
+              <b>{fmtDate(row.t.docDate, lang)}</b>
+            </div>
+            {row.by && (
+              <div>
+                <span className="text-gray-500">{bn ? "তৈরি করেছেন: " : "By: "}</span>
+                {row.by}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* থেকে → যাবে */}
+        <div className="mt-4 grid items-stretch gap-3 sm:grid-cols-[1fr_auto_1fr]">
+          <div className="rounded-lg border border-red-200 bg-red-50/60 px-4 py-3 print:bg-white">
+            <div className="text-[11px] font-semibold tracking-wide text-red-700 uppercase">{bn ? "যেখান থেকে (স্টক কমেছে)" : "From (stock out)"}</div>
+            <div className="text-base font-bold text-gray-900">{row.from}</div>
+          </div>
+          <div className="flex items-center justify-center text-2xl text-gray-400">→</div>
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-3 print:bg-white">
+            <div className="text-[11px] font-semibold tracking-wide text-emerald-700 uppercase">{bn ? "যেখানে গেছে (স্টক বেড়েছে)" : "To (stock in)"}</div>
+            <div className="text-base font-bold text-gray-900">{row.to}</div>
+          </div>
+        </div>
+
+        {/* সারসংক্ষেপ */}
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 print:grid-cols-4">
+          <Stat k={bn ? "টাইটেল" : "Titles"} v={fq(new Set(lines.map((l) => l.sku)).size)} />
+          <Stat k={bn ? "মোট পরিমাণ" : "Total qty"} v={fq(tot.qty)} sub={tot.dmg > 0 ? `${bn ? "ক্ষতিগ্রস্ত" : "Damaged"}: ${fq(tot.dmg)}` : undefined} />
+          <Stat k={bn ? "মুদ্রিত মূল্যে" : "At MRP"} v={`৳ ${fmt(tot.mrp)}`} />
+          <Stat k={bn ? "ক্রয়মূল্যে" : "At cost"} v={`৳ ${fmt(tot.cost)}`} />
+        </div>
+
+        {/* লাইন */}
+        <div className="mt-4 overflow-x-auto print:overflow-visible">
+          <table className="w-full min-w-[760px] text-sm print:min-w-0 print:text-[9pt]">
+            <thead>
+              <tr className="border-y border-gray-300 bg-gray-50 text-xs font-semibold text-gray-600 print:border-y-2 print:border-gray-800 print:bg-white print:text-gray-900 [&_th]:px-2 [&_th]:py-2">
+                <th className="w-8 text-center">#</th>
+                <th className="text-left">{bn ? "বই / আইটেম" : "Book / item"}</th>
+                <th className="text-right">{bn ? "পরিমাণ" : "Qty"}</th>
+                <th className="text-center">{bn ? "অবস্থা" : "Condition"}</th>
+                <th className="text-right">{bn ? "মুদ্রিত মূল্য" : "MRP"}</th>
+                <th className="text-right">{bn ? "মোট" : "Total"}</th>
+                <th className="text-right">{bn ? "ক্রয়মূল্য" : "Cost"}</th>
+                <th className="text-right">{bn ? "মোট" : "Total"}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-        {row.t.note && <p className="text-sm text-gray-600">{row.t.note}</p>}
+            </thead>
+            <tbody className="divide-y divide-gray-100 [&_td]:px-2 [&_td]:py-1.5">
+              {lines.map((l, i) => (
+                <tr key={l.id}>
+                  <td className="text-center text-gray-500">{i + 1}</td>
+                  <td>
+                    <div className="font-medium">{l.name}</div>
+                    <div className="text-xs text-gray-500">{[l.sku, l.publisher, l.author].filter(Boolean).join(" · ")}</div>
+                  </td>
+                  <td className="text-right tabular-nums">
+                    {prettyQty(l.qty)} <span className="text-xs text-gray-500">{l.unit}</span>
+                  </td>
+                  <td className="text-center">
+                    {l.condition === "damaged" ? (
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 print:bg-white">{bn ? "ক্ষতিগ্রস্ত" : "Damaged"}</span>
+                    ) : (
+                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700 print:bg-white">{bn ? "ভালো" : "Good"}</span>
+                    )}
+                  </td>
+                  <td className="text-right tabular-nums text-gray-600">{fmt(l.p)}</td>
+                  <td className="text-right tabular-nums">{fmt(l.q * l.p)}</td>
+                  <td className="text-right tabular-nums text-gray-600">{fmt(l.c)}</td>
+                  <td className="text-right font-medium tabular-nums">{fmt(l.q * l.c)}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr className="border-t-2 border-gray-300 font-semibold print:border-gray-800 [&_td]:px-2 [&_td]:py-2">
+                <td colSpan={2} className="text-right">
+                  {bn ? "সর্বমোট" : "Grand total"}
+                </td>
+                <td className="text-right tabular-nums">{fq(tot.qty)}</td>
+                <td />
+                <td />
+                <td className="text-right tabular-nums">{fmt(tot.mrp)}</td>
+                <td />
+                <td className="text-right tabular-nums">{fmt(tot.cost)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+
+        {row.t.note && (
+          <div className="mt-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm print:bg-white">
+            <span className="text-gray-500">{bn ? "বিবরণ: " : "Note: "}</span>
+            {row.t.note}
+          </div>
+        )}
+
+        {/* স্বাক্ষর (প্রিন্ট) */}
+        <div className="mt-16 hidden grid-cols-3 gap-10 text-center text-[9pt] text-gray-700 print:grid">
+          {(bn ? ["প্রস্তুতকারী", "প্রেরক (স্টোর)", "গ্রহণকারী"] : ["Prepared by", "Sent by (store)", "Received by"]).map((s) => (
+            <div key={s} className="border-t border-gray-500 pt-1">
+              {s}
+            </div>
+          ))}
+        </div>
+        <div className="mt-6 hidden justify-between border-t border-gray-300 pt-1 text-[8pt] text-gray-500 print:flex">
+          <span>
+            {bn ? "প্রিন্ট: " : "Printed: "}
+            {printedAt}
+          </span>
+          <span>{no} · MY ERP</span>
+        </div>
       </div>
+    </div>
+  );
+}
+
+function Stat({ k, v, sub }: { k: string; v: string; sub?: string }) {
+  return (
+    <div className="rounded-lg border border-gray-200 px-3 py-2">
+      <div className="text-[11px] text-gray-500">{k}</div>
+      <div className="text-base font-bold tabular-nums">{v}</div>
+      {sub && <div className="text-[11px] text-amber-700">{sub}</div>}
     </div>
   );
 }

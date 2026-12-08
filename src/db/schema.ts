@@ -550,6 +550,11 @@ export const transferLines = pgTable(
       .notNull()
       .references(() => items.id, { onDelete: "restrict" }),
     qty: qty("qty"),
+    /** good | damaged */
+    condition: varchar("condition", { length: 10 }).default("good").notNull(),
+    /** ট্রান্সফারের সময়ের মুদ্রিত মূল্য ও ক্রয়মূল্য (মোট দেখানোর জন্য) */
+    salePrice: money("sale_price"),
+    unitCost: money("unit_cost"),
   },
   (t) => [index("transfer_lines_transfer_idx").on(t.transferId)],
 );
