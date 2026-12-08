@@ -7,6 +7,8 @@ import { likeEscape } from "@/lib/crud";
 import { allowedWarehouses } from "@/lib/docs";
 import { getT, money } from "@/lib/i18n";
 import { NoWarehouse } from "@/components/NoWarehouse";
+import { saveReorderLevels } from "./reorder-actions";
+import { ReorderSaveButton } from "./ReorderSaveButton";
 
 export const metadata = { title: "Inventory" };
 const PAGE = 100;
@@ -28,9 +30,12 @@ type Row = {
   outq: string;
   qty: string;
   reorder_level: number;
+  eff_wh: number | null;
+  wh_level: number | null;
+  def_level: number;
 };
 
-export default async function Inventory({ searchParams }: { searchParams: Promise<{ wh?: string; q?: string; low?: string; status?: string; page?: string }> }) {
+export default async function Inventory({ searchParams }: { searchParams: Promise<{ wh?: string; q?: string; low?: string; status?: string; page?: string; rl?: string; rlbad?: string }> }) {
   const user = await requirePerm("inventory.view");
   const { lang } = await getT();
   const bn = lang === "bn";
@@ -45,6 +50,8 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
   const status = sp.status === "out" || sp.status === "ok" || sp.status === "low" ? sp.status : sp.low === "1" ? "low" : "";
   const page = Math.max(1, Math.floor(Number(sp.page)) || 1);
 
+  const single = selected.length === 1 ? selected[0] : null;
+  const canEditRl = user.perms.has("items.edit") || user.perms.has("inventory.adjust");
   const whList = sql.join(selected.map((id) => sql`${id}`), sql`, `);
   const like = `%${likeEscape(q)}%`;
   const search = q
@@ -73,13 +80,14 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
              (select string_agg(v.barcode, ', ' order by v.id) from item_variants v where v.item_id = i.id and v.barcode is distinct from i.barcode)), '') as codes,
            mv.warehouse_id as wh_id, w.name as wh,
            coalesce(mv.init, 0)::text as init, coalesce(mv.inq, 0)::text as inq, coalesce(mv.outq, 0)::text as outq, coalesce(mv.qty, 0)::text as qty,
-           coalesce(r.level, i.reorder_level) as reorder_level
+           coalesce(r.level, i.reorder_level) as reorder_level,
+           coalesce(mv.warehouse_id, ${single}::int) as eff_wh, r.level as wh_level, i.reorder_level as def_level
     from items i
     left join mv on mv.item_id = i.id
     left join warehouses w on w.id = mv.warehouse_id
     left join publications p on p.id = i.publication_id
     left join authors au on au.id = i.author_id
-    left join item_reorder_levels r on r.item_id = i.id and r.warehouse_id = mv.warehouse_id
+    left join item_reorder_levels r on r.item_id = i.id and r.warehouse_id = coalesce(mv.warehouse_id, ${single}::int)
     where ${itemFilter}`;
   // অবস্থা: স্টক আউট (০ বা কম), লো স্টক (রিঅর্ডার লেভেল বা কম), স্টক আছে
   const statusCond =
@@ -108,6 +116,15 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
   const sum = sumRes.rows[0] as { n: number; cost_value: string; sale_value: string; negative: number; total_qty: string; out_n: number; low_n: number };
   const hasNext = rows.length > PAGE;
   const list = rows.slice(0, PAGE);
+  // শাখা ছাড়া সারি (কোনো লেনদেন নেই, সব ওয়্যারহাউস দেখানো) — প্রতিটা শাখার আলাদা ঘর
+  const noWhIds = list.filter((r) => !r.eff_wh).map((r) => Number(r.id));
+  const lvRes = noWhIds.length
+    ? await db.execute(sql`select item_id, warehouse_id, level from item_reorder_levels
+        where item_id in (${sql.join(noWhIds.map((x) => sql`${x}`), sql`, `)}) and warehouse_id in (${whList})`)
+    : { rows: [] };
+  const lvMap = new Map((lvRes.rows as { item_id: number; warehouse_id: number; level: number }[]).map((x) => [`${x.item_id}:${x.warehouse_id}`, Number(x.level)]));
+  const selWhs = whs.filter((w) => selected.includes(w.id));
+  const shortWh = (n: string) => n.replace(/^(WIL|ওয়াহীদিয়া)\s*/i, "").slice(0, 14);
 
   const params = (p: number) =>
     `/inventory?${new URLSearchParams({ ...(sp.wh ? { wh: sp.wh } : {}), ...(q ? { q } : {}), ...(status ? { status } : {}), page: String(p) })}`;
@@ -122,11 +139,16 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
 
   return (
     <div className="space-y-4">
+      <style>{`.rl-in{width:4.5rem;text-align:right;padding:2px 6px;border:1px solid #d1d5db;border-radius:6px;font-variant-numeric:tabular-nums;background:#fff}
+        .rl-in:focus{outline:none;border-color:#2563eb;box-shadow:0 0 0 2px #bfdbfe}
+        .rl-dirty{background:#fef3c7!important;border-color:#f59e0b!important;font-weight:700}`}</style>
       <div className="flex flex-wrap items-end gap-3">
         <h1 className="text-xl font-bold">
           {status === "low" ? (bn ? "লো স্টক / রিঅর্ডার" : "Low stock / reorder") : status === "out" ? (bn ? "স্টক আউট" : "Out of stock") : bn ? "স্টক" : "Stock"}
         </h1>
-        <form className="ml-auto flex flex-wrap items-center gap-2" action="/inventory">
+        <div className="ml-auto" />
+        {canEditRl && <ReorderSaveButton formId="reorder-form" lang={lang} />}
+        <form className="flex flex-wrap items-center gap-2" action="/inventory">
           <select name="wh" defaultValue={selected.length === 1 ? String(selected[0]) : ""} className="input w-48">
             <option value="">{bn ? "সব ওয়্যারহাউস" : "All warehouses"}</option>
             {whs.map((w) => (
@@ -165,6 +187,25 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
         </Link>
       )}
 
+      {sp.rl && (
+        <div className={`rounded-lg border px-3 py-2 text-sm ${sp.rl === "denied" || sp.rl === "too_many" ? "border-red-200 bg-red-50 text-red-700" : "border-green-200 bg-green-50 text-green-800"}`}>
+          {sp.rl === "denied"
+            ? bn ? "রিঅর্ডার লেভেল বদলানোর অনুমতি নেই" : "No permission to change reorder levels"
+            : sp.rl === "too_many"
+              ? bn ? "একবারে অনেক বেশি পরিবর্তন — কয়েক ভাগে সেভ করুন" : "Too many changes at once"
+              : bn ? `✓ ${sp.rl}টি রিঅর্ডার লেভেল সেভ হয়েছে — আইটেমের পেইজেও দেখাবে` : `✓ ${sp.rl} reorder level(s) saved`}
+          {sp.rlbad ? (bn ? ` · ${sp.rlbad}টি ঘরে ভুল সংখ্যা ছিল, বাদ দেওয়া হয়েছে` : ` · ${sp.rlbad} invalid skipped`) : ""}
+        </div>
+      )}
+      {canEditRl && (
+        <p className="text-xs text-gray-500">
+          {bn
+            ? "✏️ রিঅর্ডার লেভেলের ঘরে সংখ্যা লিখে উপরের \"পরিবর্তন সেভ করুন\" চাপুন। প্রতিটা শাখার লেভেল আলাদা। ঘর খালি রাখলে আইটেমের সাধারণ লেভেল (ধূসর লেখা) প্রযোজ্য।"
+            : "✏️ Type reorder levels and press \"Save changes\". Each warehouse has its own level; blank = item default (grey)."}
+        </p>
+      )}
+      <form id="reorder-form" action={saveReorderLevels}>
+      <input type="hidden" name="back" value={params(page).replace(/&?page=1$/, "")} />
       <div className="card overflow-x-auto p-0">
         <table className="data-table">
           <thead>
@@ -213,7 +254,22 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
                   <td className={`text-right font-semibold whitespace-nowrap tabular-nums ${isOut ? "text-red-700" : isLow ? "text-amber-700" : ""}`}>
                     {prettyQty(r.qty)}
                   </td>
-                  <td className="text-right text-gray-500 tabular-nums">{r.reorder_level || ""}</td>
+                  <td className="text-right whitespace-nowrap">
+                    {!canEditRl ? (
+                      <span className="text-gray-500 tabular-nums">{r.reorder_level || ""}</span>
+                    ) : r.eff_wh ? (
+                      <RlInput itemId={Number(r.id)} whId={Number(r.eff_wh)} value={r.wh_level} def={Number(r.def_level)} />
+                    ) : (
+                      <div className="flex flex-col items-end gap-0.5">
+                        {selWhs.map((w) => (
+                          <label key={w.id} className="flex items-center gap-1 text-[10px] text-gray-500">
+                            {shortWh(w.name)}
+                            <RlInput itemId={Number(r.id)} whId={w.id} value={lvMap.get(`${r.id}:${w.id}`) ?? null} def={Number(r.def_level)} />
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </td>
                   <td>
                     {isOut ? (
                       <span className="rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap text-red-700">{bn ? "স্টক আউট" : "Out"}</span>
@@ -230,6 +286,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
           </tbody>
         </table>
       </div>
+      </form>
 
       <div className="flex justify-between">
         {page > 1 ? <Link className="btn-outline" href={params(page - 1)}>← {bn ? "আগের" : "Previous"}</Link> : <span />}
@@ -256,5 +313,16 @@ function Stat({ label, value, tone, href, active }: { label: string; value: stri
     </Link>
   ) : (
     <div className={cls}>{body}</div>
+  );
+}
+
+/** একটা শাখার রিঅর্ডার লেভেলের ঘর (খালি = আইটেমের সাধারণ লেভেল, ধূসর placeholder) */
+function RlInput({ itemId, whId, value, def }: { itemId: number; whId: number; value: number | null; def: number }) {
+  const v = value === null || value === undefined ? "" : String(value);
+  return (
+    <>
+      <input type="hidden" name={`o:${itemId}:${whId}`} value={v} />
+      <input name={`rl:${itemId}:${whId}`} defaultValue={v} data-orig={v} inputMode="numeric" placeholder={def > 0 ? String(def) : ""} className="rl-in" />
+    </>
   );
 }
