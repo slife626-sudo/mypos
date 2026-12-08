@@ -168,75 +168,56 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
     if (t !== "all") p.set("type", t);
     return `/transactions?${p}`;
   };
-  const chip = "inline-flex items-center gap-[.35rem] rounded-full border px-[.85rem] py-[.35rem] text-[.8rem] font-medium transition whitespace-nowrap";
   const chipOn = "border-[#4f46e5] bg-[#4f46e5] text-white shadow-[0_2px_6px_rgba(79,70,229,.35)]";
   const chipOff = "border-[#e5e7eb] bg-white text-[#374151] hover:border-[#c7c9f9] hover:bg-[#f5f5ff]";
-  const lbl = "mb-[.35rem] block text-[.72rem] font-semibold tracking-[.06em] text-[#6b7280] uppercase";
   const box = "rounded-2xl border border-[#eceef2] bg-white shadow-[0_1px_3px_rgba(16,24,40,.05)]";
-  const types = TXN_TYPES.filter((t) => counts.get(t.key) || t.key === type);
 
   return (
-    <div className="space-y-5">
-      {/* হেডার */}
-      <div className={`${box} flex flex-wrap items-center gap-4 print:hidden border-t-4 border-t-[#4f46e5] px-6 py-5`}>
-        <div>
-          <h1 className="flex items-center gap-2 text-[1.45rem] font-bold text-[#111827]">
-            <svg viewBox="0 0 24 24" className="h-6 w-6 fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:1.8]">
+    <div className="space-y-3">
+      {/* হেডার + তারিখ (এক কার্ডে, ঘন করে) */}
+      <div className={`${box} space-y-2.5 border-t-[3px] border-t-[#4f46e5] px-4 py-3 print:hidden`}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h1 className="flex items-center gap-1.5 text-[1.1rem] font-bold text-[#111827]">
+            <svg viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:1.8]">
               <path d="M7 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 7h6M9 11h6M9 15h4M3 7h3M3 11h3M3 15h3" />
             </svg>
             {bn ? "লেনদেন (General Journal)" : "General Journal"}
           </h1>
-          <p className="mt-1 text-[.85rem] text-[#6b7280]">
-            {bn ? "সব জার্নাল ও লেজার এন্ট্রি খুঁজুন, দেখুন ও পরিচালনা করুন" : "Search, review and manage every journal & ledger entry"}
-          </p>
-        </div>
-        {can("journals.manage") && (
-          <div className="ml-auto flex flex-wrap gap-2">
-            <Link href="/journals/new" className="inline-flex items-center gap-2 rounded-xl bg-[#4f46e5] px-5 py-[.65rem] text-[.95rem] font-semibold text-white shadow-[0_4px_12px_rgba(79,70,229,.35)] hover:bg-[#4338ca]">
-              <span className="text-lg leading-none">+</span> {bn ? "নতুন জার্নাল এন্ট্রি" : "New Journal Entry"}
+          <span className="hidden text-[.78rem] text-[#9ca3af] md:inline">{bn ? "সব জার্নাল ও লেজার এন্ট্রি" : "Every journal & ledger entry"}</span>
+          {(sp.ok === "deleted" || sp.err) && (
+            <span className={`rounded-md px-2 py-0.5 text-[.75rem] ${sp.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-700"}`}>
+              {sp.ok
+                ? bn
+                  ? "✓ মুছে ফেলা হয়েছে — হিসাব ও স্টক থেকে উঠে গেছে"
+                  : "✓ Deleted — removed from accounts and stock"
+                : sp.err === "returns"
+                  ? bn
+                    ? "এই ইনভয়েসে ফেরত আছে — আগে ফেরতটা মুছুন"
+                    : "This document has returns — delete the return first"
+                  : bn
+                    ? "মুছে ফেলা যায়নি (আগেই মুছে গেছে বা অনুমতি নেই)"
+                    : "Could not delete (already gone or not allowed)"}
+            </span>
+          )}
+          {can("journals.manage") && (
+            <Link href="/journals/new" className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-[#4f46e5] px-3 py-1.5 text-[.85rem] font-semibold text-white hover:bg-[#4338ca]">
+              <span className="leading-none">+</span> {bn ? "নতুন জার্নাল এন্ট্রি" : "New Journal Entry"}
             </Link>
-          </div>
-        )}
-      </div>
-
-      {(sp.ok === "deleted" || sp.err) && (
-        <p className={`rounded-xl px-4 py-3 text-sm ${sp.ok ? "bg-green-50 text-green-800" : "bg-red-50 text-red-700"}`}>
-          {sp.ok
-            ? bn
-              ? "লেনদেন মুছে ফেলা হয়েছে — হিসাব ও স্টক থেকে উঠে গেছে।"
-              : "Transaction deleted — removed from accounts and stock."
-            : sp.err === "returns"
-              ? bn
-                ? "এই ইনভয়েসে ফেরত আছে — আগে ফেরতটা মুছুন।"
-                : "This document has returns — delete the return first."
-              : bn
-                ? "মুছে ফেলা যায়নি (আগেই মুছে গেছে বা অনুমতি নেই)।"
-                : "Could not delete (already gone or not allowed)."}
-        </p>
-      )}
-
-      {/* তারিখ */}
-      <div className={`${box} px-6 py-5 print:hidden`}>
-        <span className={lbl}>{bn ? "দ্রুত সময় বাছাই" : "Quick range"}</span>
-        <div className="flex flex-wrap gap-2">
+          )}
+        </div>
+        <form action="/transactions" className="flex flex-wrap items-center gap-1.5">
+          {type !== "all" && <input type="hidden" name="type" value={type} />}
           {QUICK.map((q) => (
-            <Link key={q.en} href={qs({ from: q.from, to: q.to })} className={`${chip} ${q.from === from && q.to === to ? chipOn : chipOff}`}>
+            <Link key={q.en} href={qs({ from: q.from, to: q.to })} className={`rounded-full border px-2.5 py-1 text-[.75rem] font-medium whitespace-nowrap ${q.from === from && q.to === to ? chipOn : chipOff}`}>
               {bn ? q.bn : q.en}
             </Link>
           ))}
-        </div>
-        <form action="/transactions" className="mt-4 grid grid-cols-1 items-end gap-4 md:grid-cols-[1fr_1fr_auto]">
-          {type !== "all" && <input type="hidden" name="type" value={type} />}
-          <label>
-            <span className={lbl}>{bn ? "শুরুর তারিখ" : "Start date"}</span>
-            <input type="date" name="from" defaultValue={from} className="w-full rounded-lg border border-[#d1d5db] px-3 py-2 text-[.95rem] focus:border-[#4f46e5] focus:ring-2 focus:ring-[#4f46e5]/20 focus:outline-none" />
-          </label>
-          <label>
-            <span className={lbl}>{bn ? "শেষ তারিখ" : "End date"}</span>
-            <input type="date" name="to" defaultValue={to} className="w-full rounded-lg border border-[#d1d5db] px-3 py-2 text-[.95rem] focus:border-[#4f46e5] focus:ring-2 focus:ring-[#4f46e5]/20 focus:outline-none" />
-          </label>
-          <button className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#4f46e5] px-10 py-[.6rem] font-semibold text-white shadow-[0_4px_12px_rgba(79,70,229,.3)] hover:bg-[#4338ca]">
-            <svg viewBox="0 0 24 24" className="h-[1.1em] w-[1.1em] fill-none stroke-current [stroke-linecap:round] [stroke-width:2]">
+          <span className="mx-1 hidden h-5 w-px bg-[#e5e7eb] sm:inline-block" />
+          <input type="date" name="from" defaultValue={from} aria-label={bn ? "শুরুর তারিখ" : "Start date"} className="rounded-md border border-[#d1d5db] px-2 py-1 text-[.85rem] focus:border-[#4f46e5] focus:outline-none" />
+          <span className="text-[.8rem] text-[#9ca3af]">—</span>
+          <input type="date" name="to" defaultValue={to} aria-label={bn ? "শেষ তারিখ" : "End date"} className="rounded-md border border-[#d1d5db] px-2 py-1 text-[.85rem] focus:border-[#4f46e5] focus:outline-none" />
+          <button className="inline-flex items-center gap-1 rounded-md bg-[#4f46e5] px-3 py-1 text-[.85rem] font-semibold text-white hover:bg-[#4338ca]">
+            <svg viewBox="0 0 24 24" className="h-[1em] w-[1em] fill-none stroke-current [stroke-linecap:round] [stroke-width:2]">
               <circle cx="11" cy="11" r="7" />
               <path d="m20 20-3.5-3.5" />
             </svg>
@@ -298,6 +279,12 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
             </div>
             {tiles.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
+                <Link
+                  href={qs({ type: "all" })}
+                  className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-[.75rem] font-semibold ${type === "all" ? "border-[#4f46e5] bg-[#4f46e5] text-white" : "border-[#eceef2] bg-white text-[#374151] hover:border-[#c7c9f9]"}`}
+                >
+                  {bn ? "সব ধরন" : "All types"} <span className="opacity-70">{dig(String(totalCount))}</span>
+                </Link>
                 {tiles.map((t) => (
                   <Link
                     key={t.key}
@@ -310,7 +297,9 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
                         <path d={t.icon} />
                       </svg>
                     </span>
-                    <span className="text-[#6b7280]">{bn ? t.bn : t.en}</span>
+                    <span className="text-[#6b7280]">
+                      {bn ? t.bn : t.en} <span className="text-[#9ca3af]">{dig(String(counts.get(t.key) ?? 0))}</span>
+                    </span>
                     <b className="text-[#111827] tabular-nums">{tk(sum(t.key))}</b>
                   </Link>
                 ))}
@@ -321,20 +310,7 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
       })()}
 
       {/* ধরন + তালিকা */}
-      <div className={`${box} px-6 py-5`}>
-        <div className="flex flex-wrap gap-2 print:hidden">
-          <Link href={qs({ type: "all" })} className={`${chip} ${type === "all" ? chipOn : chipOff}`}>
-            {bn ? "সব ধরন" : "All types"} <span className="opacity-70">{totalCount}</span>
-          </Link>
-          {types.map((t) => (
-            <Link key={t.key} href={qs({ type: t.key })} className={`${chip} ${type === t.key ? chipOn : chipOff}`}>
-              <svg viewBox="0 0 24 24" className="h-[1em] w-[1em] fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:2]">
-                <path d={t.icon} />
-              </svg>
-              {bn ? t.bn : t.en} <span className="opacity-60">{counts.get(t.key) ?? 0}</span>
-            </Link>
-          ))}
-        </div>
+      <div className={`${box} px-4 py-3`}>
         <TxnTable
           rows={rows}
           lang={lang}

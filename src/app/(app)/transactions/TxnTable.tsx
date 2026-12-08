@@ -73,7 +73,7 @@ export function TxnTable({
   const iconBtn = "inline-flex h-8 w-9 items-center justify-center rounded-lg border";
 
   return (
-    <div className="mt-4">
+    <div className="mt-1">
       <div className="flex flex-wrap items-center gap-2 print:hidden">
         <button type="button" onClick={exportCsv} className={btn}>Excel</button>
         <button type="button" onClick={() => window.print()} className={btn} title={bn ? "প্রিন্ট উইন্ডোতে 'Save as PDF' বাছুন" : "Choose 'Save as PDF'"}>PDF</button>
