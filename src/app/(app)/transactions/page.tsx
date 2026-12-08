@@ -267,25 +267,26 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
           },
         ];
         const tiles = TXN_TYPES.filter((t) => counts.get(t.key));
-        const maxAmt = Math.max(1, ...tiles.map((t) => sum(t.key)));
         return (
-          <div className="space-y-4 print:hidden">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="space-y-2 print:hidden">
+            <div className="grid grid-cols-2 gap-2 xl:grid-cols-4">
               {kpis.map((c) => {
                 const body = (
                   <>
-                    <span className={`absolute inset-y-0 left-0 w-1 ${c.bar}`} />
-                    <div className="text-[.78rem] font-semibold tracking-[.04em] text-[#6b7280] uppercase">{c.label}</div>
-                    <div className={`mt-1 text-[1.6rem] leading-tight font-bold tabular-nums ${c.tone}`}>
-                      {c.v < 0 ? "−" : ""}
-                      {tk(Math.abs(c.v))}
+                    <span className={`absolute inset-y-0 left-0 w-[3px] ${c.bar}`} />
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-[.72rem] font-semibold text-[#6b7280]">{c.label}</span>
+                      <span className={`text-[1.05rem] font-bold tabular-nums ${c.tone}`}>
+                        {c.v < 0 ? "−" : ""}
+                        {tk(Math.abs(c.v))}
+                      </span>
                     </div>
-                    <div className="mt-1 truncate text-[.78rem] text-[#6b7280]" title={c.sub}>{c.sub}</div>
+                    <div className="truncate text-[.7rem] text-[#9ca3af]" title={c.sub}>{c.sub}</div>
                   </>
                 );
-                const cls = `${box} relative block overflow-hidden px-5 py-4`;
+                const cls = "relative block overflow-hidden rounded-lg border border-[#eceef2] bg-white py-1.5 pr-3 pl-4";
                 return c.k ? (
-                  <Link key={c.label} href={qs({ type: c.k })} className={`${cls} transition hover:-translate-y-0.5 hover:shadow-md`}>
+                  <Link key={c.label} href={qs({ type: c.k })} className={`${cls} hover:border-[#c7c9f9]`}>
                     {body}
                   </Link>
                 ) : (
@@ -296,31 +297,23 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
               })}
             </div>
             {tiles.length > 0 && (
-              <div className={`${box} px-5 py-4`}>
-                <div className="mb-3 text-[.78rem] font-semibold tracking-[.04em] text-[#6b7280] uppercase">{bn ? "ধরন অনুযায়ী মোট" : "Totals by type"}</div>
-                <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-                  {tiles.map((t) => (
-                    <Link
-                      key={t.key}
-                      href={qs({ type: type === t.key ? "all" : t.key })}
-                      className={`rounded-xl border px-3 py-2.5 transition hover:border-[#c7c9f9] hover:bg-[#fafaff] ${type === t.key ? "border-[#4f46e5] ring-2 ring-[#4f46e5]/20" : "border-[#eceef2]"}`}
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className={`inline-flex h-7 w-7 items-center justify-center rounded-lg ${t.tone}`}>
-                          <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:2]">
-                            <path d={t.icon} />
-                          </svg>
-                        </span>
-                        <span className="truncate text-[.82rem] font-semibold text-[#374151]">{bn ? t.bn : t.en}</span>
-                        <span className="ml-auto text-[.72rem] text-[#9ca3af]">{dig(String(counts.get(t.key) ?? 0))}</span>
-                      </div>
-                      <div className="mt-1.5 text-[1.05rem] font-bold text-[#111827] tabular-nums">{tk(sum(t.key))}</div>
-                      <div className="mt-1.5 h-1 overflow-hidden rounded bg-[#f1f3f5]">
-                        <div className="h-full rounded" style={{ width: `${(sum(t.key) / maxAmt) * 100}%`, backgroundColor: /text-\[(#[0-9a-f]+)\]/i.exec(t.tone)?.[1] ?? "#4f46e5" }} />
-                      </div>
-                    </Link>
-                  ))}
-                </div>
+              <div className="flex flex-wrap gap-1.5">
+                {tiles.map((t) => (
+                  <Link
+                    key={t.key}
+                    href={qs({ type: type === t.key ? "all" : t.key })}
+                    title={`${bn ? t.bn : t.en}: ${dig(String(counts.get(t.key) ?? 0))} ${bn ? "টি" : "entries"}`}
+                    className={`inline-flex items-center gap-1.5 rounded-md border bg-white px-2 py-1 text-[.75rem] ${type === t.key ? "border-[#4f46e5] ring-1 ring-[#4f46e5]/30" : "border-[#eceef2] hover:border-[#c7c9f9]"}`}
+                  >
+                    <span className={`inline-flex h-5 w-5 items-center justify-center rounded ${t.tone}`}>
+                      <svg viewBox="0 0 24 24" className="h-3 w-3 fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:2]">
+                        <path d={t.icon} />
+                      </svg>
+                    </span>
+                    <span className="text-[#6b7280]">{bn ? t.bn : t.en}</span>
+                    <b className="text-[#111827] tabular-nums">{tk(sum(t.key))}</b>
+                  </Link>
+                ))}
               </div>
             )}
           </div>
