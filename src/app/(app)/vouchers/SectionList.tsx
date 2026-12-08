@@ -35,6 +35,7 @@ type Row = {
   by: string | null;
   linked_amt: string | null;
   link_to: number | null;
+  link_kind: string | null;
 };
 
 type SP = { q?: string; from?: string; to?: string; kind?: string; acc?: string; ctr?: string; grp?: string; void?: string };
@@ -78,7 +79,8 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
            a.id as acc_id, ${nameCol("a")} as acc, c.id as ctr_id, ${nameCol("c")} as ctr,
            coalesce(cu.name, su.name) as party, coalesce(cu.phone, su.phone) as phone, u.full_name as by,
            (select sum(c.amount) from vouchers c where c.linked_id = v.id and c.status = 'posted')::text as linked_amt,
-           (select p.id from vouchers p where p.id = v.linked_id) as link_to
+           (select p.id from vouchers p where p.id = v.linked_id) as link_to,
+           (select p.kind from vouchers p where p.id = v.linked_id) as link_kind
     from vouchers v
     left join accounts a on a.id = v.account_id
     left join accounts c on c.id = v.counter_account_id
@@ -384,12 +386,12 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
                     {fmt(r.amt)}
                     {Number(r.linked_amt) > 0 && (
                       <div className="text-[11px] font-normal text-teal-700">
-                        + {bn ? "কমিশন" : "comm."} {fmt(Number(r.linked_amt))}
+                        + {r.kind === "receive" ? (bn ? "ছাড়/মাফ" : "disc.") : bn ? "কমিশন" : "comm."} {fmt(Number(r.linked_amt))}
                       </div>
                     )}
                     {r.link_to && (
                       <Link href={`/vouchers/${r.link_to}`} className="block text-[11px] font-normal text-gray-500 hover:underline">
-                        ↔ PV-{String(r.link_to).padStart(6, "0")}
+                        ↔ {r.link_kind === "receive" ? "RV" : "PV"}-{String(r.link_to).padStart(6, "0")}
                       </Link>
                     )}
                   </td>

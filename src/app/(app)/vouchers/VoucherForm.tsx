@@ -26,6 +26,7 @@ export function VoucherForm({
   initialNote,
   submitLabel,
   initialCommission,
+  initialAdjustKind,
 }: {
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
   kind: string;
@@ -46,14 +47,19 @@ export function VoucherForm({
   submitLabel?: string;
   /** পরিশোধ: সাথে দেওয়া সাপ্লায়ারের কমিশন (এডিটে আগের মান) */
   initialCommission?: string;
+  /** আদায়: collect_discount | writeoff */
+  initialAdjustKind?: string;
 }) {
   const bn = lang === "bn";
   const [state, formAction, pending] = useActionState(action, null);
   const [partyId, setPartyId] = useState<number | "">(initialPartyId ?? "");
   const [filter, setFilter] = useState("");
   const [amount, setAmount] = useState(initialAmount ?? "");
-  const withComm = kind === "payment";
+  // পরিশোধ: সাপ্লায়ারের কমিশন; আদায়: ছাড় / মাফ (রাইট-অফ)
+  const withComm = kind === "payment" || kind === "receive";
+  const isRecv = kind === "receive";
   const [comm, setComm] = useState(initialCommission ?? "");
+  const [adjKind, setAdjKind] = useState(initialAdjustKind === "writeoff" ? "writeoff" : "collect_discount");
   const commN = Number(comm) || 0;
 
   // শুধু লিখলে তালিকা দেখায় (ক্লিকে নয়)
@@ -117,7 +123,15 @@ export function VoucherForm({
         </div>
         {withComm && (
           <div>
-            <label className="label">{bn ? "সাপ্লায়ারের কমিশন / ছাড়" : "Supplier commission"}</label>
+            <label className="label flex items-center justify-between gap-2">
+              <span>{isRecv ? (bn ? "ছাড় / মাফ" : "Discount / waive") : bn ? "সাপ্লায়ারের কমিশন / ছাড়" : "Supplier commission"}</span>
+              {isRecv && (
+                <select name="adjustKind" value={adjKind} onChange={(e) => setAdjKind(e.target.value)} className="rounded border border-gray-300 bg-white px-1 py-0 text-xs font-normal">
+                  <option value="collect_discount">{bn ? "ছাড়" : "Discount"}</option>
+                  <option value="writeoff">{bn ? "আদায় হবে না" : "Bad debt"}</option>
+                </select>
+              )}
+            </label>
             <input
               name="commission"
               value={comm}
@@ -131,10 +145,17 @@ export function VoucherForm({
       </div>
       {withComm && commN > 0 && (
         <p className="rounded-lg bg-teal-50 px-3 py-2 text-sm text-teal-900">
-          {bn ? "সাপ্লায়ারের দেনা কমবে মোট " : "Payable reduces by "}
-          <b>৳ {fmt((Number(amount) || 0) + commN)}</b> ({bn ? "পরিশোধ" : "paid"} ৳ {fmt(Number(amount) || 0)} + {bn ? "কমিশন" : "commission"} ৳ {fmt(commN)})
+          {isRecv ? (bn ? "কাস্টমারের বাকি কমবে মোট " : "Due reduces by ") : bn ? "সাপ্লায়ারের দেনা কমবে মোট " : "Payable reduces by "}
+          <b>৳ {fmt((Number(amount) || 0) + commN)}</b> ({isRecv ? (bn ? "আদায়" : "received") : bn ? "পরিশোধ" : "paid"} ৳ {fmt(Number(amount) || 0)} +{" "}
+          {isRecv ? (adjKind === "writeoff" ? (bn ? "মাফ (আদায় হবে না)" : "written off") : bn ? "ছাড়" : "discount") : bn ? "কমিশন" : "commission"} ৳ {fmt(commN)})
           <span className="block text-xs text-teal-700">
-            {bn ? "কমিশন আলাদা রেফারেন্সে (SC) সেভ হবে, এই পরিশোধের সাথে যুক্ত থাকবে।" : "Commission is saved as a linked SC voucher."}
+            {isRecv
+              ? bn
+                ? `ছাড়/মাফ আলাদা রেফারেন্সে (${adjKind === "writeoff" ? "WO" : "CD"}) সেভ হবে, এই আদায়ের সাথে যুক্ত থাকবে।`
+                : "Saved as a linked voucher."
+              : bn
+                ? "কমিশন আলাদা রেফারেন্সে (SC) সেভ হবে, এই পরিশোধের সাথে যুক্ত থাকবে।"
+                : "Commission is saved as a linked SC voucher."}
           </span>
         </p>
       )}

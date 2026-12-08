@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { accounts, customers, suppliers, users, vouchers } from "@/db/schema";
@@ -48,9 +48,11 @@ export default async function VoucherView({ params, searchParams }: { params: Pr
   const v = row.v;
   // পরিশোধ ↔ কমিশন সংযোগ
   const [linkedComm] = await db
-    .select({ id: vouchers.id, amount: vouchers.amount })
+    .select({ id: vouchers.id, amount: vouchers.amount, kind: vouchers.kind })
     .from(vouchers)
-    .where(and(eq(vouchers.linkedId, id), eq(vouchers.kind, "commission"), eq(vouchers.status, "posted")));
+    .where(and(eq(vouchers.linkedId, id), inArray(vouchers.kind, ["commission", "collect_discount", "writeoff"]), eq(vouchers.status, "posted")));
+  const [parent] = v.linkedId ? await db.select({ kind: vouchers.kind }).from(vouchers).where(eq(vouchers.id, v.linkedId)) : [];
+  const lcMeta = linkedComm && isVoucherKind(linkedComm.kind) ? VOUCHER_KINDS[linkedComm.kind as keyof typeof VOUCHER_KINDS] : null;
   const meta = VOUCHER_KINDS[row.v.kind as keyof typeof VOUCHER_KINDS];
   const nm = (en: string | null, b: string | null) => (bn && b ? b : en) ?? "";
   const voided = v.status === "void";
@@ -120,13 +122,13 @@ export default async function VoucherView({ params, searchParams }: { params: Pr
             </tr>
             {linkedComm && (
               <tr>
-                <td>{bn ? "সাথে কমিশন" : "With commission"}</td>
+                <td>{lcMeta ? tr(lcMeta.label, lang) : bn ? "সাথে" : "Linked"}</td>
                 <td>
                   <Link href={`/vouchers/${linkedComm.id}`} className="font-semibold text-teal-700 hover:underline">
-                    {docNo("SC", linkedComm.id)} — {money(linkedComm.amount, lang)}
+                    {docNo(lcMeta?.prefix ?? "V", linkedComm.id)} — {money(linkedComm.amount, lang)}
                   </Link>
                   <div className="text-xs text-gray-500">
-                    {bn ? "সাপ্লায়ারের দেনা মোট কমেছে " : "Payable reduced by "}
+                    {v.kind === "receive" ? (bn ? "কাস্টমারের বাকি মোট কমেছে " : "Due reduced by ") : bn ? "সাপ্লায়ারের দেনা মোট কমেছে " : "Payable reduced by "}
                     {money(Number(v.amount) + Number(linkedComm.amount), lang)}
                   </div>
                 </td>
@@ -134,10 +136,10 @@ export default async function VoucherView({ params, searchParams }: { params: Pr
             )}
             {v.linkedId && (
               <tr>
-                <td>{bn ? "যে পরিশোধের সাথে" : "Linked payment"}</td>
+                <td>{parent?.kind === "receive" ? (bn ? "যে আদায়ের সাথে" : "Linked receive") : bn ? "যে পরিশোধের সাথে" : "Linked payment"}</td>
                 <td>
                   <Link href={`/vouchers/${v.linkedId}`} className="font-semibold text-brand hover:underline">
-                    {docNo("PV", v.linkedId)}
+                    {docNo(parent?.kind === "receive" ? "RV" : "PV", v.linkedId)}
                   </Link>
                 </td>
               </tr>

@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { accounts, companies, customers, suppliers, users, vouchers } from "@/db/schema";
@@ -17,6 +17,7 @@ const TITLE: Partial<Record<VoucherKind, { bn: string; en: string }>> = {
   receive: { bn: "মানি রিসিট (আদায় রশিদ)", en: "MONEY RECEIPT" },
   payment: { bn: "পেমেন্ট ভাউচার (পরিশোধ রশিদ)", en: "PAYMENT VOUCHER" },
   commission: { bn: "সাপ্লায়ার কমিশন / ছাড়ের ভাউচার", en: "SUPPLIER COMMISSION VOUCHER" },
+  collect_discount: { bn: "আদায়ে ছাড়ের ভাউচার", en: "COLLECTION DISCOUNT VOUCHER" },
   expense: { bn: "খরচের ভাউচার", en: "EXPENSE VOUCHER" },
   income: { bn: "আয়ের রশিদ", en: "INCOME RECEIPT" },
   transfer: { bn: "ফান্ড ট্রান্সফার ভাউচার", en: "FUND TRANSFER VOUCHER" },
@@ -81,9 +82,10 @@ export default async function PrintVoucher({
 
   // পরিশোধের সাথে যুক্ত কমিশন
   const [lc] = await db
-    .select({ id: vouchers.id, amount: vouchers.amount })
+    .select({ id: vouchers.id, amount: vouchers.amount, kind: vouchers.kind })
     .from(vouchers)
-    .where(and(eq(vouchers.linkedId, id), eq(vouchers.kind, "commission"), eq(vouchers.status, "posted")));
+    .where(and(eq(vouchers.linkedId, id), inArray(vouchers.kind, ["commission", "collect_discount", "writeoff"]), eq(vouchers.status, "posted")));
+  const lcMeta = lc && isVoucherKind(lc.kind) ? VOUCHER_KINDS[lc.kind as VoucherKind] : null;
   const refIds = lc ? [id, lc.id] : [id];
 
   // পার্টির আগের ও পরের জের (এই ভাউচার ও তার কমিশন পর্যন্ত)
@@ -130,8 +132,8 @@ export default async function PrintVoucher({
   const partyLabel = meta.party === "customer" ? (inflow ? (bn ? "যার কাছ থেকে প্রাপ্ত" : "Received from") : bn ? "কাস্টমার" : "Customer") : inflow ? (bn ? "যার কাছ থেকে প্রাপ্ত" : "Received from") : bn ? "যাকে প্রদান" : "Paid to";
   const words = takaInWords(amount, lang);
   const amtLabel =
-    kind === "commission"
-      ? bn ? "কমিশন / ছাড়ের পরিমাণ" : "Commission amount"
+    kind === "commission" || kind === "collect_discount" || kind === "writeoff"
+      ? bn ? "ছাড় / মাফের পরিমাণ" : "Adjusted amount"
       : inflow
         ? bn ? "প্রাপ্ত টাকা" : "Amount received"
         : bn ? "প্রদত্ত টাকা" : "Amount paid";
@@ -143,7 +145,7 @@ export default async function PrintVoucher({
   if (meta.party && party) rows.push([partyLabel, <><b>{party}</b>{phone ? ` · ${phone}` : ""}{addr ? <div style={{ fontSize: "0.9em", color: "#444" }}>{addr}</div> : null}</>]);
   if (meta.counterLabel) rows.push([tr(meta.counterLabel, lang), nm(row.counter, row.counterBn)]);
   if (!meta.noAccount) rows.push([tr(meta.accountLabel, lang), nm(row.account, row.accountBn)]);
-  if (lc) rows.push([bn ? "সাথে কমিশন / ছাড়" : "Commission received", `৳ ${tk(Number(lc.amount))} (${docNo("SC", lc.id)})`]);
+  if (lc && lcMeta) rows.push([tr(lcMeta.label, lang), `৳ ${tk(Number(lc.amount))} (${docNo(lcMeta.prefix, lc.id)})`]);
   if (v.note) rows.push([bn ? "বিবরণ" : "Description", v.note]);
 
   const css = `
@@ -206,7 +208,7 @@ export default async function PrintVoucher({
         </tr>
         {lc && (
           <tr>
-            <td>{bn ? "কমিশন / ছাড়" : "Commission"}</td>
+            <td>{lcMeta ? tr(lcMeta.label, lang) : ""}</td>
             <td className="r">{tk(Number(lc.amount))}</td>
           </tr>
         )}

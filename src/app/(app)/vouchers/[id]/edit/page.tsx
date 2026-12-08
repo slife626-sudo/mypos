@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { vouchers } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
@@ -31,13 +31,16 @@ export default async function EditVoucher({ params }: { params: Promise<{ id: st
   // এই ভাউচারের নিজের প্রভাব বাদ দিয়ে পার্টির জের (ফর্মে "পুরোটা" ঠিক দেখাতে)
   const own = Number(v.amount);
   const effect = (k: string) =>
-    k === "receive" || k === "writeoff" ? -own : k === "refund_customer" ? own : k === "payment" || k === "commission" ? -own : k === "refund_supplier" ? own : 0;
+    k === "receive" || k === "writeoff" || k === "collect_discount" ? -own : k === "refund_customer" ? own : k === "payment" || k === "commission" ? -own : k === "refund_supplier" ? own : 0;
   const partiesPrev = parties?.map((p) => (p.id === v.partyId ? { ...p, balance: p.balance - effect(kind) } : p)) ?? null;
 
   // পরিশোধের সাথে যুক্ত কমিশন
   const [lc] =
-    kind === "payment"
-      ? await db.select().from(vouchers).where(and(eq(vouchers.linkedId, id), eq(vouchers.kind, "commission"), eq(vouchers.status, "posted")))
+    kind === "payment" || kind === "receive"
+      ? await db
+          .select()
+          .from(vouchers)
+          .where(and(eq(vouchers.linkedId, id), inArray(vouchers.kind, ["commission", "collect_discount", "writeoff"]), eq(vouchers.status, "posted")))
       : [];
   return (
     <div className="space-y-4">
@@ -58,6 +61,7 @@ export default async function EditVoucher({ params }: { params: Promise<{ id: st
         initialCounterId={v.counterAccountId}
         initialNote={v.note ?? ""}
         initialCommission={lc ? String(Number(lc.amount)) : ""}
+        initialAdjustKind={lc?.kind}
         noAccount={meta.noAccount}
         submitLabel={bn ? "পরিবর্তন সেভ করুন" : "Save changes"}
         labels={{

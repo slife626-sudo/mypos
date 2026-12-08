@@ -92,6 +92,7 @@ export const MENU: MenuGroup[] = [
       })),
       { href: "/transactions", perm: "transactions.view", label: { en: "Transactions", bn: "লেনদেন (Transactions)" } },
       { href: "/receives", perm: "vouchers.view", label: { en: "Receives", bn: "আদায় (Receive)" } },
+      { href: "/collection-discounts", perm: "vouchers.view", label: { en: "Collection Discounts", bn: "আদায়ে ছাড় (কাস্টমার)" } },
       { href: "/payments", perm: "vouchers.view", label: { en: "Payments", bn: "পরিশোধ (Payment)" } },
       { href: "/supplier-commissions", perm: "vouchers.view", label: { en: "Supplier Commissions", bn: "সাপ্লায়ার কমিশন / ছাড়" } },
       { href: "/expenses", perm: "vouchers.view", label: { en: "Expenses", bn: "খরচ (Expense)" } },

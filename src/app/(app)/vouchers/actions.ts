@@ -95,14 +95,28 @@ async function readVoucher(fd: FormData, lang: "bn" | "en"): Promise<{ error: st
 
 /** পরিশোধের সাথে দেওয়া কমিশনের টাকা (না থাকলে ০) */
 function readCommission(fd: FormData, kind: string): bigint | null {
-  if (kind !== "payment") return 0n;
+  if (kind !== "payment" && kind !== "receive") return 0n;
   const raw = String(fd.get("commission") ?? "").trim();
   if (!raw) return 0n;
   const c = parseMoney(raw);
   return c === null || c < 0n ? null : c;
 }
-const commNote = (paymentId: number, note: string | null, lang: "bn" | "en") =>
-  (lang === "bn" ? `কমিশন / ছাড় — ${docNo("PV", paymentId)} পরিশোধের সাথে` : `Commission with payment ${docNo("PV", paymentId)}`) + (note ? ` · ${note}` : "");
+/** সাথে যুক্ত ভাউচার: পরিশোধ → কমিশন; আদায় → ছাড় বা রাইট-অফ */
+const LINKABLE = ["commission", "collect_discount", "writeoff"];
+function adjKindOf(fd: FormData, kind: string): "commission" | "collect_discount" | "writeoff" {
+  if (kind === "payment") return "commission";
+  return String(fd.get("adjustKind")) === "writeoff" ? "writeoff" : "collect_discount";
+}
+const commNote = (parentId: number, parentKind: string, adj: string, note: string | null, lang: "bn" | "en") => {
+  const ref = docNo(parentKind === "payment" ? "PV" : "RV", parentId);
+  const what =
+    adj === "commission"
+      ? lang === "bn" ? "কমিশন / ছাড়" : "Commission"
+      : adj === "writeoff"
+        ? lang === "bn" ? "মাফ (আদায় হবে না)" : "Write-off"
+        : lang === "bn" ? "আদায়ে ছাড়" : "Collection discount";
+  return `${what} — ${ref} ${lang === "bn" ? (parentKind === "payment" ? "পরিশোধের সাথে" : "আদায়ের সাথে") : "linked"}` + (note ? ` · ${note}` : "");
+};
 
 export async function createVoucher(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const user = await requirePerm("vouchers.create");
@@ -122,13 +136,13 @@ export async function createVoucher(_prev: ActionState, fd: FormData): Promise<A
             db.insert(vouchers).values({
               id: cid,
               docDate: v.docDate,
-              kind: "commission",
+              kind: adjKindOf(fd, v.kind),
               accountId: null,
               counterAccountId: null,
-              partyType: "supplier",
+              partyType: v.partyType,
               partyId: v.partyId,
               amount: moneyStr(comm),
-              note: commNote(id, v.note, lang),
+              note: commNote(id, v.kind, adjKindOf(fd, v.kind), v.note, lang),
               linkedId: id,
               createdBy: user.id,
             }),
@@ -154,22 +168,23 @@ export async function updateVoucher(id: number, _prev: ActionState, fd: FormData
   const comm = readCommission(fd, v.kind);
   if (comm === null) return { error: lang === "bn" ? "কমিশনের টাকা সঠিক নয়" : "Invalid commission amount" };
   await db.update(vouchers).set({ ...v, updatedAt: new Date() }).where(eq(vouchers.id, id));
-  // পরিশোধের সাথে যুক্ত কমিশন: থাকলে আপডেট, নতুন হলে তৈরি, ০ হলে বাতিল
-  if (v.kind === "payment") {
-    const [lc] = await db.select().from(vouchers).where(and(eq(vouchers.linkedId, id), eq(vouchers.kind, "commission"), eq(vouchers.status, "posted")));
+  // সাথে যুক্ত কমিশন/ছাড়/মাফ: থাকলে আপডেট, নতুন হলে তৈরি, ০ হলে বাতিল
+  if (v.kind === "payment" || v.kind === "receive") {
+    const adj = adjKindOf(fd, v.kind);
+    const [lc] = await db.select().from(vouchers).where(and(eq(vouchers.linkedId, id), inArray(vouchers.kind, LINKABLE), eq(vouchers.status, "posted")));
     if (comm > 0n && lc) {
       await db
         .update(vouchers)
-        .set({ docDate: v.docDate, partyId: v.partyId, amount: moneyStr(comm), note: commNote(id, v.note, lang), updatedAt: new Date() })
+        .set({ docDate: v.docDate, kind: adj, partyId: v.partyId, amount: moneyStr(comm), note: commNote(id, v.kind, adj, v.note, lang), updatedAt: new Date() })
         .where(eq(vouchers.id, lc.id));
     } else if (comm > 0n) {
       await db.insert(vouchers).values({
         docDate: v.docDate,
-        kind: "commission",
-        partyType: "supplier",
+        kind: adj,
+        partyType: v.partyType,
         partyId: v.partyId,
         amount: moneyStr(comm),
-        note: commNote(id, v.note, lang),
+        note: commNote(id, v.kind, adj, v.note, lang),
         linkedId: id,
         createdBy: cur.createdBy,
       });
@@ -190,7 +205,7 @@ export async function voidVoucher(id: number) {
   await db
     .update(vouchers)
     .set({ status: "void", updatedAt: new Date() })
-    .where(and(eq(vouchers.linkedId, id), eq(vouchers.kind, "commission"), eq(vouchers.status, "posted")));
+    .where(and(eq(vouchers.linkedId, id), inArray(vouchers.kind, LINKABLE), eq(vouchers.status, "posted")));
   revalidatePath("/vouchers");
   redirect(`/vouchers/${id}?ok=voided`);
 }

@@ -21,6 +21,7 @@ const TXN_TYPES: { key: string; en: string; bn: string; tone: string; icon: stri
   { key: "income", en: "Income", bn: "অন্যান্য আয়", tone: "bg-[#e7f6ec] text-[#0f6b25]", icon: "M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6" },
   { key: "transfer", en: "Transfer", bn: "ট্রান্সফার", tone: "bg-[#eceef1] text-[#4a5562]", icon: "M4 8h14l-4-4M20 16H6l4 4" },
   { key: "loan", en: "Loan", bn: "ঋণ", tone: "bg-[#fff4dc] text-[#7a4e00]", icon: "M3 21h18M5 21V10M19 21V10M9 21V10M15 21V10M2 10l10-6 10 6z" },
+  { key: "collect_discount", en: "Collection discount", bn: "আদায়ে ছাড়", tone: "bg-[#fdf2f8] text-[#be185d]", icon: "M19 5 5 19M7 7h.01M17 17h.01" },
   { key: "commission", en: "Supplier commission", bn: "সাপ্লায়ার কমিশন", tone: "bg-[#e6f4f1] text-[#0f766e]", icon: "M19 5 5 19M7 7h.01M17 17h.01" },
   { key: "refund", en: "Refund", bn: "রিফান্ড", tone: "bg-[#e6f7f7] text-[#0b7285]", icon: "M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" },
   { key: "writeoff", en: "Write-off", bn: "রাইট-অফ", tone: "bg-[#eceef1] text-[#4a5562]", icon: "M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3" },
