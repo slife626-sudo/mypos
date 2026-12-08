@@ -2,24 +2,40 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { items } from "@/db/schema";
+import { authors, itemVariants, items, publications } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { prettyQty } from "@/lib/amount";
 import { allowedWarehouses, docNo, fmtDate } from "@/lib/docs";
-import { getT } from "@/lib/i18n";
+import { getT, money } from "@/lib/i18n";
+import { PrintButton } from "@/components/PrintButton";
+import { RowSearch } from "../../reports/ledger/RowSearch";
 
-type Mv = { id: number; doc_date: string; ref_type: string; ref_id: number; qty: string; warehouse: string; balance: string; sale_id: number | null; purchase_id: number | null };
-
-const TYPE: Record<string, { bn: string; en: string }> = {
-  sale: { bn: "বিক্রয়", en: "Sale" },
-  sale_return: { bn: "বিক্রয় ফেরত", en: "Sale return" },
-  purchase: { bn: "ক্রয়", en: "Purchase" },
-  purchase_return: { bn: "ক্রয় ফেরত", en: "Purchase return" },
-  transfer: { bn: "ট্রান্সফার", en: "Transfer" },
-  adjust: { bn: "সমন্বয়", en: "Adjustment" },
+type Mv = {
+  id: number;
+  doc_date: string;
+  ref_type: string;
+  ref_id: number;
+  qty: string;
+  warehouse: string;
+  balance: string;
+  sale_id: number | null;
+  purchase_id: number | null;
+  legacy_no: string | null;
+  adj_kind: string | null;
+  party: string | null;
 };
 
-/** একটা আইটেমের স্টক লেজার — প্রতিটা আসা-যাওয়া আর চলমান ব্যালান্স */
+const TYPE: Record<string, { bn: string; en: string; tone: string }> = {
+  sale: { bn: "বিক্রয়", en: "Sale", tone: "bg-[#e8f1fe] text-[#1a6fd8]" },
+  sale_return: { bn: "বিক্রয় ফেরত", en: "Sale return", tone: "bg-[#fdf0e7] text-[#b4561b]" },
+  purchase: { bn: "ক্রয়", en: "Purchase", tone: "bg-[#f1ecfe] text-[#6741d9]" },
+  purchase_return: { bn: "ক্রয় ফেরত", en: "Purchase return", tone: "bg-[#fdf0e7] text-[#b4561b]" },
+  transfer: { bn: "ট্রান্সফার", en: "Transfer", tone: "bg-[#eceef1] text-[#4a5562]" },
+  adjust: { bn: "স্টক সমন্বয়", en: "Adjustment", tone: "bg-[#eceef1] text-[#4a5562]" },
+  opening: { bn: "প্রারম্ভিক স্টক", en: "Opening stock", tone: "bg-[#eef0ff] text-[#4f46e5]" },
+};
+
+/** একটা আইটেমের বিস্তারিত: বাঁয়ে বইয়ের তথ্য ও ওয়্যারহাউসভিত্তিক স্টক, ডানে প্রতিটা আসা-যাওয়া */
 export default async function ItemLedger({ params, searchParams }: { params: Promise<{ itemId: string }>; searchParams: Promise<{ wh?: string }> }) {
   const user = await requirePerm("inventory.view");
   const itemId = Number((await params).itemId);
@@ -28,31 +44,58 @@ export default async function ItemLedger({ params, searchParams }: { params: Pro
   const bn = lang === "bn";
   const sp = await searchParams;
 
-  const [item] = await db.select().from(items).where(eq(items.id, itemId));
-  if (!item) notFound();
+  const [row] = await db
+    .select({ i: items, pub: publications.name, pubBn: publications.nameBn, author: authors.name, authorBn: authors.nameBn })
+    .from(items)
+    .leftJoin(publications, eq(publications.id, items.publicationId))
+    .leftJoin(authors, eq(authors.id, items.authorId))
+    .where(eq(items.id, itemId));
+  if (!row) notFound();
+  const item = row.i;
   const whs = await allowedWarehouses(user);
   const whParam = Number(sp.wh);
   const selected = whs.some((w) => w.id === whParam) ? [whParam] : whs.map((w) => w.id);
   if (!selected.length) notFound();
   const whList = sql.join(selected.map((id) => sql`${id}`), sql`, `);
+  const allList = sql.join(whs.map((w) => sql`${w.id}`), sql`, `);
 
-  const res = await db.execute(sql`
-    select m.id, m.doc_date::text, m.ref_type, m.ref_id, m.qty::text, w.name as warehouse,
-           (sum(m.qty) over (order by m.doc_date, m.id))::text as balance,
-           sr.sale_id, pr.purchase_id
-    from stock_movements m
-    join warehouses w on w.id = m.warehouse_id
-    left join sale_returns sr on m.ref_type = 'sale_return' and sr.id = m.ref_id
-    left join purchase_returns pr on m.ref_type = 'purchase_return' and pr.id = m.ref_id
-    where m.item_id = ${itemId} and m.warehouse_id in (${whList})
-    order by m.doc_date desc, m.id desc
-    limit 500`);
+  const [res, variants, byWh] = await Promise.all([
+    db.execute(sql`
+      select m.id, m.doc_date::text, m.ref_type, m.ref_id, m.qty::text, w.name as warehouse,
+             (sum(m.qty) over (order by m.doc_date, m.id))::text as balance,
+             sr.sale_id, pr.purchase_id, s.legacy_no, a.kind as adj_kind,
+             coalesce(c.name, su.name) as party
+      from stock_movements m
+      join warehouses w on w.id = m.warehouse_id
+      left join sales s on m.ref_type = 'sale' and s.id = m.ref_id
+      left join sale_returns sr on m.ref_type = 'sale_return' and sr.id = m.ref_id
+      left join sales s2 on s2.id = sr.sale_id
+      left join purchases p on m.ref_type = 'purchase' and p.id = m.ref_id
+      left join purchase_returns pr on m.ref_type = 'purchase_return' and pr.id = m.ref_id
+      left join purchases p2 on p2.id = pr.purchase_id
+      left join stock_adjustments a on m.ref_type = 'adjust' and a.id = m.ref_id
+      left join customers c on c.id = coalesce(s.customer_id, s2.customer_id)
+      left join suppliers su on su.id = coalesce(p.supplier_id, p2.supplier_id)
+      where m.item_id = ${itemId} and m.warehouse_id in (${whList})
+      order by m.doc_date desc, m.id desc
+      limit 1000`),
+    db.select({ barcode: itemVariants.barcode, description: itemVariants.description, price: itemVariants.price }).from(itemVariants).where(eq(itemVariants.itemId, itemId)),
+    db.execute(sql`
+      select w.name, coalesce(sum(m.qty), 0)::text as qty
+      from stock_movements m join warehouses w on w.id = m.warehouse_id
+      where m.item_id = ${itemId} and m.warehouse_id in (${allList})
+      group by w.name order by w.name`),
+  ]);
   const rows = res.rows as Mv[];
+  const whStock = byWh.rows as { name: string; qty: string }[];
+  const totalStock = whStock.reduce((a, w) => a + Number(w.qty), 0);
+  const tIn = rows.reduce((a, m) => a + Math.max(0, Number(m.qty)), 0);
+  const tOut = rows.reduce((a, m) => a + Math.max(0, -Number(m.qty)), 0);
 
   const link = (m: Mv) => {
     switch (m.ref_type) {
       case "sale":
-        return { href: `/sales/${m.ref_id}`, no: docNo("S", m.ref_id) };
+        return { href: `/sales/${m.ref_id}`, no: docNo("S", m.ref_id, m.legacy_no) };
       case "sale_return":
         return { href: `/sales/${m.sale_id}`, no: docNo("SR", m.ref_id) };
       case "purchase":
@@ -65,15 +108,21 @@ export default async function ItemLedger({ params, searchParams }: { params: Pro
         return { href: `/inventory/adjustments/${m.ref_id}`, no: docNo("ADJ", m.ref_id) };
     }
   };
+  const name = bn && item.nameBn ? item.nameBn : item.name;
+  const pub = bn && row.pubBn ? row.pubBn : row.pub;
+  const author = bn && row.authorBn ? row.authorBn : row.author;
+  const codes = [item.barcode, ...variants.map((v) => v.barcode)].filter((c, i, a) => c && a.indexOf(c) === i) as string[];
+  const Info = ({ k, children }: { k: string; children: React.ReactNode }) => (
+    <div className="grid grid-cols-[7rem_1fr] gap-2 border-b border-dashed border-gray-200 py-1.5 text-sm last:border-0">
+      <span className="text-gray-500">{k}</span>
+      <span className="text-gray-900">{children}</span>
+    </div>
+  );
 
   return (
-    <div className="space-y-4">
-      <Link href="/inventory" className="text-sm text-brand hover:underline">← {bn ? "স্টক" : "Stock"}</Link>
-      <div className="flex flex-wrap items-end gap-3">
-        <div>
-          <h1 className="text-xl font-bold">{item.name}</h1>
-          <div className="font-mono text-sm text-gray-500">{item.sku}</div>
-        </div>
+    <div className="space-y-3">
+      <div className="no-print flex flex-wrap items-center gap-3">
+        <Link href="/inventory" className="text-sm text-brand hover:underline">← {bn ? "স্টক" : "Stock"}</Link>
         <form className="ml-auto flex gap-2" action={`/inventory/${itemId}`}>
           <select name="wh" defaultValue={selected.length === 1 ? String(selected[0]) : ""} className="input w-48">
             <option value="">{bn ? "সব ওয়্যারহাউস" : "All warehouses"}</option>
@@ -82,49 +131,134 @@ export default async function ItemLedger({ params, searchParams }: { params: Pro
             ))}
           </select>
           <button className="btn-outline">{bn ? "দেখুন" : "Show"}</button>
+          <PrintButton label={bn ? "প্রিন্ট" : "Print"} />
         </form>
       </div>
 
-      <div className="card overflow-x-auto p-0">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>{bn ? "তারিখ" : "Date"}</th>
-              <th>{bn ? "ধরন" : "Type"}</th>
-              <th>{bn ? "ডকুমেন্ট" : "Document"}</th>
-              <th>{bn ? "ওয়্যারহাউস" : "Warehouse"}</th>
-              <th className="text-right">{bn ? "এসেছে" : "In"}</th>
-              <th className="text-right">{bn ? "গেছে" : "Out"}</th>
-              <th className="text-right">{bn ? "ব্যালান্স" : "Balance"}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 && (
-              <tr>
-                <td colSpan={7} className="py-8 text-center text-gray-500">{bn ? "কোনো লেনদেন নেই" : "No movements"}</td>
-              </tr>
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[22rem_minmax(0,1fr)] print:grid-cols-1">
+        {/* বাঁ পাশ: বইয়ের তথ্য */}
+        <aside className="card space-y-3 xl:sticky xl:top-4">
+          <div className="flex gap-3">
+            {item.imageUrl && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={item.imageUrl} alt="" className="h-24 w-16 flex-none rounded border object-cover" />
             )}
-            {rows.map((m) => {
-              const q = Number(m.qty);
-              const l = link(m);
-              return (
-                <tr key={m.id}>
-                  <td>{fmtDate(m.doc_date, lang)}</td>
-                  <td>{TYPE[m.ref_type]?.[lang] ?? m.ref_type}</td>
-                  <td>
-                    <Link href={l.href} className="text-brand hover:underline">{l.no}</Link>
-                  </td>
-                  <td className="text-gray-600">{m.warehouse}</td>
-                  <td className="text-right text-green-700 tabular-nums">{q > 0 ? prettyQty(q) : ""}</td>
-                  <td className="text-right text-red-700 tabular-nums">{q < 0 ? prettyQty(-q) : ""}</td>
-                  <td className="text-right font-medium tabular-nums">{prettyQty(m.balance)}</td>
+            <div>
+              <h1 className="text-lg leading-snug font-bold">{name}</h1>
+              <Link href={`/items/${item.id}`} className="no-print text-xs text-brand hover:underline">{bn ? "আইটেম এডিট →" : "Edit item →"}</Link>
+            </div>
+          </div>
+          <div>
+            <Info k={bn ? "আইটেম কোড" : "Item code"}>
+              <span className="font-mono">{item.sku}</span>
+            </Info>
+            {author && <Info k={bn ? "লেখক" : "Author"}>{author}</Info>}
+            {pub && <Info k={bn ? "প্রকাশনী" : "Publisher"}>{pub}</Info>}
+            <Info k={bn ? "মুদ্রিত মূল্য" : "Printed price"}>{money(item.salePrice, lang)}</Info>
+            <Info k={bn ? "ক্রয়মূল্য" : "Cost"}>{money(item.purchasePrice, lang)}</Info>
+            {codes.length > 0 && (
+              <Info k={bn ? "SKU / বারকোড" : "SKU / barcode"}>
+                <span className="flex flex-col font-mono text-xs">
+                  {codes.map((c) => (
+                    <span key={c}>{c}</span>
+                  ))}
+                </span>
+              </Info>
+            )}
+            {item.isbn && (
+              <Info k="ISBN">
+                <span className="font-mono text-xs">{item.isbn}</span>
+              </Info>
+            )}
+          </div>
+          <div className="rounded-lg bg-gray-50 p-3">
+            <div className="mb-1 text-xs font-semibold text-gray-500">{bn ? "ওয়্যারহাউস অনুযায়ী স্টক" : "Stock by warehouse"}</div>
+            {whStock.length === 0 && <div className="text-sm text-gray-400">{bn ? "কোনো স্টক নেই" : "No stock"}</div>}
+            {whStock.map((w) => (
+              <div key={w.name} className="flex justify-between text-sm">
+                <span>{w.name}</span>
+                <b className={`tabular-nums ${Number(w.qty) < 0 ? "text-red-700" : ""}`}>{prettyQty(w.qty)}</b>
+              </div>
+            ))}
+            {whStock.length > 1 && (
+              <div className="mt-1 flex justify-between border-t pt-1 text-sm font-bold">
+                <span>{bn ? "মোট" : "Total"}</span>
+                <span className="tabular-nums">{prettyQty(totalStock)}</span>
+              </div>
+            )}
+          </div>
+        </aside>
+
+        {/* ডান পাশ: আসা-যাওয়া */}
+        <div className="card p-0">
+          <div className="flex flex-wrap items-center gap-3 border-b px-4 py-2.5">
+            <div className="text-sm">
+              <span className="text-gray-500">{bn ? "এসেছে" : "In"}</span> <b className="text-green-700 tabular-nums">{prettyQty(tIn)}</b>
+              <span className="mx-2 text-gray-300">|</span>
+              <span className="text-gray-500">{bn ? "গেছে" : "Out"}</span> <b className="text-red-700 tabular-nums">{prettyQty(tOut)}</b>
+              <span className="mx-2 text-gray-300">|</span>
+              <span className="text-gray-500">{bn ? "লেনদেন" : "Movements"}</span> <b className="tabular-nums">{rows.length}</b>
+            </div>
+            <div className="ml-auto">
+              <RowSearch tableId="itemMv" label={bn ? "খুঁজুন:" : "Search:"} />
+            </div>
+          </div>
+          <div className="overflow-x-auto print:overflow-visible">
+            <table id="itemMv" className="data-table">
+              <thead>
+                <tr>
+                  <th>{bn ? "তারিখ" : "Date"}</th>
+                  <th>{bn ? "রেফারেন্স" : "Reference"}</th>
+                  <th>{bn ? "পার্টি" : "Party"}</th>
+                  <th className="text-right">{bn ? "পরিমাণ" : "Quantity"}</th>
+                  <th>{bn ? "ধরন" : "Type"}</th>
+                  <th>{bn ? "আসা / যাওয়া" : "In / Out"}</th>
+                  {selected.length > 1 && <th>{bn ? "ওয়্যারহাউস" : "Warehouse"}</th>}
+                  <th className="text-right">{bn ? "ব্যালান্স" : "Balance"}</th>
+                  <th className="no-print text-center">{bn ? "দেখুন" : "View"}</th>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
+              </thead>
+              <tbody>
+                {rows.length === 0 && (
+                  <tr>
+                    <td colSpan={9} className="py-8 text-center text-gray-500">{bn ? "কোনো লেনদেন নেই" : "No movements"}</td>
+                  </tr>
+                )}
+                {rows.map((m) => {
+                  const q = Number(m.qty);
+                  const l = link(m);
+                  const ty = TYPE[m.ref_type === "adjust" && m.adj_kind === "opening" ? "opening" : m.ref_type];
+                  return (
+                    <tr key={m.id} data-row className="hover:bg-blue-50/40">
+                      <td className="whitespace-nowrap">{fmtDate(m.doc_date, lang)}</td>
+                      <td className="whitespace-nowrap">
+                        <Link href={l.href} className="font-medium text-brand hover:underline">{l.no}</Link>
+                      </td>
+                      <td className="text-gray-600">{m.party}</td>
+                      <td className="text-right font-semibold tabular-nums">{prettyQty(Math.abs(q))}</td>
+                      <td>
+                        <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap ${ty?.tone ?? "bg-gray-100"}`}>{ty?.[lang] ?? m.ref_type}</span>
+                      </td>
+                      <td className={q >= 0 ? "font-semibold text-green-700" : "font-semibold text-red-700"}>{q >= 0 ? (bn ? "আসা ↓" : "IN") : bn ? "যাওয়া ↑" : "OUT"}</td>
+                      {selected.length > 1 && <td className="whitespace-nowrap text-gray-600">{m.warehouse}</td>}
+                      <td className="text-right tabular-nums">{prettyQty(m.balance)}</td>
+                      <td className="no-print text-center">
+                        <Link href={l.href} title={bn ? "দেখুন" : "View"} className="inline-flex h-7 w-8 items-center justify-center rounded-md border border-gray-400 text-gray-600 hover:bg-gray-600 hover:text-white">
+                          <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current [stroke-width:2]">
+                            <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+                            <circle cx="12" cy="12" r="3" />
+                          </svg>
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {rows.length === 1000 && <p className="px-4 py-2 text-xs text-gray-500">{bn ? "সর্বশেষ ১০০০টি লেনদেন দেখানো হচ্ছে" : "Showing the latest 1000 movements"}</p>}
+        </div>
       </div>
-      {rows.length === 500 && <p className="text-xs text-gray-500">{bn ? "সর্বশেষ ৫০০টি লেনদেন দেখানো হচ্ছে" : "Showing the latest 500 movements"}</p>}
     </div>
   );
 }

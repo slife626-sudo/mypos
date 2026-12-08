@@ -11,7 +11,24 @@ import { NoWarehouse } from "@/components/NoWarehouse";
 export const metadata = { title: "Inventory" };
 const PAGE = 100;
 
-type Row = { id: number; sku: string; name: string; unit: string; reorder_level: number; purchase_price: string; sale_price: string; qty: string };
+type Row = {
+  id: number;
+  sku: string;
+  name: string;
+  unit: string;
+  sale_price: string;
+  purchase_price: string;
+  pub: string | null;
+  author: string | null;
+  codes: string | null;
+  wh_id: number | null;
+  wh: string | null;
+  init: string;
+  inq: string;
+  outq: string;
+  qty: string;
+  reorder_level: number;
+};
 
 export default async function Inventory({ searchParams }: { searchParams: Promise<{ wh?: string; q?: string; low?: string; page?: string }> }) {
   const user = await requirePerm("inventory.view");
@@ -28,31 +45,51 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
   const page = Math.max(1, Math.floor(Number(sp.page)) || 1);
 
   const whList = sql.join(selected.map((id) => sql`${id}`), sql`, `);
-  // একটা ওয়্যারহাউস বাছলে সেই ওয়্যারহাউসের নিজস্ব রিঅর্ডার লেভেল (না থাকলে Default)
-  const oneWh = selected.length === 1 ? selected[0] : null;
   const like = `%${likeEscape(q)}%`;
-  const filters = sql`i.active and not i.is_package and i.item_type = 'product'
-      ${q ? sql`and (i.name ilike ${like} or i.name_bn ilike ${like} or i.sku ilike ${like} or i.barcode = ${q} or i.isbn = ${q})` : sql``}
-      ${low ? sql`and coalesce(r.level, i.reorder_level) > 0 and coalesce(s.qty, 0) <= coalesce(r.level, i.reorder_level)` : sql``}`;
-  const base = sql`
+  const search = q
+    ? sql`and (i.name ilike ${like} or i.name_bn ilike ${like} or i.sku ilike ${like} or i.barcode = ${q} or i.isbn = ${q}
+          or p.name ilike ${like} or p.name_bn ilike ${like} or au.name ilike ${like} or au.name_bn ilike ${like}
+          or exists (select 1 from item_variants v where v.item_id = i.id and v.barcode = ${q}))`
+    : sql``;
+  const itemFilter = sql`i.active and not i.is_package and i.item_type = 'product' ${search}`;
+
+  // আইটেম × ওয়্যারহাউস: প্রারম্ভিক (ওপেনিং স্টক), এসেছে, গেছে, বর্তমান স্টক
+  const rowsSql = sql`
+    with mv as (
+      select m.item_id, m.warehouse_id,
+             coalesce(sum(m.qty) filter (where a.kind = 'opening'), 0) as init,
+             coalesce(sum(m.qty) filter (where m.qty > 0 and a.kind is distinct from 'opening'), 0) as inq,
+             coalesce(-sum(m.qty) filter (where m.qty < 0 and a.kind is distinct from 'opening'), 0) as outq,
+             sum(m.qty) as qty
+      from stock_movements m
+      left join stock_adjustments a on m.ref_type = 'adjust' and a.id = m.ref_id
+      where m.warehouse_id in (${whList})
+      group by m.item_id, m.warehouse_id
+    )
+    select i.id, i.sku, i.name, i.unit, i.sale_price, i.purchase_price,
+           coalesce(p.name_bn, p.name) as pub, coalesce(au.name_bn, au.name) as author,
+           nullif(concat_ws(', ', nullif(i.barcode, ''),
+             (select string_agg(v.barcode, ', ' order by v.id) from item_variants v where v.item_id = i.id and v.barcode is distinct from i.barcode)), '') as codes,
+           mv.warehouse_id as wh_id, w.name as wh,
+           coalesce(mv.init, 0)::text as init, coalesce(mv.inq, 0)::text as inq, coalesce(mv.outq, 0)::text as outq, coalesce(mv.qty, 0)::text as qty,
+           coalesce(r.level, i.reorder_level) as reorder_level
     from items i
-    left join (select item_id, sum(qty) as qty from stock_movements where warehouse_id in (${whList}) group by item_id) s
-      on s.item_id = i.id
-    left join item_reorder_levels r on r.item_id = i.id and r.warehouse_id = ${oneWh}
-    where ${filters}`;
+    left join mv on mv.item_id = i.id
+    left join warehouses w on w.id = mv.warehouse_id
+    left join publications p on p.id = i.publication_id
+    left join authors au on au.id = i.author_id
+    left join item_reorder_levels r on r.item_id = i.id and r.warehouse_id = mv.warehouse_id
+    where ${itemFilter}
+      ${low ? sql`and coalesce(r.level, i.reorder_level) > 0 and coalesce(mv.qty, 0) <= coalesce(r.level, i.reorder_level)` : sql``}`;
 
   const [rowsRes, sumRes] = await Promise.all([
+    db.execute(sql`${rowsSql} order by i.name, w.name limit ${PAGE + 1} offset ${(page - 1) * PAGE}`),
     db.execute(sql`
-      select i.id, i.sku, i.name, i.unit, coalesce(r.level, i.reorder_level) as reorder_level, i.purchase_price, i.sale_price, coalesce(s.qty, 0)::text as qty
-      ${base}
-      order by i.name
-      limit ${PAGE + 1} offset ${(page - 1) * PAGE}`),
-    db.execute(sql`
-      select count(*)::int as n,
-             coalesce(sum(greatest(coalesce(s.qty, 0), 0) * i.purchase_price), 0)::text as cost_value,
-             coalesce(sum(greatest(coalesce(s.qty, 0), 0) * i.sale_price), 0)::text as sale_value,
-             count(*) filter (where coalesce(s.qty, 0) < 0)::int as negative
-      ${base}`),
+      select count(distinct x.id)::int as n,
+             coalesce(sum(greatest(x.qty::numeric, 0) * x.purchase_price), 0)::text as cost_value,
+             coalesce(sum(greatest(x.qty::numeric, 0) * x.sale_price), 0)::text as sale_value,
+             count(*) filter (where x.qty::numeric < 0)::int as negative
+      from (${rowsSql}) x`),
   ]);
   const rows = rowsRes.rows as Row[];
   const sum = sumRes.rows[0] as { n: number; cost_value: string; sale_value: string; negative: number };
@@ -61,6 +98,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
 
   const params = (p: number) =>
     `/inventory?${new URLSearchParams({ ...(sp.wh ? { wh: sp.wh } : {}), ...(q ? { q } : {}), ...(low ? { low: "1" } : {}), page: String(p) })}`;
+  const n0 = (v: string) => (Number(v) ? prettyQty(v) : "");
 
   return (
     <div className="space-y-4">
@@ -73,7 +111,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
               <option key={w.id} value={w.id}>{w.name}</option>
             ))}
           </select>
-          <input name="q" defaultValue={q} placeholder={bn ? "নাম / SKU / বারকোড" : "Name / SKU / barcode"} className="input w-56" />
+          <input name="q" defaultValue={q} placeholder={bn ? "বই / কোড / বারকোড / লেখক / প্রকাশনী" : "Title / code / barcode / author / publisher"} className="input w-72" />
           <label className="flex items-center gap-1 text-sm">
             <input type="checkbox" name="low" value="1" defaultChecked={low} className="h-4 w-4" />
             {bn ? "শুধু কম স্টক" : "Low only"}
@@ -82,10 +120,10 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
         </form>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label={bn ? "আইটেম" : "Items"} value={String(sum.n)} />
         <Stat label={bn ? "স্টকের মূল্য (ক্রয়মূল্যে)" : "Stock value (cost)"} value={money(sum.cost_value, lang)} />
-        <Stat label={bn ? "স্টকের মূল্য (বিক্রয়মূল্যে)" : "Stock value (sale)"} value={money(sum.sale_value, lang)} />
+        <Stat label={bn ? "স্টকের মূল্য (মুদ্রিত মূল্যে)" : "Stock value (printed price)"} value={money(sum.sale_value, lang)} />
         <Stat label={bn ? "ঋণাত্মক স্টক" : "Negative stock"} value={String(sum.negative)} red={sum.negative > 0} />
       </div>
 
@@ -93,37 +131,48 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
         <table className="data-table">
           <thead>
             <tr>
-              <th>SKU</th>
-              <th>{bn ? "আইটেম" : "Item"}</th>
-              <th className="text-right">{bn ? "স্টক" : "Stock"}</th>
-              <th className="text-right">{bn ? "রিঅর্ডার লেভেল" : "Reorder at"}</th>
-              <th className="text-right">{bn ? "ক্রয়মূল্য" : "Cost"}</th>
-              <th className="text-right">{bn ? "মূল্য" : "Value"}</th>
+              <th>{bn ? "আইটেম কোড" : "Item code"}</th>
+              <th>{bn ? "বইয়ের নাম" : "Title"}</th>
+              <th>{bn ? "প্রকাশনী" : "Publisher"}</th>
+              <th>{bn ? "লেখক" : "Author"}</th>
+              <th className="text-right">{bn ? "মুদ্রিত মূল্য" : "Printed price"}</th>
+              <th>{bn ? "SKU / বারকোড" : "SKU / barcode"}</th>
+              <th className="text-right">{bn ? "প্রারম্ভিক" : "Init. qty"}</th>
+              <th className="text-right">{bn ? "এসেছে" : "In"}</th>
+              <th className="text-right">{bn ? "গেছে" : "Out"}</th>
+              <th className="text-right">{bn ? "স্টক" : "Stock qty"}</th>
+              <th>{bn ? "ওয়্যারহাউস" : "Warehouse"}</th>
             </tr>
           </thead>
           <tbody>
             {list.length === 0 && (
               <tr>
-                <td colSpan={6} className="py-8 text-center text-gray-500">{bn ? "কিছু পাওয়া যায়নি" : "Nothing found"}</td>
+                <td colSpan={11} className="py-8 text-center text-gray-500">{bn ? "কিছু পাওয়া যায়নি" : "Nothing found"}</td>
               </tr>
             )}
             {list.map((r) => {
               const qty = Number(r.qty);
               const isLow = r.reorder_level > 0 && qty <= r.reorder_level;
+              const href = `/inventory/${r.id}${r.wh_id ? `?wh=${r.wh_id}` : selected.length === 1 ? `?wh=${selected[0]}` : ""}`;
               return (
-                <tr key={r.id}>
-                  <td className="font-mono text-xs text-gray-500">{r.sku}</td>
+                <tr key={`${r.id}-${r.wh_id ?? 0}`} className="hover:bg-blue-50/40">
+                  <td className="font-mono text-xs whitespace-nowrap">
+                    <Link href={href} className="text-brand hover:underline">{r.sku}</Link>
+                  </td>
                   <td>
-                    <Link href={`/inventory/${r.id}${selected.length === 1 ? `?wh=${selected[0]}` : ""}`} className="hover:text-brand hover:underline">
-                      {r.name}
-                    </Link>
+                    <Link href={href} className="font-medium hover:text-brand hover:underline">{r.name}</Link>
                   </td>
-                  <td className={`text-right font-medium tabular-nums ${qty < 0 ? "text-red-700" : isLow ? "text-amber-700" : ""}`}>
-                    {prettyQty(r.qty)} {r.unit}
+                  <td className="text-gray-600">{r.pub}</td>
+                  <td className="text-gray-600">{r.author}</td>
+                  <td className="text-right tabular-nums">{money(r.sale_price, lang)}</td>
+                  <td className="max-w-[14rem] font-mono text-xs break-all text-gray-600">{r.codes}</td>
+                  <td className="text-right text-gray-600 tabular-nums">{n0(r.init)}</td>
+                  <td className="text-right text-green-700 tabular-nums">{n0(r.inq)}</td>
+                  <td className="text-right text-red-700 tabular-nums">{n0(r.outq)}</td>
+                  <td className={`text-right font-semibold whitespace-nowrap tabular-nums ${qty < 0 ? "text-red-700" : isLow ? "text-amber-700" : ""}`} title={isLow ? (bn ? `রিঅর্ডার লেভেল ${r.reorder_level}` : `Reorder at ${r.reorder_level}`) : undefined}>
+                    {prettyQty(r.qty)}
                   </td>
-                  <td className="text-right text-gray-500 tabular-nums">{r.reorder_level}</td>
-                  <td className="text-right tabular-nums">{money(r.purchase_price, lang)}</td>
-                  <td className="text-right tabular-nums">{money(Math.max(qty, 0) * Number(r.purchase_price), lang)}</td>
+                  <td className="whitespace-nowrap text-gray-600">{r.wh ?? "—"}</td>
                 </tr>
               );
             })}
