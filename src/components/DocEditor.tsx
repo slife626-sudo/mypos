@@ -263,8 +263,18 @@ export function DocEditor({
 
   const due = grand - n(paid);
 
+  const saveBtn = (
+    <div className={hasMoney ? "" : "flex justify-end"}>
+      <button disabled={pending || lines.length === 0} className={`btn-primary py-2.5 text-base disabled:opacity-50 ${hasMoney ? "w-full justify-center" : "px-6"}`}>
+        {pending ? t.saving : t.save}
+      </button>
+    </div>
+  );
+
   return (
     <form action={formAction} className="space-y-4" onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT" && e.preventDefault()}>
+      <div className={hasMoney ? "grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]" : ""}>
+      <div className="min-w-0 space-y-4">
       <input type="hidden" name="payload" value={payload} />
 
       {state?.error && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{state.error}</p>}
@@ -449,92 +459,91 @@ export function DocEditor({
         </table>
       </div>
 
-      {/* মোট ও পেমেন্ট */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <div className="card">
-          <label className="label">{t.note}</label>
-          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} className="input" />
-        </div>
-        {hasMoney ? (
+      {/* নোট */}
+      <div className="card">
+        <label className="label">{t.note}</label>
+        <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} className="input" />
+      </div>
+      {!hasMoney && saveBtn}
+    </div>
+
+    {/* ডান পাশ: পূর্বের জের, মোট ও পেমেন্ট, সেভ */}
+    {hasMoney && (
+      <aside className="space-y-4 xl:sticky xl:top-4">
+        <PartyBalance kind={mode === "sale" ? "customer" : "supplier"} lang={lang} party={partyList.find((p) => p.id === partyId) ?? null} due={due} />
           <div className="card space-y-2 text-sm">
-            <Row label={t.subtotal} value={fmt(subtotal)} />
-            <div className="flex items-center justify-between gap-4">
-              <span>{t.discount}</span>
-              <div className="flex items-center gap-1">
-                <div className="relative">
-                  <input
-                    value={discPct}
-                    onChange={(e) => setDiscPct(e.target.value)}
-                    inputMode="decimal"
-                    placeholder="0"
-                    aria-label={t.discount + " %"}
-                    className="input w-20 pr-6 text-right tabular-nums"
-                  />
-                  <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-xs text-gray-500">%</span>
-                </div>
-                <div className="relative">
-                  <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-gray-500">৳</span>
-                  <input
-                    value={discount}
-                    onChange={(e) => {
-                      setDiscount(e.target.value);
-                      setDiscPct("");
-                    }}
-                    inputMode="decimal"
-                    aria-label={t.discount + " ৳"}
-                    className="input w-28 pl-5 text-right tabular-nums"
-                  />
-                </div>
-              </div>
-            </div>
-            {mode === "sale" && (
-              <div className="flex items-center justify-between gap-4">
-                <span>{t.charge} (+)</span>
-                <div className="relative">
-                  <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-gray-500">৳</span>
-                  <input value={charge} onChange={(e) => setCharge(e.target.value)} inputMode="decimal" className="input w-28 pl-5 text-right tabular-nums" />
-                </div>
-              </div>
-            )}
-            <Row label={t.grand} value={fmt(grand)} strong />
-            <div className="flex items-center justify-between gap-4">
-              <span>{t.method}</span>
-              <select value={method} onChange={(e) => setMethod(e.target.value)} className="input w-36">
-                {METHODS.map((m) => (
-                  <option key={m.v} value={m.v}>{m[lang]}</option>
-                ))}
-              </select>
-            </div>
-            <div className="flex items-center justify-between gap-4">
-              <span>{t.paid}</span>
-              <div className="flex gap-1">
-                <button type="button" onClick={() => { setPaid(grand.toFixed(2)); setPaidTouched(false); }} className="btn-outline px-2 text-xs">
-                  {t.fullPaid}
-                </button>
+          <Row label={t.subtotal} value={fmt(subtotal)} />
+          <div className="flex items-center justify-between gap-4">
+            <span>{t.discount}</span>
+            <div className="flex items-center gap-1">
+              <div className="relative">
                 <input
-                  value={paid}
-                  onChange={(e) => { setPaid(e.target.value); setPaidTouched(true); }}
+                  value={discPct}
+                  onChange={(e) => setDiscPct(e.target.value)}
                   inputMode="decimal"
-                  className="input w-36 text-right tabular-nums"
+                  placeholder="0"
+                  aria-label={t.discount + " %"}
+                  className="input w-20 pr-6 text-right tabular-nums"
+                />
+                <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 text-xs text-gray-500">%</span>
+              </div>
+              <div className="relative">
+                <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-gray-500">৳</span>
+                <input
+                  value={discount}
+                  onChange={(e) => {
+                    setDiscount(e.target.value);
+                    setDiscPct("");
+                  }}
+                  inputMode="decimal"
+                  aria-label={t.discount + " ৳"}
+                  className="input w-28 pl-5 text-right tabular-nums"
                 />
               </div>
             </div>
-            {due >= 0 ? (
-              <Row label={t.due} value={fmt(due)} className={due > 0 ? "text-red-600" : "text-green-700"} />
-            ) : (
-              <Row label={t.change} value={fmt(-due)} className="text-amber-700" />
-            )}
           </div>
-        ) : (
-          <div />
-        )}
-      </div>
-
-      <div className="flex justify-end">
-        <button disabled={pending || lines.length === 0} className="btn-primary px-6 py-2 text-base disabled:opacity-50">
-          {pending ? t.saving : t.save}
-        </button>
-      </div>
+          {mode === "sale" && (
+            <div className="flex items-center justify-between gap-4">
+              <span>{t.charge} (+)</span>
+              <div className="relative">
+                <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-xs text-gray-500">৳</span>
+                <input value={charge} onChange={(e) => setCharge(e.target.value)} inputMode="decimal" className="input w-28 pl-5 text-right tabular-nums" />
+              </div>
+            </div>
+          )}
+          <Row label={t.grand} value={fmt(grand)} strong />
+          <div className="flex items-center justify-between gap-4">
+            <span>{t.method}</span>
+            <select value={method} onChange={(e) => setMethod(e.target.value)} className="input w-36">
+              {METHODS.map((m) => (
+                <option key={m.v} value={m.v}>{m[lang]}</option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <span>{t.paid}</span>
+            <div className="flex gap-1">
+              <button type="button" onClick={() => { setPaid(grand.toFixed(2)); setPaidTouched(false); }} className="btn-outline px-2 text-xs">
+                {t.fullPaid}
+              </button>
+              <input
+                value={paid}
+                onChange={(e) => { setPaid(e.target.value); setPaidTouched(true); }}
+                inputMode="decimal"
+                className="input w-36 text-right tabular-nums"
+              />
+            </div>
+          </div>
+          {due >= 0 ? (
+            <Row label={t.due} value={fmt(due)} className={due > 0 ? "text-red-600" : "text-green-700"} />
+          ) : (
+            <Row label={t.change} value={fmt(-due)} className="text-amber-700" />
+          )}
+        </div>
+        {saveBtn}
+      </aside>
+    )}
+    </div>
     </form>
   );
 }
@@ -646,18 +655,12 @@ function PartyPicker({
     }
   };
 
-  // জের: কাস্টমারে + = পাওনা, − = অগ্রিম; সাপ্লায়ারে + = দেনা, − = অগ্রিম
-  const bal = sel?.balance ?? 0;
-  const theyOwe = cust ? bal > 0.004 : bal < -0.004; // ওরা আমাদের দেবে → সবুজ
-  const weOwe = cust ? bal < -0.004 : bal > 0.004; // আমরা দেব → লাল
-  const balWord = cust ? (bal > 0 ? t.recv : t.adv) : bal > 0 ? t.pay : t.adv;
   const fmtB = (v: number) => "৳ " + Math.abs(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const after = bal + due;
 
   return (
     <div>
       <label className="label">{cust ? t.customer : t.supplier}</label>
-      <div className="grid grid-cols-1 gap-2 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.1fr)]">
+      <div className="grid grid-cols-1 gap-2 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         {/* খোঁজা + তালিকা */}
         <div ref={box} className="relative">
           <div className="flex">
@@ -736,23 +739,8 @@ function PartyPicker({
           {sel && <option value={sel.id}>{sel.name}</option>}
         </select>
 
-        {/* পূর্বের জের — শুধু দেখায় */}
-        <div
-          className={`flex min-h-[38px] items-center justify-between gap-2 rounded-lg border px-3 py-1 ${
-            !sel ? "border-gray-300 bg-gray-50" : theyOwe ? "border-green-500 bg-green-50" : weOwe ? "border-red-500 bg-red-50" : "border-gray-300 bg-gray-50"
-          }`}
-          aria-live="polite"
-        >
-          <span className={`text-xs ${!sel ? "text-gray-400" : theyOwe ? "text-green-700" : weOwe ? "text-red-700" : "text-gray-500"}`}>
-            {t.prev}
-            {sel && Math.abs(bal) >= 0.005 ? ` (${balWord})` : ""}
-          </span>
-          <b className={`text-base tabular-nums ${!sel ? "text-gray-300" : theyOwe ? "text-green-700" : weOwe ? "text-red-700" : "text-gray-500"}`}>
-            {!sel ? "—" : Math.abs(bal) < 0.005 ? t.noBal : fmtB(bal)}
-          </b>
-        </div>
       </div>
-      {(note || (sel && Math.abs(due) > 0.004) || (cust && sel?.priceTier)) && (
+      {(note || (cust && sel?.priceTier)) && (
         <div className="mt-1 flex flex-wrap gap-3 text-xs">
           {cust && sel?.priceTier && (
             <span className="rounded bg-blue-50 px-2 py-0.5 font-semibold text-blue-700">
@@ -761,11 +749,6 @@ function PartyPicker({
             </span>
           )}
           {note && <span className="text-amber-700">{note}</span>}
-          {sel && Math.abs(due) > 0.004 && (
-            <span className="text-gray-600">
-              {t.after}: <b className={(cust ? after > 0 : after < 0) ? "text-green-700" : "text-red-700"}>{fmtB(after)}</b> ({(cust ? after >= 0 : after <= 0) ? (cust ? t.recv : t.adv) : cust ? t.adv : t.pay})
-            </span>
-          )}
         </div>
       )}
 
@@ -786,6 +769,38 @@ function PartyPicker({
             setNote(r.existed ? t.existed : "");
           }}
         />
+      )}
+    </div>
+  );
+}
+
+/** ডান পাশের কার্ড: বাছাই করা কাস্টমার/সাপ্লায়ারের পূর্বের জের ও এই বিলসহ জের */
+function PartyBalance({ kind, lang, party, due }: { kind: "customer" | "supplier"; lang: "bn" | "en"; party: PartyOpt | null; due: number }) {
+  const t = PL[lang];
+  const cust = kind === "customer";
+  const bal = party?.balance ?? 0;
+  // কাস্টমারে + = পাওনা (সবুজ), − = অগ্রিম (লাল); সাপ্লায়ারে + = দেনা (লাল), − = অগ্রিম (সবুজ)
+  const tone = (v: number) => (Math.abs(v) < 0.005 ? "gray" : (cust ? v > 0 : v < 0) ? "green" : "red");
+  const word = (v: number) => (cust ? (v > 0 ? t.recv : t.adv) : v > 0 ? t.pay : t.adv);
+  const fmtB = (v: number) => "৳ " + Math.abs(v).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const after = bal + due;
+  const c = tone(bal);
+  const box = { gray: "border-gray-200 bg-gray-50", green: "border-green-400 bg-green-50", red: "border-red-400 bg-red-50" }[c];
+  const txt = { gray: "text-gray-500", green: "text-green-700", red: "text-red-700" };
+  return (
+    <div className={`rounded-xl border-2 px-4 py-3 ${party ? box : "border-dashed border-gray-200 bg-white"}`} aria-live="polite">
+      <div className="flex items-center justify-between gap-2 text-xs text-gray-500">
+        <span>
+          {t.prev}
+          {party && Math.abs(bal) >= 0.005 ? ` (${word(bal)})` : ""}
+        </span>
+        {party && <span className="truncate font-semibold text-gray-700">{party.name}</span>}
+      </div>
+      <div className={`mt-1 text-2xl font-bold tabular-nums ${party ? txt[c] : "text-gray-300"}`}>{!party ? "—" : Math.abs(bal) < 0.005 ? t.noBal : fmtB(bal)}</div>
+      {party && Math.abs(due) > 0.004 && (
+        <div className="mt-1 border-t border-black/5 pt-1 text-xs text-gray-600">
+          {t.after}: <b className={txt[tone(after)]}>{fmtB(after)}</b> ({Math.abs(after) < 0.005 ? t.noBal : word(after)})
+        </div>
       )}
     </div>
   );
