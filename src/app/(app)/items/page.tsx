@@ -128,9 +128,14 @@ export default async function ItemsManagement({ searchParams }: { searchParams: 
           <Icon name="box" /> Items Management
         </h2>
         {canEdit && (
-          <Link href="/items/new" className={`${bs.btn} ${bs.primary}`}>
-            <Icon name="plus" /> Add New Item
-          </Link>
+          <div className="flex gap-2">
+            <Link href="/items/import" className={`${bs.btn} ${bs.light}`}>
+              ⇪ Import
+            </Link>
+            <Link href="/items/new" className={`${bs.btn} ${bs.primary}`}>
+              <Icon name="plus" /> Add New Item
+            </Link>
+          </div>
         )}
       </div>
 

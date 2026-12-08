@@ -208,6 +208,8 @@ export const items = pgTable(
   {
     id: serial("id").primaryKey(),
     legacyId: integer("legacy_id"),
+    /** পুরনো সিস্টেমের আইটেম কোড (যেমন WIL0001) — ইমপোর্টের সময় রাখা হয় */
+    legacyCode: varchar("legacy_code", { length: 64 }),
     sku: varchar("sku", { length: 64 }).notNull(),
     barcode: varchar("barcode", { length: 64 }),
     isbn: varchar("isbn", { length: 32 }),
@@ -257,6 +259,7 @@ export const items = pgTable(
     index("items_barcode_idx").on(t.barcode),
     index("items_name_idx").on(t.name),
     index("items_legacy_idx").on(t.legacyId),
+    index("items_legacy_code_idx").on(t.legacyCode),
   ],
 );
 
