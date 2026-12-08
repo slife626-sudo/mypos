@@ -10,9 +10,10 @@ import { docNo, fmtDate } from "@/lib/docs";
 import { getT, money, tr } from "@/lib/i18n";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { Flash } from "@/components/Flash";
-import { PrintButton } from "@/components/PrintButton";
 import { voidVoucher } from "../actions";
 import { sectionOfKind } from "@/lib/voucher-sections";
+import { VoucherPrintActions } from "@/components/print/VoucherPrintActions";
+import { takaInWords } from "@/lib/num-words";
 
 export default async function VoucherView({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string }> }) {
   const user = await requirePerm("vouchers.view");
@@ -55,7 +56,6 @@ export default async function VoucherView({ params, searchParams }: { params: Pr
       <div className="no-print flex items-center gap-2">
         <Link href={sectionOfKind(v.kind).path} className="text-sm text-brand hover:underline">← {tr(sectionOfKind(v.kind).title, lang)}</Link>
         <div className="ml-auto flex gap-2">
-          <PrintButton label={bn ? "প্রিন্ট" : "Print"} />
           {user.perms.has("vouchers.create") && (
             <Link href={`${sectionOfKind(v.kind).path}/new?kind=${v.kind}`} className="btn-outline">+ {bn ? "আরেকটা" : "Another"}</Link>
           )}
@@ -66,9 +66,12 @@ export default async function VoucherView({ params, searchParams }: { params: Pr
           )}
         </div>
       </div>
-      <div className="no-print">
-        <Flash ok={ok} />
-      </div>
+      {sp.ok === "voided" && (
+        <div className="no-print">
+          <Flash ok={ok} />
+        </div>
+      )}
+      {!voided && <VoucherPrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} />}
 
       <div className="card max-w-2xl space-y-4">
         <div className="flex justify-between">
@@ -105,7 +108,10 @@ export default async function VoucherView({ params, searchParams }: { params: Pr
             )}
             <tr>
               <td>{bn ? "টাকা" : "Amount"}</td>
-              <td className="text-xl font-bold tabular-nums">{money(v.amount, lang)}</td>
+              <td>
+                <div className="text-xl font-bold tabular-nums">{money(v.amount, lang)}</div>
+                <div className="text-xs text-gray-500 italic">{takaInWords(v.amount, lang)}</div>
+              </td>
             </tr>
             {v.note && (
               <tr>
