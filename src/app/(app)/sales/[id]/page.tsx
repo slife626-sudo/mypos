@@ -1,3 +1,4 @@
+import { saleShare } from "@/lib/share";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
@@ -99,7 +100,7 @@ export default async function SaleView({
           <Flash ok={ok} err={err} />
         </div>
       )}
-      {!voided && <SalePrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} />}
+      {!voided && <SalePrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} share={await saleShare(id, lang)} />}
 
       <div className="card space-y-5">
         <div className="flex flex-wrap justify-between gap-4">
@@ -124,6 +125,21 @@ export default async function SaleView({
           {row.customerPhone && <span className="text-gray-600"> · {row.customerPhone}</span>}
           {row.customerAddress && <div className="text-gray-600">{row.customerAddress}</div>}
         </div>
+
+        {(s.shipName || s.shipPhone || s.shipAddress) && (
+          <div className="rounded-lg border border-teal-300 bg-teal-50/60 p-3 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <b className="text-teal-900">🚚 {bn ? "শিপিং / প্রাপক" : "Ship to"}</b>
+              {s.shipDate && <span className="rounded bg-white px-1.5 text-xs text-teal-800">{bn ? "ডেলিভারি: " : "Delivery: "}{fmtDate(s.shipDate, lang)}</span>}
+              {!voided && user.perms.has("sales.create") && (
+                <Link href={`/challans/${id}`} className="no-print ml-auto text-xs font-semibold text-brand hover:underline">✏️ {bn ? "প্রাপক / প্রেরক বদলান" : "Edit shipping"}</Link>
+              )}
+            </div>
+            <div className="mt-1 font-medium">{[s.shipName, s.shipPhone].filter(Boolean).join(" · ")}</div>
+            {s.shipAddress && <div className="whitespace-pre-line text-gray-700">{s.shipAddress}</div>}
+            {s.shipNote && <div className="text-xs text-gray-600">{bn ? "নোট: " : "Note: "}{s.shipNote}</div>}
+          </div>
+        )}
 
         <table className="data-table">
           <thead>

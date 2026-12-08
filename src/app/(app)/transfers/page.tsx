@@ -1,3 +1,6 @@
+import { WhatsAppButton } from "@/components/WhatsAppButton";
+import { companyName, shortText } from "@/lib/share";
+import { waQty } from "@/lib/wa";
 import Link from "next/link";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -48,6 +51,7 @@ export default async function Transfers({
   const user = await requirePerm("transfers.manage");
   const { lang } = await getT();
   const bn = lang === "bn";
+  const company = await companyName(lang);
   const sp = await searchParams;
   const today = todayDhaka();
   const from = isDate(sp.from) ? sp.from : addDays(today, -29);
@@ -342,6 +346,21 @@ export default async function Transfers({
                     <a href={`/print/transfer/${r.id}?size=pos`} target="_blank" rel="noreferrer" title={bn ? "প্রিন্ট (৮০ মিমি / A4 — পরের পেইজে বাছাই)" : "Print (80mm / A4 — choose next)"} className="inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
                       🖨
                     </a>
+                    <WhatsAppButton
+                      variant="icon"
+                      lang={lang}
+                      text={shortText(
+                        { company, title: bn ? "ট্রান্সফার চালান" : "Transfer", no: docNo("T", r.id), date: r.doc_date },
+                        [
+                          `${r.from_name} → ${r.to_name}`,
+                          `${bn ? "বই" : "Titles"}: ${r.titles} · ${bn ? "কপি" : "Qty"}: ${waQty(r.q)}`,
+                          r.status === "pending" ? (bn ? "অবস্থা: পথে আছে (গ্রহণের অপেক্ষায়)" : "Status: in transit") : r.status === "received" ? (bn ? "অবস্থা: গৃহীত" : "Status: received") : bn ? "অবস্থা: বাতিল" : "Status: cancelled",
+                          r.note && `${bn ? "নোট" : "Note"}: ${r.note}`,
+                        ],
+                        lang,
+                      )}
+                      phones={[]}
+                    />
                   </td>
                 </tr>
               );

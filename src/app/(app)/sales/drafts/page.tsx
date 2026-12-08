@@ -1,3 +1,6 @@
+import { WhatsAppButton } from "@/components/WhatsAppButton";
+import { companyName, phoneIn, shortText } from "@/lib/share";
+import { phoneList, waTk } from "@/lib/wa";
 import Link from "next/link";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -44,6 +47,7 @@ export default async function SaleDrafts({ searchParams }: { searchParams: Promi
   await requirePerm("sales.create");
   const { lang } = await getT();
   const bn = lang === "bn";
+  const company = await companyName(lang);
   const sp = await searchParams;
   const src = DRAFT_SOURCES.some((x) => x.key === sp.src) ? sp.src! : "";
   const q = (sp.q ?? "").trim().slice(0, 100);
@@ -212,6 +216,25 @@ export default async function SaleDrafts({ searchParams }: { searchParams: Promi
                     <a href={`/print/draft/${r.id}?size=pos`} target="_blank" rel="noreferrer" title={bn ? "প্রিন্ট (৮০ মিমি / A4 — পরের পেইজে বাছাই)" : "Print (80mm / A4 — choose next)"} className="ml-1 inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
                       🖨
                     </a>
+                    <WhatsAppButton
+                      variant="icon"
+                      lang={lang}
+                      text={shortText(
+                        { company, title: bn ? "অর্ডার" : "Order", no: `D-${r.id}` },
+                        [
+                          `${bn ? "নাম" : "Name"}: ${r.customer ?? r.contact ?? "—"}`,
+                          `${bn ? "বই" : "Items"}: ${r.item_count}`,
+                          `*${bn ? "মোট" : "Total"}: ৳ ${waTk(Number(r.total))}*`,
+                          r.note && `${bn ? "নোট" : "Note"}: ${r.note}`,
+                          bn ? "অর্ডারটি নিশ্চিত করতে এই মেসেজের উত্তর দিন।" : "Please reply to confirm this order.",
+                        ],
+                        lang,
+                      )}
+                      phones={phoneList([
+                        { label: bn ? "কাস্টমার" : "Customer", phone: r.phone },
+                        { label: bn ? "যোগাযোগ" : "Contact", phone: phoneIn(r.contact) },
+                      ])}
+                    />
                     <form action={deleteSaleDraft} className="ml-1 inline">
                       <input type="hidden" name="id" value={r.id} />
                       <ConfirmButton message={bn ? "এই অর্ডার/ড্রাফট মুছে ফেলবেন?" : "Delete this draft?"} className="rounded px-2 py-1 text-red-600 hover:bg-red-50">

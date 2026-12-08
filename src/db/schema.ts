@@ -371,6 +371,16 @@ export const sales = pgTable(
     paymentMethod: varchar("payment_method", { length: 20 }).default("cash").notNull(),
     /** posted | void */
     status: varchar("status", { length: 10 }).default("posted").notNull(),
+    /** শিপিং / প্রাপক (ভিন্ন ঠিকানায় পাঠালে) — sql/sale-shipping.sql; হিসাব কাস্টমারের নামেই */
+    shipName: varchar("ship_name", { length: 200 }),
+    shipPhone: varchar("ship_phone", { length: 50 }),
+    shipAddress: text("ship_address"),
+    shipDate: date("ship_date"),
+    shipNote: varchar("ship_note", { length: 300 }),
+    /** প্রেরক — খালি থাকলে কোম্পানি / শোরুম */
+    fromName: varchar("from_name", { length: 200 }),
+    fromPhone: varchar("from_phone", { length: 50 }),
+    fromAddress: text("from_address"),
     ...timestamps(),
   },
   (t) => [

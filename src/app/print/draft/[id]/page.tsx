@@ -1,3 +1,5 @@
+import { normShip } from "@/lib/shipping";
+import { draftShare } from "@/lib/share";
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -58,6 +60,8 @@ export default async function PrintDraft({ params, searchParams }: { params: Pro
   const when = new Intl.DateTimeFormat(bn ? "bn-BD" : "en-GB", { timeZone: "Asia/Dhaka", dateStyle: "medium", timeStyle: "short" }).format(row.d.createdAt);
   const company = co ? (bn && co.nameBn ? co.nameBn : co.name) : "MY ERP";
   const src = DRAFT_SOURCES.find((x) => x.key === row.d.source) ?? DRAFT_SOURCES[0];
+  const ship = normShip((row.d.data as { ship?: unknown } | null)?.ship);
+  const shipLine = ship.on ? [ship.name, ship.phone, ship.address].filter(Boolean).join(", ") : "";
   const who = row.customer ?? (row.d.contact ? "" : bn ? "নগদ কাস্টমার" : "Walk-in");
   const title = bn ? "অর্ডার / ড্রাফট" : "ORDER / DRAFT";
   const notice = bn ? "এটি চূড়ান্ত বিক্রয় চালান নয়" : "This is not a final invoice";
@@ -94,6 +98,7 @@ export default async function PrintDraft({ params, searchParams }: { params: Pro
     <PrintBar
       auto={sp.auto === "1"}
       lang={lang}
+      share={sp.auto === "1" ? null : await draftShare(id, lang)}
       links={[
         { href: q({ size: "pos" }), label: bn ? "🧾 রিসিট (৮০ মিমি)" : "🧾 Receipt (80mm)", active: size === "pos" },
         { href: q({ size: "a4" }), label: "📄 A4", active: size === "a4" },
@@ -125,6 +130,7 @@ export default async function PrintDraft({ params, searchParams }: { params: Pro
               {who && <tr><td>{bn ? "কাস্টমার" : "Customer"}</td><td className="r">{who}</td></tr>}
               {row.phone && <tr><td>{bn ? "ফোন" : "Phone"}</td><td className="r">{row.phone}</td></tr>}
               {row.d.contact && <tr><td>{bn ? "যোগাযোগ" : "Contact"}</td><td className="r">{row.d.contact}</td></tr>}
+              {shipLine && <tr><td>🚚 {bn ? "প্রাপক" : "Ship to"}</td><td className="r">{shipLine}</td></tr>}
             </tbody>
           </table>
           <div className="dash" />
@@ -209,6 +215,12 @@ export default async function PrintDraft({ params, searchParams }: { params: Pro
             {row.phone && <div>{row.phone}</div>}
             {row.address && <div style={{ maxWidth: 320 }}>{row.address}</div>}
             {row.d.contact && <div>☎ {row.d.contact}</div>}
+            {shipLine && (
+              <div style={{ marginTop: 6, border: "1.5px dashed #000", padding: "4px 8px", maxWidth: 360 }}>
+                <div style={{ fontSize: 11, color: "#555" }}>🚚 {bn ? "শিপিং / প্রাপক" : "Ship to"}</div>
+                <div className="b">{shipLine}</div>
+              </div>
+            )}
           </div>
           <table className="tot">
             <tbody>

@@ -1,3 +1,4 @@
+import { transferShare } from "@/lib/share";
 import { notFound } from "next/navigation";
 import { eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -130,6 +131,7 @@ export default async function PrintTransfer({
     <PrintBar
       auto={sp.auto === "1"}
       lang={lang}
+      share={sp.auto === "1" ? null : await transferShare(id, lang)}
       links={[
         { href: q({ size: "pos" }), label: bn ? "🧾 রিসিট (৮০ মিমি)" : "🧾 Receipt (80mm)", active: size === "pos" },
         { href: q({ size: "a4" }), label: bn ? "📄 চালান (A4)" : "📄 Challan (A4)", active: size === "a4" },

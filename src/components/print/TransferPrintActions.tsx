@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { WhatsAppButton } from "@/components/WhatsAppButton";
+import type { ShareData } from "@/lib/wa";
 
 const KEY = "erp_transfer_autoprint"; // "" | "pos" | "a4"
 
@@ -14,7 +16,7 @@ function printFrame(id: number, size: "pos" | "a4") {
   document.body.appendChild(f);
 }
 
-export function TransferPrintActions({ id, lang, justSaved }: { id: number; lang: "bn" | "en"; justSaved: boolean }) {
+export function TransferPrintActions({ id, lang, justSaved, share }: { id: number; lang: "bn" | "en"; justSaved: boolean; share?: ShareData | null }) {
   const bn = lang === "bn";
   const [pref, setPref] = useState("");
 
@@ -50,6 +52,7 @@ export function TransferPrintActions({ id, lang, justSaved }: { id: number; lang
         <a href={`/print/transfer/${id}?size=a4`} target="_blank" rel="noreferrer" className="text-sm text-brand hover:underline">
           {bn ? "প্রিভিউ / অপশন ↗" : "Preview / options ↗"}
         </a>
+        {share && <WhatsAppButton text={share.text} phones={share.phones} lang={lang} />}
         <label className="ml-auto flex items-center gap-2 text-sm text-gray-700">
           {bn ? "সেভ করলেই নিজে থেকে প্রিন্ট:" : "Auto-print after saving:"}
           <select value={pref} onChange={(e) => save(e.target.value)} className="rounded border border-gray-300 bg-white px-2 py-1 text-sm">

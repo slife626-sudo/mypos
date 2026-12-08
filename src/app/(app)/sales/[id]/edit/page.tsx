@@ -1,3 +1,4 @@
+import { shipFromRow } from "@/lib/shipping";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { asc, eq, inArray } from "drizzle-orm";
@@ -66,6 +67,7 @@ export default async function EditSale({ params }: { params: Promise<{ id: strin
           paid: String(Number(s.paid)),
           paymentMethod: s.paymentMethod,
           note: s.note ?? "",
+          ship: shipFromRow(s),
           priceTier: lines.find((l) => l.priceTier)?.priceTier ?? "",
           lines: lines.map((l) => {
             const it = info.get(l.itemId);

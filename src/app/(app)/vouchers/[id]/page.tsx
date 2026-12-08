@@ -1,3 +1,4 @@
+import { voucherShare } from "@/lib/share";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, eq, inArray } from "drizzle-orm";
@@ -78,7 +79,7 @@ export default async function VoucherView({ params, searchParams }: { params: Pr
           <Flash ok={ok} />
         </div>
       )}
-      {!voided && <VoucherPrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} />}
+      {!voided && <VoucherPrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} share={await voucherShare(id, lang)} />}
 
       <div className="card mx-auto w-full max-w-2xl space-y-4">
         <div className="flex justify-between">

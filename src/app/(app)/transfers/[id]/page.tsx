@@ -1,3 +1,4 @@
+import { transferShare } from "@/lib/share";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { asc, eq, sql } from "drizzle-orm";
@@ -87,7 +88,7 @@ export default async function TransferView({ params, searchParams }: { params: P
       </div>
       {flash && <p className="no-print rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm font-medium text-emerald-800">✓ {flash}</p>}
       {errMsg && <p className="no-print rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{errMsg}</p>}
-      {st !== "cancelled" && <TransferPrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} />}
+      {st !== "cancelled" && <TransferPrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} share={await transferShare(id, lang)} />}
       {st === "pending" && (canRecv || canCancel) && (
         <div className="no-print flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3">
           <span className="text-sm text-amber-900">

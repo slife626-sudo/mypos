@@ -1,3 +1,4 @@
+import { waQty } from "@/lib/wa";
 import { redirect } from "next/navigation";
 import { asc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -82,6 +83,15 @@ export default async function PrintDemand({ searchParams }: { searchParams: Prom
   if (whF) base.wh = whF;
   const q = (o: Record<string, string>) => `/print/purchase-demand?${new URLSearchParams({ ...base, merge: merge ? "1" : "0", price: showPrice ? "1" : "0", ...o })}`;
 
+  // WhatsApp-এ সাপ্লায়ার / বাজারের লোককে পাঠানোর তালিকা (প্রকাশনী ধরে)
+  const shareText = [
+    `*${company}*`,
+    bn ? "ক্রয়ের চাহিদা তালিকা" : "Purchase demand list",
+    ...[...groups.entries()].flatMap(([g, ls]) => ["", `*${g}*`, ...ls.map((l, i) => `${i + 1}. ${l.name}${l.author ? ` (${l.author})` : ""} — ${waQty(l.qty)}`)]),
+    "",
+    `${bn ? "মোট কপি" : "Total copies"}: ${waQty(totQty)}`,
+  ].join("\n");
+
   const css = `
     @page { size: A4; margin: 11mm 10mm 12mm; }
     html, body { background: #e5e7eb; }
@@ -110,6 +120,7 @@ export default async function PrintDemand({ searchParams }: { searchParams: Prom
       <PrintBar
         auto={sp.auto === "1"}
         lang={lang}
+        share={sp.auto === "1" ? null : { text: shareText, phones: [] }}
         links={[
           { href: q({ merge: merge ? "0" : "1" }), label: merge ? (bn ? "✓ একই বই একসাথে" : "✓ Merge same book") : bn ? "ওয়্যারহাউস আলাদা লাইনে" : "Per warehouse", active: merge },
           { href: q({ price: showPrice ? "0" : "1" }), label: showPrice ? (bn ? "✓ ক্রয়মূল্যসহ" : "✓ With cost") : bn ? "দাম ছাড়া" : "No price", active: showPrice },

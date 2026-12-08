@@ -58,6 +58,7 @@ export const MODULE_LABELS: Record<string, L> = {
   purchase: { en: "Purchase", bn: "ক্রয়" },
   inventory: { en: "Inventory", bn: "ইনভেন্টরি" },
   sale: { en: "Sale", bn: "বিক্রয়" },
+  challan: { en: "Challan", bn: "চালান" },
   report: { en: "Report", bn: "রিপোর্ট" },
 };
 
@@ -135,6 +136,15 @@ export const MENU: MenuGroup[] = [
       { href: "/sales/drafts", perm: "sales.create", label: { en: "Orders & Drafts", bn: "অর্ডার ও ড্রাফট" } },
       { href: "/sales/returns", perm: "sales.view", label: { en: "Sale Returns", bn: "বিক্রয় ফেরত তালিকা" } },
       { href: "/sales/returns/customer", perm: "sales.return", label: { en: "Customer Return (multi-invoice)", bn: "কাস্টমার ধরে ফেরত" } },
+    ],
+  },
+  {
+    key: "challan",
+    label: MODULE_LABELS.challan,
+    items: [
+      { href: "/challans", perm: "sales.view", label: { en: "Challan List", bn: "চালান তালিকা (ইনভয়েস · চালান · ৮০ মিমি)" } },
+      { href: "/challans?f=ship", perm: "sales.view", label: { en: "Ship to other address", bn: "🚚 ভিন্ন ঠিকানায় পাঠানো" } },
+      { href: "/challans?f=pending", perm: "sales.view", label: { en: "Delivery pending", bn: "⏳ ডেলিভারি বাকি / আজ" } },
     ],
   },
   {

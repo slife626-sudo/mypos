@@ -1,3 +1,4 @@
+import { normShip } from "@/lib/shipping";
 import Link from "next/link";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -46,6 +47,7 @@ export default async function NewSale({ searchParams }: { searchParams: Promise<
         paymentMethod: x.paymentMethod ?? "cash",
         note: x.note ?? "",
         priceTier: x.priceTier ?? "",
+        ship: normShip((x as { ship?: unknown }).ship),
         lines: Array.isArray(x.lines) ? x.lines : [],
       };
       draftNote = bn

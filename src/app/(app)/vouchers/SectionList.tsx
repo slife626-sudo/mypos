@@ -1,3 +1,6 @@
+import { WhatsAppButton } from "@/components/WhatsAppButton";
+import { companyName, shortText } from "@/lib/share";
+import { phoneList, waTk } from "@/lib/wa";
 import Link from "next/link";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -46,6 +49,7 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
   const sec = sectionByKey(secKey)!;
   const { lang } = await getT();
   const bn = lang === "bn";
+  const company = await companyName(lang);
   const sp = await searchParams;
   const today = todayDhaka();
   const from = isDate(sp.from) ? sp.from : addDays(today, -6);
@@ -404,6 +408,23 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
                       <a href={`/print/voucher/${r.id}?size=pos`} target="_blank" rel="noreferrer" title={bn ? "রিসিট প্রিন্ট" : "Print receipt"} className="inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
                         🖨
                       </a>
+                    )}
+                    {!voided && (
+                      <WhatsAppButton
+                        variant="icon"
+                        lang={lang}
+                        text={shortText(
+                          { company, title: tr(meta.label, lang), no: docNo(meta.prefix, r.id), date: r.doc_date },
+                          [
+                            r.party && `${bn ? "নাম" : "Name"}: ${r.party}`,
+                            `*${bn ? "টাকা" : "Amount"}: ৳ ${waTk(Number(r.amount))}*`,
+                            r.linked_amt && Number(r.linked_amt) > 0 && `${bn ? "সাথে ছাড়/কমিশন" : "With discount/commission"}: ৳ ${waTk(Number(r.linked_amt))}`,
+                            r.note && `${bn ? "বিবরণ" : "Note"}: ${r.note}`,
+                          ],
+                          lang,
+                        )}
+                        phones={phoneList([{ label: r.party ?? (bn ? "পার্টি" : "Party"), phone: r.phone }])}
+                      />
                     )}
                     {!voided && canCreate && (
                       <Link href={`/vouchers/${r.id}/edit`} title={bn ? "এডিট" : "Edit"} className="inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">

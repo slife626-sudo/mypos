@@ -1,3 +1,4 @@
+import { purchaseShare } from "@/lib/share";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
@@ -57,7 +58,7 @@ export default async function PurchaseView({
           <Flash ok={ok} />
         </div>
       )}
-      {p.status === "posted" && <PurchasePrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} />}
+      {p.status === "posted" && <PurchasePrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} share={await purchaseShare(id, lang)} />}
 
       <div className="card space-y-5">
         <div className="flex flex-wrap justify-between gap-4">

@@ -8,6 +8,7 @@ import { docNo, fmtDate, itemInfo } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
 import { Barcode, PrintBar } from "@/components/print/PrintTools";
 import { A4Lines, A4Summary, A4_CSS, type A4Row } from "@/components/print/A4Lines";
+import { saleShare } from "@/lib/share";
 
 export const metadata = { title: "Print invoice" };
 
@@ -21,7 +22,8 @@ const METHOD: Record<string, { bn: string; en: string }> = {
 
 /**
  * বিক্রয়ের রিসিট / চালান প্রিন্ট (মেনু ছাড়া আলাদা পেইজ)
- *  size=pos → ৮০ মিমি থার্মাল রিসিট, size=a4 → A4 ইনভয়েস/চালান
+ *  size=pos → ৮০ মিমি থার্মাল রিসিট, size=a4 → A4 ইনভয়েস
+ *  size=challan → A4 ডেলিভারি চালান (দাম ছাড়া; প্রেরক ও প্রাপক)
  *  auto=1 → খুলেই প্রিন্ট ডায়ালগ
  */
 export default async function PrintSale({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ size?: string; auto?: string }> }) {
@@ -29,7 +31,7 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) notFound();
   const sp = await searchParams;
-  const size = sp.size === "a4" ? "a4" : "pos";
+  const size = sp.size === "a4" ? "a4" : sp.size === "challan" ? "challan" : "pos";
   const { lang } = await getT();
   const bn = lang === "bn";
 
@@ -60,6 +62,8 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
     db.select().from(saleReturns).where(eq(saleReturns.saleId, id)),
   ]);
   const info = await itemInfo(lines.map((l) => l.itemId));
+  // সরাসরি প্রিন্টের (auto) সময় WhatsApp লাগে না
+  const share = sp.auto === "1" ? null : await saleShare(id, lang, size === "challan" ? "challan" : "invoice");
 
   const BN = "০১২৩৪৫৬৭৮৯";
   const dig = (x: string) => (bn ? x.replace(/\d/g, (d) => BN[Number(d)]) : x);
@@ -91,6 +95,9 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
 
   const css = `
     @page { size: ${size === "pos" ? "80mm auto" : "A4"}; margin: ${size === "pos" ? "0" : "12mm"}; }
+    .party { border: 1px solid #555; padding: 8px 10px; flex: 1; min-width: 0 }
+    .party .h { font-size: 11px; color: #444; border-bottom: 1px solid #ccc; padding-bottom: 2px; margin-bottom: 4px; letter-spacing: .3px }
+    .party.to { border: 2px solid #000 }
     html, body { background: #e5e7eb; }
     .sheet { background: #fff; color: #000; margin: 16px auto; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
     .pos { width: 80mm; padding: 4mm 4mm 6mm; font-size: 12px; line-height: 1.35; }
@@ -120,9 +127,11 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
     <PrintBar
       auto={sp.auto === "1"}
       lang={lang}
+      share={share}
       links={[
         { href: `/print/sale/${id}?size=pos`, label: bn ? "🧾 রিসিট (৮০ মিমি)" : "🧾 Receipt (80mm)", active: size === "pos" },
-        { href: `/print/sale/${id}?size=a4`, label: bn ? "📄 চালান / ইনভয়েস (A4)" : "📄 Invoice (A4)", active: size === "a4" },
+        { href: `/print/sale/${id}?size=a4`, label: bn ? "📄 ইনভয়েস (A4)" : "📄 Invoice (A4)", active: size === "a4" },
+        { href: `/print/sale/${id}?size=challan`, label: bn ? "🚚 ডেলিভারি চালান" : "🚚 Delivery challan", active: size === "challan" },
       ]}
     />
   );
@@ -193,6 +202,106 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
             <div style={{ fontSize: 10, color: "#444" }}>
               {bn ? "বিক্রেতা: " : "Served by: "}{row.createdBy ?? "—"}
             </div>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  if (size === "challan") {
+    const shipOn = Boolean(s.shipName || s.shipPhone || s.shipAddress);
+    const to = shipOn
+      ? { name: s.shipName || customer, phone: s.shipPhone, addr: s.shipAddress }
+      : { name: customer, phone: row.customerPhone, addr: row.customerAddress };
+    const from = { name: s.fromName || company, sub: s.fromName ? null : row.warehouse, phone: s.fromPhone || phone, addr: s.fromAddress || addr };
+    const fq = (v: number) => dig(String(+v.toFixed(3)));
+    return (
+      <>
+        <style>{css + A4_CSS}</style>
+        {bar}
+        <div className="sheet a4">
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 16, borderBottom: "2px solid #000", paddingBottom: 8 }}>
+            <div>
+              <div className="b" style={{ fontSize: 22 }}>{company}</div>
+              {phone && <div>{bn ? "ফোন: " : "Phone: "}{phone}</div>}
+            </div>
+            <div className="r">
+              <div className="b" style={{ fontSize: 20 }}>{bn ? "ডেলিভারি চালান" : "DELIVERY CHALLAN"}</div>
+              <Barcode value={no} height={36} />
+              {voided && <div><span className="void">{bn ? "বাতিল" : "VOID"}</span></div>}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: 12, marginTop: 12, alignItems: "stretch" }}>
+            <div className="party">
+              <div className="h">{bn ? "প্রেরক" : "FROM (SENDER)"}</div>
+              <div className="b" style={{ fontSize: 15 }}>{from.name}</div>
+              {from.sub && <div>{from.sub}</div>}
+              {from.addr && <div>{from.addr}</div>}
+              {from.phone && <div>{bn ? "মোবাইল: " : "Mobile: "}{from.phone}</div>}
+            </div>
+            <div className="party to" style={{ flex: 1.3 }}>
+              <div className="h">{bn ? "🚚 শিপিং / প্রাপক" : "🚚 SHIP TO (RECIPIENT)"}</div>
+              <div className="b" style={{ fontSize: 17 }}>{to.name}</div>
+              {to.phone && <div className="b" style={{ fontSize: 15 }}>{bn ? "মোবাইল: " : "Mobile: "}{to.phone}</div>}
+              {to.addr && <div style={{ fontSize: 14, whiteSpace: "pre-line" }}>{to.addr}</div>}
+            </div>
+          </div>
+
+          <table className="tot" style={{ marginTop: 10, width: "100%", border: "1px solid #ccc" }}>
+            <tbody>
+              <tr>
+                <td>{bn ? "চালান / ইনভয়েস নং" : "Ref / invoice no"}: <b>{no}</b></td>
+                <td>{bn ? "তারিখ" : "Date"}: {fmtDate(s.docDate, lang)}</td>
+                <td>{bn ? "ডেলিভারি তারিখ" : "Delivery date"}: <b>{s.shipDate ? fmtDate(s.shipDate, lang) : "—"}</b></td>
+              </tr>
+              {(s.shipNote || (shipOn && row.customer)) && (
+                <tr>
+                  <td colSpan={2}>{s.shipNote ? <>{bn ? "ডেলিভারি নোট" : "Delivery note"}: <b>{s.shipNote}</b></> : null}</td>
+                  <td>{shipOn && row.customer ? <span style={{ color: "#555" }}>{bn ? "অর্ডারদাতা" : "Ordered by"}: {row.customer}</span> : null}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+
+          <table className="items">
+            <thead>
+              <tr>
+                <th style={{ width: 36, textAlign: "center" }}>#</th>
+                <th>{bn ? "বই" : "Item"}</th>
+                <th style={{ width: 110, textAlign: "center" }}>{bn ? "সংখ্যা" : "Qty"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {a4rows.map((r, i) => (
+                <tr key={r.key}>
+                  <td className="c">{dig(String(i + 1))}</td>
+                  <td>
+                    <div className="b">{r.name}</div>
+                    {r.sub && <div style={{ fontSize: 11, color: "#555" }}>{r.sub}</div>}
+                    {r.remarks && <div style={{ fontSize: 11, fontStyle: "italic" }}>({r.remarks})</div>}
+                  </td>
+                  <td className="c b">{fq(r.qty)}{r.unit && r.unit !== "pcs" ? ` ${r.unit}` : ""}</td>
+                </tr>
+              ))}
+              <tr>
+                <td colSpan={2} className="r b">{bn ? `মোট (${dig(String(lines.length))} রকম বই)` : `Total (${lines.length} items)`}</td>
+                <td className="c b" style={{ fontSize: 15 }}>{fq(qtySum)}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          {s.note && <p style={{ marginTop: 10 }}>{bn ? "নোট: " : "Note: "}{s.note}</p>}
+          <p style={{ marginTop: 10, fontSize: 12, color: "#444" }}>
+            {bn ? "পণ্য বুঝে পেয়ে সংখ্যা মিলিয়ে স্বাক্ষর করুন। কোনো সমস্যা থাকলে উপরের নম্বরে যোগাযোগ করুন।" : "Please check the quantities on delivery and sign below."}
+          </p>
+
+          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 70 }}>
+            <div className="c" style={{ borderTop: "1px solid #000", width: 200, paddingTop: 4 }}>
+              {bn ? "প্রেরকের স্বাক্ষর" : "Sender signature"}
+              <div style={{ fontSize: 11, color: "#555" }}>{row.createdBy ?? ""}</div>
+            </div>
+            <div className="c" style={{ borderTop: "1px solid #000", width: 200, paddingTop: 4 }}>{bn ? "গ্রহণকারীর স্বাক্ষর ও তারিখ" : "Receiver signature & date"}</div>
           </div>
         </div>
       </>

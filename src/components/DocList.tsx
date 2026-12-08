@@ -5,6 +5,9 @@ import { requirePerm } from "@/lib/auth";
 import { docNo, fmtDate, isDate, todayDhaka } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
 import { PrintButton } from "@/components/PrintButton";
+import { WhatsAppButton } from "@/components/WhatsAppButton";
+import { shortDocText } from "@/lib/share";
+import { phoneList } from "@/lib/wa";
 
 const PAGE = 50;
 const addDays = (d: string, n: number) => {
@@ -30,6 +33,9 @@ type Row = {
   paid: string;
   status: string;
   by: string | null;
+  ship_name: string | null;
+  ship_phone: string | null;
+  ship_address: string | null;
 };
 export type DocListSP = { from?: string; to?: string; q?: string; page?: string; st?: string; void?: string };
 
@@ -56,13 +62,14 @@ export async function DocList({ kind, searchParams }: { kind: "sale" | "purchase
   const T = sql.raw(isSale ? "sales" : "purchases");
   const partyJoin = isSale ? sql.raw("left join customers p on p.id = d.customer_id") : sql.raw("left join suppliers p on p.id = d.supplier_id");
   const refCol = isSale ? sql.raw("null::text") : sql.raw("d.supplier_ref");
+  const shipCols = isSale ? sql.raw("d.ship_name, d.ship_phone, d.ship_address") : sql.raw("null::text as ship_name, null::text as ship_phone, null::text as ship_address");
 
   const like = `%${q.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
   const idFromNo = Number(q.replace(new RegExp(`^${prefix}-0*`, "i"), ""));
   const qCond = !q
     ? sql`true`
     : sql`(p.name ilike ${like} or p.phone ilike ${like} or d.note ilike ${like} or d.legacy_no = ${q}
-           ${isSale ? sql`` : sql`or d.supplier_ref ilike ${like}`}
+           ${isSale ? sql`or d.ship_name ilike ${like} or d.ship_phone ilike ${like}` : sql`or d.supplier_ref ilike ${like}`}
            ${Number.isInteger(idFromNo) && idFromNo > 0 && idFromNo < 1e9 ? sql`or d.id = ${idFromNo}` : sql``})`;
   const stCond =
     st === "due" ? sql`d.total - d.paid > 0.004` : st === "paid" ? sql`d.total - d.paid <= 0.004` : st === "disc" ? sql`d.discount > 0` : sql`true`;
@@ -73,7 +80,7 @@ export async function DocList({ kind, searchParams }: { kind: "sale" | "purchase
       select d.id, d.legacy_no, d.doc_date::text as doc_date, to_char(d.created_at at time zone 'Asia/Dhaka', 'HH12:MI AM') as tm,
              p.name as party, p.phone, ${refCol} as ref, d.note,
              d.subtotal::text as subtotal, d.discount::text as discount, d.service_charge::text as charge,
-             d.total::text as total, d.paid::text as paid, d.status, u.full_name as by
+             d.total::text as total, d.paid::text as paid, d.status, u.full_name as by, ${shipCols}
       from ${T} d ${partyJoin} left join users u on u.id = d.created_by
       where ${where} and ${stCond} ${showVoid ? sql`` : sql`and d.status = 'posted'`}
       order by d.doc_date desc, d.id desc
@@ -88,6 +95,9 @@ export async function DocList({ kind, searchParams }: { kind: "sale" | "purchase
       from ${T} d ${partyJoin}
       where ${where} and d.status = 'posted'`),
   ]);
+  const coRes = await db.execute(sql`select name, name_bn from companies where active order by id limit 1`);
+  const coRow = coRes.rows[0] as { name: string; name_bn: string | null } | undefined;
+  const company = coRow ? (bn && coRow.name_bn ? coRow.name_bn : coRow.name) : "";
   const rows = (res.rows as Row[]).map((r) => ({
     ...r,
     id: Number(r.id),
@@ -287,6 +297,11 @@ export async function DocList({ kind, searchParams }: { kind: "sale" | "purchase
                   </td>
                   <td className="max-w-[200px]">
                     <div className="truncate font-medium">{r.party ?? <span className="text-gray-500">{walkIn}</span>}</div>
+                    {(r.ship_name || r.ship_phone) && (
+                      <div className="truncate text-[11px] text-teal-700" title={[r.ship_name, r.ship_phone, r.ship_address].filter(Boolean).join(", ")}>
+                        🚚 {[r.ship_name, r.ship_phone].filter(Boolean).join(" · ")}
+                      </div>
+                    )}
                   </td>
                   <td className="whitespace-nowrap text-gray-600">
                     {r.phone ? (
@@ -325,6 +340,35 @@ export async function DocList({ kind, searchParams }: { kind: "sale" | "purchase
                       <a href={`${isSale ? "/print/sale" : "/print/purchase"}/${r.id}?size=pos`} target="_blank" rel="noreferrer" title={bn ? "রিসিট প্রিন্ট" : "Print receipt"} className="inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
                         🖨
                       </a>
+                    )}
+                    {!voided && isSale && (r.ship_name || r.ship_phone || r.ship_address) && (
+                      <a href={`/print/sale/${r.id}?size=challan`} target="_blank" rel="noreferrer" title={bn ? "ডেলিভারি চালান" : "Delivery challan"} className="inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
+                        🚚
+                      </a>
+                    )}
+                    {!voided && (
+                      <WhatsAppButton
+                        variant="icon"
+                        lang={lang}
+                        text={shortDocText(
+                          {
+                            company,
+                            title: isSale ? (bn ? "ইনভয়েস" : "Invoice") : bn ? "ক্রয়" : "Purchase",
+                            no: docNo(prefix, r.id, r.legacy_no),
+                            date: r.doc_date,
+                            party: r.party,
+                            total: r.tot,
+                            paid: r.pd,
+                            dueWord: isSale ? (bn ? "বাকি" : "Due") : bn ? "দেনা" : "Payable",
+                            ship: [r.ship_name, r.ship_phone, r.ship_address].filter(Boolean).join(", ") || null,
+                          },
+                          lang,
+                        )}
+                        phones={phoneList([
+                          { label: partyLabel, phone: r.phone },
+                          { label: bn ? "প্রাপক" : "Recipient", phone: r.ship_phone },
+                        ])}
+                      />
                     )}
                   </td>
                 </tr>

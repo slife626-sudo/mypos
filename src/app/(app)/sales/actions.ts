@@ -16,6 +16,7 @@ import { canUseWarehouse, nextIds } from "@/lib/docs";
 import { docMsg, parseDocPayload, type ParsedDoc } from "@/lib/doc-input";
 import { asBatch, parseReturnPayload, partyExists, returnedSoFar } from "@/lib/doc-actions";
 import { getT } from "@/lib/i18n";
+import { normShip, readShipForm } from "@/lib/shipping";
 import type { ActionState } from "@/components/DocEditor";
 
 const M = {
@@ -78,6 +79,7 @@ export async function createSale(_prev: ActionState, fd: FormData): Promise<Acti
         paid: d.paid,
         paymentMethod: d.paymentMethod,
         note: d.note,
+        ...readShipForm(fd),
         createdBy: user.id,
       }),
       ...(await lineAndStockOps(id, d)),
@@ -104,7 +106,7 @@ function shortMsg(short: Shortage[], lang: "bn" | "en") {
 /** ড্রাফট সেভ (নতুন বা আগেরটা আপডেট) — স্টক/হিসাবে কোনো প্রভাব নেই */
 export async function saveSaleDraft(input: { draftId: number | null; data: unknown }): Promise<{ ok: true; id: number } | { ok: false; error: string }> {
   const user = await requirePerm("sales.create");
-  const d = (input.data ?? {}) as { partyId?: unknown; note?: unknown; lines?: unknown[]; total?: unknown; source?: unknown; contact?: unknown };
+  const d = (input.data ?? {}) as { partyId?: unknown; note?: unknown; lines?: unknown[]; total?: unknown; source?: unknown; contact?: unknown; ship?: unknown };
   const lines = Array.isArray(d.lines) ? d.lines : [];
   if (!lines.length) return { ok: false, error: "অন্তত একটা আইটেম যোগ করুন" };
   const json = JSON.stringify(input.data);
@@ -119,7 +121,7 @@ export async function saveSaleDraft(input: { draftId: number | null; data: unkno
     total: (Math.round((Number(d.total) || 0) * 100) / 100).toFixed(2),
     note: String(d.note ?? "").slice(0, 500) || null,
     source,
-    contact: String(d.contact ?? "").trim().slice(0, 200) || null,
+    contact: String(d.contact ?? "").trim().slice(0, 200) || shipContact(d) || null,
     createdBy: user.id,
     updatedAt: new Date(),
   };
@@ -134,6 +136,13 @@ export async function saveSaleDraft(input: { draftId: number | null; data: unkno
   }
   revalidatePath("/sales/drafts");
   return { ok: true, id };
+}
+
+/** ড্রাফটে যোগাযোগ খালি হলে শিপিংয়ের প্রাপক থেকে */
+function shipContact(d: { ship?: unknown }) {
+  const v = normShip(d.ship);
+  if (!v.on) return "";
+  return [v.name, v.phone, v.address].filter(Boolean).join(", ").slice(0, 200);
 }
 
 export async function deleteSaleDraft(fd: FormData) {
@@ -185,6 +194,7 @@ export async function updateSale(id: number, _prev: ActionState, fd: FormData): 
           paid: d.paid,
           paymentMethod: d.paymentMethod,
           note: d.note,
+          ...readShipForm(fd),
           updatedAt: new Date(),
         })
         .where(eq(sales.id, id)),

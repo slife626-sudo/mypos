@@ -6,6 +6,8 @@ import { ContactForm } from "@/components/ContactForm";
 import { emptyContact, type ContactInput } from "@/lib/contact-types";
 import { TIERS } from "@/lib/tiers";
 import { DRAFT_SOURCES } from "@/lib/draft-sources";
+import { EMPTY_SHIP, type ShipInfo } from "@/lib/shipping";
+import { ShipFields } from "@/components/ShipFields";
 
 export type DocMode = "sale" | "purchase" | "transfer" | "adjust";
 export type ActionState = { error?: string } | null;
@@ -56,6 +58,8 @@ export type EditorInitial = {
   /** ড্রাফট: অর্ডারের উৎস ও যোগাযোগ */
   draftSource?: string;
   contact?: string;
+  /** বিক্রয়: শিপিং / প্রাপক ও প্রেরক */
+  ship?: ShipInfo;
   lines: EditorLine[];
 };
 
@@ -139,6 +143,7 @@ export function DocEditor({
   const [paidTouched, setPaidTouched] = useState(mode === "sale" || Boolean(initial.paid && initial.lines.length));
   const [method, setMethod] = useState(initial.paymentMethod ?? "cash");
   const [note, setNote] = useState(initial.note ?? "");
+  const [ship, setShip] = useState<ShipInfo>(initial.ship ?? EMPTY_SHIP);
   const [adjustKind, setAdjustKind] = useState<"opening" | "adjust">(initial.adjustKind ?? "adjust");
   const [lines, setLines] = useState<EditorLine[]>(initial.lines);
   const [lineWh, setLineWh] = useState<number | null>(initial.warehouseId ?? warehouses[0]?.id ?? null);
@@ -352,6 +357,7 @@ export function DocEditor({
           total: grand,
           source: draftSource || (shortLines.length ? "stock" : "manual"),
           contact,
+          ship,
           lines: lines.map((l) => ({ ...l, stock: null })),
         },
       });
@@ -432,6 +438,7 @@ export function DocEditor({
       <div className={hasMoney ? "grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]" : ""}>
       <div className="min-w-0 space-y-4">
       <input type="hidden" name="payload" value={payload} />
+      {mode === "sale" && <input type="hidden" name="ship" value={JSON.stringify(ship)} />}
 
       {state?.error && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{state.error}</p>}
 
@@ -646,6 +653,9 @@ export function DocEditor({
         </table>
       </div>
       )}
+
+      {/* শিপিং / প্রাপক (বিক্রয়) */}
+      {mode === "sale" && <ShipFields value={ship} onChange={setShip} lang={lang} />}
 
       {/* নোট */}
       <div className="card">

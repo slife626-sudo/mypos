@@ -1,3 +1,4 @@
+import { purchaseShare } from "@/lib/share";
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -120,6 +121,7 @@ export default async function PrintPurchase({ params, searchParams }: { params: 
     <PrintBar
       auto={sp.auto === "1"}
       lang={lang}
+      share={sp.auto === "1" ? null : await purchaseShare(id, lang)}
       links={[
         { href: `/print/purchase/${id}?size=pos`, label: bn ? "🧾 রিসিট (৮০ মিমি)" : "🧾 Receipt (80mm)", active: size === "pos" },
         { href: `/print/purchase/${id}?size=a4`, label: bn ? "📄 ক্রয় চালান (A4)" : "📄 Purchase invoice (A4)", active: size === "a4" },

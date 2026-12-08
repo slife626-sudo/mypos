@@ -1,3 +1,4 @@
+import { voucherShare } from "@/lib/share";
 import { notFound } from "next/navigation";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -185,6 +186,7 @@ export default async function PrintVoucher({
     <PrintBar
       auto={sp.auto === "1"}
       lang={lang}
+      share={sp.auto === "1" ? null : await voucherShare(id, lang)}
       links={[
         { href: q({ size: "pos" }), label: bn ? "🧾 রিসিট (৮০ মিমি)" : "🧾 Receipt (80mm)", active: size === "pos" },
         { href: q({ size: "a4" }), label: bn ? "📄 A4 রশিদ" : "📄 A4 receipt", active: size === "a4" },
