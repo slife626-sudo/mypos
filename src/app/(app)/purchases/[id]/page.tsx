@@ -8,7 +8,7 @@ import { prettyQty } from "@/lib/amount";
 import { docNo, fmtDate, itemInfo } from "@/lib/docs";
 import { getT, money } from "@/lib/i18n";
 import { Flash } from "@/components/Flash";
-import { PrintButton } from "@/components/PrintButton";
+import { PurchasePrintActions } from "@/components/print/PurchasePrintActions";
 
 export default async function PurchaseView({
   params,
@@ -47,15 +47,17 @@ export default async function PurchaseView({
       <div className="no-print flex flex-wrap items-center gap-2">
         <Link href="/purchases" className="text-sm text-brand hover:underline">← {bn ? "ক্রয় তালিকা" : "Purchases"}</Link>
         <div className="ml-auto flex gap-2">
-          <PrintButton label={bn ? "প্রিন্ট" : "Print"} />
           {user.perms.has("purchases.return") && (
             <Link href={`/purchases/${id}/return`} className="btn-outline">{bn ? "সাপ্লায়ারকে ফেরত" : "Return to supplier"}</Link>
           )}
         </div>
       </div>
-      <div className="no-print">
-        <Flash ok={ok} />
-      </div>
+      {sp.ok !== "saved" && (
+        <div className="no-print">
+          <Flash ok={ok} />
+        </div>
+      )}
+      {p.status === "posted" && <PurchasePrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} />}
 
       <div className="card space-y-5">
         <div className="flex flex-wrap justify-between gap-4">
