@@ -445,6 +445,24 @@ export const saleReturnLines = pgTable(
   (t) => [index("sale_return_lines_return_idx").on(t.returnId), index("sale_return_lines_line_idx").on(t.saleLineId)],
 );
 
+/** বিক্রয়ের ড্রাফট (স্টক না থাকলে রেখে দেওয়া ভাউচার) — sql/sale-drafts.sql */
+export const saleDrafts = pgTable(
+  "sale_drafts",
+  {
+    id: serial("id").primaryKey(),
+    warehouseId: integer("warehouse_id").references(() => warehouses.id, { onDelete: "set null" }),
+    customerId: integer("customer_id").references(() => customers.id, { onDelete: "set null" }),
+    /** এডিটরের পুরো অবস্থা (হেডার + লাইন) */
+    data: jsonb("data").notNull(),
+    itemCount: integer("item_count").default(0).notNull(),
+    total: numeric("total", { precision: 14, scale: 2 }).default("0").notNull(),
+    note: text("note"),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps(),
+  },
+  (t) => [index("sale_drafts_wh_idx").on(t.warehouseId)],
+);
+
 export const purchases = pgTable(
   "purchases",
   {

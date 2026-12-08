@@ -5,7 +5,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { BatchItem } from "drizzle-orm/batch";
 import { db } from "@/db";
-import { saleLines, saleReturnLines, saleReturns, sales, stockMovements } from "@/db/schema";
+import { saleDrafts, saleLines, saleReturnLines, saleReturns, sales, stockMovements } from "@/db/schema";
+import { stockShortages, type Shortage } from "@/lib/stock-check";
 import { requirePerm } from "@/lib/auth";
 import { moneyStr, parseMoney } from "@/lib/amount";
 import { saleChargeLeft } from "@/lib/sale-return";
@@ -57,8 +58,11 @@ export async function createSale(_prev: ActionState, fd: FormData): Promise<Acti
   const d = parsed.doc;
   if (!(await canUseWarehouse(user, d.warehouseId))) return { error: docMsg("whAccess", lang) };
   if (!(await partyExists("customer", d.partyId))) return { error: M.customer[lang] };
+  const short = await stockShortages(d.lines, d.warehouseId);
+  if (short.length) return { error: shortMsg(short, lang) };
 
   const [id] = await nextIds("sales");
+  const draftId = Number(fd.get("draftId")) || 0;
   await db.batch(
     asBatch([
       db.insert(sales).values({
@@ -76,10 +80,65 @@ export async function createSale(_prev: ActionState, fd: FormData): Promise<Acti
         createdBy: user.id,
       }),
       ...(await lineAndStockOps(id, d)),
+      // ড্রাফট থেকে এলে ড্রাফটটা মুছে যায়
+      ...(draftId ? [db.delete(saleDrafts).where(eq(saleDrafts.id, draftId))] : []),
     ]),
   );
   revalidatePath("/sales");
+  revalidatePath("/sales/drafts");
   redirect(`/sales/${id}?ok=saved`);
+}
+
+/** স্টক কম থাকলে কোন বই কত আছে / কত লাগবে */
+function shortMsg(short: Shortage[], lang: "bn" | "en") {
+  const list = short
+    .slice(0, 8)
+    .map((x) => (lang === "bn" ? `"${x.name}" (আছে ${Number(x.have)}, লাগবে ${Number(x.need)})` : `"${x.name}" (have ${Number(x.have)}, need ${Number(x.need)})`))
+    .join(", ");
+  return lang === "bn"
+    ? `স্টকে নেই/কম: ${list}${short.length > 8 ? ` … আরও ${short.length - 8}টি` : ""}। স্টক ঠিক করে আবার চেষ্টা করুন, অথবা ড্রাফট হিসেবে সেভ করুন।`
+    : `Not enough stock: ${list}${short.length > 8 ? ` … ${short.length - 8} more` : ""}. Fix stock and retry, or save as draft.`;
+}
+
+/** ড্রাফট সেভ (নতুন বা আগেরটা আপডেট) — স্টক/হিসাবে কোনো প্রভাব নেই */
+export async function saveSaleDraft(input: { draftId: number | null; data: unknown }): Promise<{ ok: true; id: number } | { ok: false; error: string }> {
+  const user = await requirePerm("sales.create");
+  const d = (input.data ?? {}) as { warehouseId?: unknown; partyId?: unknown; note?: unknown; lines?: { qty?: unknown; price?: unknown; discount?: unknown }[]; total?: unknown };
+  const lines = Array.isArray(d.lines) ? d.lines : [];
+  if (!lines.length) return { ok: false, error: "অন্তত একটা আইটেম যোগ করুন" };
+  const json = JSON.stringify(input.data);
+  if (json.length > 500_000) return { ok: false, error: "ড্রাফট অনেক বড়" };
+  const wh = Number(d.warehouseId) || null;
+  if (wh && !(await canUseWarehouse(user, wh))) return { ok: false, error: "এই ওয়্যারহাউসে কাজ করার অনুমতি নেই" };
+  const values = {
+    warehouseId: wh,
+    customerId: Number(d.partyId) || null,
+    data: JSON.parse(json),
+    itemCount: lines.length,
+    total: (Math.round((Number(d.total) || 0) * 100) / 100).toFixed(2),
+    note: String(d.note ?? "").slice(0, 500) || null,
+    createdBy: user.id,
+    updatedAt: new Date(),
+  };
+  let id = Number(input.draftId) || 0;
+  if (id) {
+    const r = await db.update(saleDrafts).set(values).where(eq(saleDrafts.id, id)).returning({ id: saleDrafts.id });
+    if (!r.length) id = 0;
+  }
+  if (!id) {
+    const [r] = await db.insert(saleDrafts).values(values).returning({ id: saleDrafts.id });
+    id = r.id;
+  }
+  revalidatePath("/sales/drafts");
+  return { ok: true, id };
+}
+
+export async function deleteSaleDraft(fd: FormData) {
+  await requirePerm("sales.create");
+  const id = Number(fd.get("id"));
+  if (Number.isInteger(id) && id > 0) await db.delete(saleDrafts).where(eq(saleDrafts.id, id));
+  revalidatePath("/sales/drafts");
+  redirect("/sales/drafts?ok=deleted");
 }
 
 async function loadEditable(id: number, lang: "bn" | "en") {
@@ -104,6 +163,9 @@ export async function updateSale(id: number, _prev: ActionState, fd: FormData): 
   const d = parsed.doc;
   if (!(await canUseWarehouse(user, d.warehouseId))) return { error: docMsg("whAccess", lang) };
   if (!(await partyExists("customer", d.partyId))) return { error: M.customer[lang] };
+  // এই ইনভয়েসের আগের স্টক-কমানো বাদ দিয়ে যাচাই
+  const short = await stockShortages(d.lines, d.warehouseId, { refType: "sale", refId: id });
+  if (short.length) return { error: shortMsg(short, lang) };
 
   await db.batch(
     asBatch([

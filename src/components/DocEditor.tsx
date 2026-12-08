@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useRef, useState } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type { ItemHit } from "@/lib/item-hit";
 import { ContactForm } from "@/components/ContactForm";
 import { emptyContact, type ContactInput } from "@/lib/contact-types";
@@ -50,8 +50,13 @@ export type EditorInitial = {
   paymentMethod?: string;
   note?: string;
   adjustKind?: "opening" | "adjust";
+  /** বিক্রয়: পুরো ভাউচারের প্রাইস লিস্ট */
+  priceTier?: string;
   lines: EditorLine[];
 };
+
+/** ড্রাফট সেভের সার্ভার অ্যাকশন */
+export type DraftSaver = (input: { draftId: number | null; data: unknown }) => Promise<{ ok: true; id: number } | { ok: false; error: string }>;
 
 const L = {
   bn: {
@@ -97,6 +102,8 @@ export function DocEditor({
   warehouses,
   parties = [],
   initial,
+  saveDraft,
+  draftId,
 }: {
   mode: DocMode;
   lang: "bn" | "en";
@@ -104,6 +111,9 @@ export function DocEditor({
   warehouses: Opt[];
   parties?: PartyOpt[];
   initial: EditorInitial;
+  /** দিলে "ড্রাফট সেভ" বোতাম আসে (নতুন বিক্রয়) */
+  saveDraft?: DraftSaver;
+  draftId?: number | null;
 }) {
   const t = L[lang];
   const [state, formAction, pending] = useActionState(action, null);
@@ -128,14 +138,20 @@ export function DocEditor({
 
   const hasMoney = mode === "sale" || mode === "purchase";
   // কাস্টমারের ডিফল্ট দামের ক্যাটাগরি → প্রতিটা লাইনের ছাড়
-  const tier = mode === "sale" ? (partyList.find((p) => p.id === partyId)?.priceTier ?? "") : "";
-  const tierRef = useRef(tier);
+  // পুরো ভাউচারের একটাই প্রাইস লিস্ট — কাস্টমার বাছাই করলে তার ডিফল্ট, চাইলে হাতে বদলানো যায়
+  const custTier = mode === "sale" ? (partyList.find((p) => p.id === partyId)?.priceTier ?? "") : "";
+  const [docTier, setDocTier] = useState<string>(initial.priceTier ?? custTier);
+  const tier = docTier;
+  const applyTier = (k: string) => {
+    setDocTier(k);
+    setLines((ls) => ls.map((l) => ({ ...withTier(l, k), pct: undefined })));
+  };
+  const custRef = useRef(custTier);
   useEffect(() => {
-    if (tierRef.current === tier) return;
-    tierRef.current = tier;
-    // কাস্টমার বদলালে হাতে বদলানো হয়নি এমন লাইনের ছাড় নতুন ক্যাটাগরিতে
-    setLines((ls) => ls.map((l) => (l.discAuto || (!l.tier && n(l.discount) === 0) ? withTier(l, tier) : l)));
-  }, [tier]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (custRef.current === custTier) return;
+    custRef.current = custTier;
+    applyTier(custTier);
+  }, [custTier]); // eslint-disable-line react-hooks/exhaustive-deps
   const hasPrice = mode !== "transfer";
   const showStock = mode === "sale" || mode === "transfer" || mode === "adjust";
 
@@ -274,11 +290,79 @@ export function DocEditor({
 
   const due = grand - n(paid);
 
+  /* ───── স্টক যাচাই, রিফ্রেশ ও ড্রাফট (বিক্রয়) ───── */
+  const shortLines = mode === "sale" ? lines.filter((l) => l.stock !== null && n(l.qty) > n(l.stock)) : [];
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshedAt, setRefreshedAt] = useState<string>("");
+  const refreshStock = async () => {
+    if (!lines.length || !warehouseId) return;
+    setRefreshing(true);
+    try {
+      const r = await fetch(`/api/items/stock?wh=${warehouseId}&ids=${lines.map((l) => l.itemId).join(",")}`, { cache: "no-store" });
+      const j: { stock?: Record<string, string | null> } = r.ok ? await r.json() : {};
+      setLines((ls) => ls.map((l) => (j.stock && String(l.itemId) in j.stock ? { ...l, stock: j.stock[String(l.itemId)] ?? null } : l)));
+      setRefreshedAt(new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" }));
+    } finally {
+      setRefreshing(false);
+    }
+  };
+  // ড্রাফট খুললে সাথে সাথে বর্তমান স্টক
+  useEffect(() => {
+    if (draftId) void refreshStock();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const [curDraft, setCurDraft] = useState<number | null>(draftId ?? null);
+  const [draftMsg, setDraftMsg] = useState("");
+  const [draftPending, startDraft] = useTransition();
+  const doSaveDraft = () => {
+    if (!saveDraft || !lines.length) return;
+    startDraft(async () => {
+      const r = await saveDraft({
+        draftId: curDraft,
+        data: { docDate, warehouseId, partyId, discount, discPct, serviceCharge: charge, paid, paymentMethod: method, note, priceTier: docTier, total: grand, lines },
+      });
+      if (r.ok) {
+        setCurDraft(r.id);
+        setDraftMsg(lang === "bn" ? `ড্রাফট #${r.id} সেভ হয়েছে — পরে "বিক্রয় → ড্রাফট" থেকে খুলে সম্পন্ন করতে পারবেন` : `Draft #${r.id} saved — open it later from Sales → Drafts`);
+      } else setDraftMsg(r.error);
+    });
+  };
+
+  const blocked = shortLines.length > 0;
   const saveBtn = (
-    <div className={hasMoney ? "" : "flex justify-end"}>
-      <button disabled={pending || lines.length === 0} className={`btn-primary py-2.5 text-base disabled:opacity-50 ${hasMoney ? "w-full justify-center" : "px-6"}`}>
+    <div className={hasMoney ? "space-y-2" : "flex justify-end"}>
+      {curDraft && <input type="hidden" name="draftId" value={curDraft} />}
+      {blocked && (
+        <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">
+          <div className="font-semibold">⚠ {lang === "bn" ? `${shortLines.length}টি বই স্টকে নেই বা কম — ভাউচার সেভ হবে না` : `${shortLines.length} item(s) out of stock — cannot save`}</div>
+          <ul className="mt-1 list-disc pl-5 text-xs">
+            {shortLines.slice(0, 6).map((l) => (
+              <li key={l.itemId}>
+                {l.name} — {lang === "bn" ? "আছে" : "have"} {Number(l.stock)}, {lang === "bn" ? "লাগবে" : "need"} {n(l.qty)}
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2 text-xs">
+            {lang === "bn"
+              ? "অন্য ট্যাবে স্টক ঠিক করে (ক্রয়/ট্রান্সফার/সমন্বয়) এখানে ⟳ চাপুন, অথবা ড্রাফট হিসেবে রেখে দিন।"
+              : "Fix stock in another tab and press ⟳ here, or keep it as a draft."}
+          </div>
+        </div>
+      )}
+      <button disabled={pending || lines.length === 0 || blocked} className={`btn-primary py-2.5 text-base disabled:opacity-50 ${hasMoney ? "w-full justify-center" : "px-6"}`}>
         {pending ? t.saving : t.save}
       </button>
+      {saveDraft && lines.length > 0 && (
+        <button
+          type="button"
+          onClick={doSaveDraft}
+          disabled={draftPending || pending}
+          className={`w-full justify-center py-2 ${blocked ? "btn-primary bg-amber-600 hover:bg-amber-700" : "btn-outline"}`}
+        >
+          {draftPending ? (lang === "bn" ? "সেভ হচ্ছে…" : "Saving…") : curDraft ? (lang === "bn" ? `💾 ড্রাফট #${curDraft} আপডেট` : `💾 Update draft #${curDraft}`) : lang === "bn" ? "💾 ড্রাফট হিসেবে সেভ" : "💾 Save as draft"}
+        </button>
+      )}
+      {draftMsg && <p className="rounded bg-amber-50 p-2 text-xs text-amber-900">{draftMsg}</p>}
     </div>
   );
 
@@ -327,6 +411,24 @@ export function DocEditor({
         {hasMoney && (
           <div className={mode === "sale" ? "md:col-span-8" : "md:col-span-6"}>
             <PartyPicker
+              rightSlot={
+                mode === "sale" ? (
+                  <select
+                    value={docTier}
+                    onChange={(e) => applyTier(e.target.value)}
+                    title={lang === "bn" ? "প্রাইস লিস্ট — সব আইটেমে প্রযোজ্য" : "Price list — applies to all items"}
+                    className={`input ${docTier ? "border-blue-300 bg-blue-50 font-semibold text-blue-800" : ""}`}
+                  >
+                    <option value="">{lang === "bn" ? "প্রাইস লিস্ট: নেই (মুদ্রিত মূল্য)" : "Price list: none (MRP)"}</option>
+                    {TIERS.map((x) => (
+                      <option key={x.key} value={x.key}>
+                        {lang === "bn" ? "প্রাইস লিস্ট: " : "Price list: "}
+                        {x.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : undefined
+              }
               kind={mode === "sale" ? "customer" : "supplier"}
               lang={lang}
               parties={partyList}
@@ -393,6 +495,9 @@ export function DocEditor({
           setLines={setLines}
           setLine={setLine}
           lineTotal={lineTotal}
+          onRefresh={refreshStock}
+          refreshing={refreshing}
+          refreshedAt={refreshedAt}
         />
       ) : (
       <div className="card overflow-x-auto p-0">
@@ -608,6 +713,7 @@ const last10 = (s: string | null | undefined) => (s ?? "").replace(/\D/g, "").sl
 
 /** কাস্টমার/সাপ্লায়ার বাছাই: খোঁজা + নতুন যোগ + মোবাইল দিয়ে পূর্বের জের */
 function PartyPicker({
+  rightSlot,
   kind,
   lang,
   parties,
@@ -616,6 +722,7 @@ function PartyPicker({
   onAdded,
   due,
 }: {
+  rightSlot?: React.ReactNode;
   kind: "customer" | "supplier";
   lang: "bn" | "en";
   parties: PartyOpt[];
@@ -755,11 +862,13 @@ function PartyPicker({
           )}
         </div>
 
-        {/* সাধারণ কাস্টমার / বাছাই করা */}
-        <select value={partyId ?? ""} onChange={(e) => pick(parties.find((p) => p.id === Number(e.target.value)) ?? null)} className="input">
-          <option value="">{cust ? t.walkIn : t.noSupplier}</option>
-          {sel && <option value={sel.id}>{sel.name}</option>}
-        </select>
+        {/* বিক্রয়: প্রাইস লিস্ট; ক্রয়: বাছাই করা সাপ্লায়ার */}
+        {rightSlot ?? (
+          <select value={partyId ?? ""} onChange={(e) => pick(parties.find((p) => p.id === Number(e.target.value)) ?? null)} className="input">
+            <option value="">{cust ? t.walkIn : t.noSupplier}</option>
+            {sel && <option value={sel.id}>{sel.name}</option>}
+          </select>
+        )}
 
       </div>
       {(note || (cust && sel?.priceTier)) && (
@@ -879,6 +988,9 @@ function MoneyLines({
   setLines,
   setLine,
   lineTotal,
+  onRefresh,
+  refreshing,
+  refreshedAt,
 }: {
   mode: DocMode;
   lang: "bn" | "en";
@@ -886,6 +998,9 @@ function MoneyLines({
   setLines: React.Dispatch<React.SetStateAction<EditorLine[]>>;
   setLine: (i: number, patch: Partial<EditorLine>) => void;
   lineTotal: (l: EditorLine) => number;
+  onRefresh: () => void;
+  refreshing: boolean;
+  refreshedAt: string;
 }) {
   const bn = lang === "bn";
   const sale = mode === "sale";
@@ -915,7 +1030,18 @@ function MoneyLines({
             <th className="w-28">{bn ? "ছাড় (%)" : "Discount(%)"}</th>
             <th className="w-36">{bn ? "মন্তব্য" : "Remarks"}</th>
             <th className="w-28 text-right">{bn ? "টাকা" : "Amount"}</th>
-            <th className="w-24 text-center">{bn ? "অ্যাকশন" : "Actions"}</th>
+            <th className="w-24 text-center">
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={refreshing || !lines.length}
+                title={(bn ? "স্টক রিফ্রেশ — অন্য ট্যাবে স্টক ঠিক করার পর চাপুন" : "Refresh stock") + (refreshedAt ? ` (${refreshedAt})` : "")}
+                className="inline-flex items-center gap-1 rounded border border-white/30 px-1.5 py-0.5 text-[12px] font-normal hover:bg-white/10 disabled:opacity-40"
+              >
+                <span className={refreshing ? "inline-block animate-spin" : "inline-block"}>⟳</span>
+                {bn ? "স্টক" : "Stock"}
+              </button>
+            </th>
           </tr>
         </thead>
         <tbody className="divide-y divide-gray-100 align-top [&_td]:px-2.5 [&_td]:py-2">
@@ -982,20 +1108,8 @@ function MoneyLines({
                     className={`${inp} text-right ${l.tier && l.discAuto ? "border-blue-300 bg-blue-50" : ""}`}
                     onValue={(v) => setLine(i, { pct: v, tier: "", discAuto: false })}
                   />
-                  {sale && (
-                    <select
-                      value={l.tier ?? ""}
-                      onChange={(e) => setLines((ls) => ls.map((x, j) => (j === i ? { ...withTier(x, e.target.value), pct: undefined } : x)))}
-                      className={`mt-1 w-full rounded border border-gray-200 bg-white px-1 py-0.5 text-[11px] ${l.tier ? "font-semibold text-blue-700" : "text-gray-500"}`}
-                      title={bn ? "দামের ক্যাটাগরি" : "Price category"}
-                    >
-                      <option value="">{bn ? "ক্যাটাগরি —" : "Category —"}</option>
-                      {TIERS.map((x) => (
-                        <option key={x.key} value={x.key}>
-                          {x.label} ({tierPct(l, x.key)}%)
-                        </option>
-                      ))}
-                    </select>
+                  {l.tier && l.discAuto && (
+                    <div className="mt-0.5 text-right text-[10px] text-blue-600">{TIERS.find((x) => x.key === l.tier)?.label}</div>
                   )}
                 </td>
                 <td>

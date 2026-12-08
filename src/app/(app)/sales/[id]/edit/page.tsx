@@ -66,6 +66,7 @@ export default async function EditSale({ params }: { params: Promise<{ id: strin
           paid: String(Number(s.paid)),
           paymentMethod: s.paymentMethod,
           note: s.note ?? "",
+          priceTier: lines.find((l) => l.priceTier)?.priceTier ?? "",
           lines: lines.map((l) => {
             const it = info.get(l.itemId);
             return {

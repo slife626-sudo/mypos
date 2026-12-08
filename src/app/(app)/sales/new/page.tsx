@@ -1,29 +1,73 @@
+import Link from "next/link";
+import { eq, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { saleDrafts } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { partyOptionsWithBalance } from "@/lib/accounting";
 import { allowedWarehouses, todayDhaka } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
-import { DocEditor } from "@/components/DocEditor";
+import { DocEditor, type EditorInitial } from "@/components/DocEditor";
 import { NoWarehouse } from "@/components/NoWarehouse";
-import { createSale } from "../actions";
+import { createSale, saveSaleDraft } from "../actions";
 
 export const metadata = { title: "New sale" };
 
-export default async function NewSale() {
+export default async function NewSale({ searchParams }: { searchParams: Promise<{ draft?: string }> }) {
   const user = await requirePerm("sales.create");
   const { lang } = await getT();
-  const [warehouses, parties] = await Promise.all([allowedWarehouses(user), partyOptionsWithBalance("customer")]);
+  const bn = lang === "bn";
+  const sp = await searchParams;
+  const [warehouses, parties, cnt] = await Promise.all([
+    allowedWarehouses(user),
+    partyOptionsWithBalance("customer"),
+    db.execute(sql`select count(*)::int as n from sale_drafts`),
+  ]);
   if (!warehouses.length) return <NoWarehouse lang={lang} />;
+  const drafts = Number((cnt.rows[0] as { n: number }).n);
+
+  // ড্রাফট খোলা হলে তার সংরক্ষিত অবস্থা
+  const draftId = Number(sp.draft) || null;
+  let initial: EditorInitial = { docDate: todayDhaka(), warehouseId: warehouses[0].id, lines: [] };
+  let draftNote = "";
+  if (draftId) {
+    const [d] = await db.select().from(saleDrafts).where(eq(saleDrafts.id, draftId));
+    if (d) {
+      const x = d.data as Partial<EditorInitial> & { priceTier?: string };
+      initial = {
+        docDate: todayDhaka(),
+        warehouseId: warehouses.some((w) => w.id === x.warehouseId) ? (x.warehouseId ?? warehouses[0].id) : warehouses[0].id,
+        partyId: x.partyId ?? null,
+        discount: x.discount ?? "0",
+        serviceCharge: x.serviceCharge ?? "0",
+        paid: x.paid ?? "0",
+        paymentMethod: x.paymentMethod ?? "cash",
+        note: x.note ?? "",
+        priceTier: x.priceTier ?? "",
+        lines: Array.isArray(x.lines) ? x.lines : [],
+      };
+      draftNote = bn ? `ড্রাফট #${d.id} খোলা হয়েছে — স্টক ঠিক থাকলে সেভ করুন, ড্রাফটটা নিজে থেকে মুছে যাবে।` : `Draft #${d.id} opened — save when stock is available; the draft is removed automatically.`;
+    }
+  }
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-bold">{lang === "bn" ? "নতুন বিক্রয়" : "New sale"}</h1>
+      <div className="flex flex-wrap items-center gap-2">
+        <h1 className="text-xl font-bold">{bn ? "নতুন বিক্রয়" : "New sale"}</h1>
+        <Link href="/sales/drafts" className="ml-auto rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-sm text-amber-800 hover:bg-amber-100">
+          💾 {bn ? "ড্রাফট" : "Drafts"} {drafts > 0 && <b>({drafts})</b>}
+        </Link>
+      </div>
+      {draftNote && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{draftNote}</p>}
       <DocEditor
+        key={draftId ?? "new"}
         mode="sale"
         lang={lang}
         action={createSale}
         warehouses={warehouses}
         parties={parties}
-        initial={{ docDate: todayDhaka(), warehouseId: warehouses[0].id, lines: [] }}
+        initial={initial}
+        saveDraft={saveSaleDraft}
+        draftId={draftId && draftNote ? draftId : null}
       />
     </div>
   );
