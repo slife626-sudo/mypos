@@ -10,6 +10,6 @@ export function range(sp: { from?: string; to?: string }) {
   };
 }
 
-export const fmt = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const fmt = (v: number) => (Math.round(v * 100) / 100 || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** ঋণাত্মক হলে বন্ধনীতে */
 export const fmtSigned = (v: number) => (Math.round(v * 100) < 0 ? `(${fmt(-v)})` : fmt(v));

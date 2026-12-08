@@ -21,10 +21,12 @@ export default async function ProfitLoss({ searchParams }: { searchParams: Promi
 
   const sales = k("sales") ? inc(k("sales")!) : 0;
   const returns = k("sales_return") ? -inc(k("sales_return")!) : 0;
-  const netSales = sales - returns;
+  // বিক্রয় ছাড় (লাইনের ছাড়, অতিরিক্ত ছাড়, আদায়ে ছাড়) বিক্রয় থেকে বাদ — অন্যান্য আয়ে নয়
+  const disc = k("sales_discount") ? -inc(k("sales_discount")!) : 0;
+  const netSales = sales - returns - disc;
   const cogs = k("cogs") ? exp(k("cogs")!) : 0;
   const gross = netSales - cogs;
-  const otherInc = rows.filter((r) => r.type === "income" && !["sales", "sales_return"].includes(r.sys_key ?? "") && inc(r) !== 0);
+  const otherInc = rows.filter((r) => r.type === "income" && !["sales", "sales_return", "sales_discount"].includes(r.sys_key ?? "") && inc(r) !== 0);
   const expenses = rows.filter((r) => r.type === "expense" && r.sys_key !== "cogs" && exp(r) !== 0);
   const otherTotal = otherInc.reduce((a, r) => a + inc(r), 0);
   const expTotal = expenses.reduce((a, r) => a + exp(r), 0);
@@ -40,7 +42,7 @@ export default async function ProfitLoss({ searchParams }: { searchParams: Promi
   );
 
   return (
-    <div className="space-y-4">
+    <div className="mx-auto w-full max-w-3xl space-y-4 print:max-w-none">
       <ReportHead title={bn ? "লাভ-ক্ষতির হিসাব" : "Profit & Loss"} sub={`${fmtDate(from, lang)} — ${fmtDate(to, lang)}`} action="/reports/profit-loss" lang={lang}>
         <Field label={bn ? "থেকে" : "From"}>
           <input type="date" name="from" defaultValue={from} className="input" />
@@ -49,11 +51,14 @@ export default async function ProfitLoss({ searchParams }: { searchParams: Promi
           <input type="date" name="to" defaultValue={to} className="input" />
         </Field>
       </ReportHead>
-      <div className="card max-w-2xl p-0">
+      <div className="card p-0">
         <table className="data-table">
           <tbody>
             <Row label={bn ? "বিক্রয়" : "Sales"} v={sales} href={k("sales") ? led(k("sales")!) : undefined} />
             <Row label={bn ? "বাদ: বিক্রয় ফেরত" : "Less: sales returns"} v={-returns} indent />
+            {Math.abs(disc) > 0.004 && (
+              <Row label={bn ? "বাদ: বিক্রয় ছাড়" : "Less: sales discount"} v={-disc} indent href={led(k("sales_discount")!)} />
+            )}
             <Row label={bn ? "নিট বিক্রয়" : "Net sales"} v={netSales} strong />
             <Row label={bn ? "বাদ: বিক্রিত মালের ক্রয়মূল্য" : "Less: cost of goods sold"} v={-cogs} indent href={k("cogs") ? led(k("cogs")!) : undefined} />
             <tr className="bg-gray-50 text-base font-bold">
