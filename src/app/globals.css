@@ -48,6 +48,36 @@
   .no-print {
     display: none !important;
   }
+  /* লম্বা টেবিল কয়েক পাতায় গেলে প্রতিটা পাতায় কলামের শিরোনাম আবার আসে */
+  thead {
+    display: table-header-group;
+  }
+  tfoot {
+    display: table-row-group;
+  }
+  tr,
+  td,
+  th {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  body {
+    background: #fff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  main {
+    padding: 0 !important;
+  }
+}
+@page {
+  size: A4;
+  margin: 12mm 10mm 14mm;
+  @bottom-right {
+    content: "পৃষ্ঠা " counter(page) " / " counter(pages);
+    font-size: 8pt;
+    color: #6b7280;
+  }
 }
 
 /* আইটেম তালিকা: Edit থেকে ফেরার পর সারি কিছুক্ষণ হলুদ */

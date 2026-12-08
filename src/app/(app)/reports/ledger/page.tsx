@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { asc } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, customers, suppliers } from "@/db/schema";
+import { accounts, companies, customers, suppliers } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { refLink } from "@/lib/accounting";
 import { docNo, fmtDate, isDate } from "@/lib/docs";
@@ -42,7 +42,11 @@ export default async function Ledger({ searchParams }: { searchParams: Promise<{
     accs[0];
   const { from, to } = range({ from: isDate(sp.from) ? sp.from : party ? "2000-01-01" : undefined, to: sp.to });
 
-  const accName = (a: (typeof accs)[number]) => `${a.code} — ${bn && a.nameBn ? a.nameBn : a.name}`;
+  // খাতের কোড ভেতরে কাজ করে, দেখানো হয় শুধু নাম
+  const accName = (a: (typeof accs)[number]) => (bn && a.nameBn ? a.nameBn : a.name);
+  const [co] = await db.select().from(companies).where(eq(companies.active, true)).orderBy(asc(companies.id)).limit(1);
+  const coName = co ? (bn && co.nameBn ? co.nameBn : co.name) : "MY ERP";
+  const printedAt = new Intl.DateTimeFormat(bn ? "bn-BD" : "en-GB", { timeZone: "Asia/Dhaka", dateStyle: "medium", timeStyle: "short" }).format(new Date());
   const sign = debitNature(acc.type) ? 1 : -1;
   const { opening, lines } = await accountLedger(acc.id, from, to, party ? { kind: party.k, id: party.id } : undefined);
 
@@ -101,8 +105,45 @@ export default async function Ledger({ searchParams }: { searchParams: Promise<{
         </div>
       </form>
 
-      <div className="rounded-[10px] border border-gray-200 bg-white px-[1.1rem] pt-4 pb-2">
-        <div className="flex flex-wrap items-start justify-between gap-4 pb-3">
+      <div className="rounded-[10px] border border-gray-200 bg-white px-[1.1rem] pt-4 pb-2 print:rounded-none print:border-0 print:p-0">
+        {/* প্রিন্টের লেটারহেড */}
+        <div className="hidden print:block">
+          <div className="flex items-end justify-between gap-6 border-b-2 border-gray-900 pb-2">
+            <div>
+              <div className="text-[20pt] leading-tight font-bold tracking-wide text-gray-900">{coName}</div>
+              {(co?.address || co?.phone) && <div className="mt-0.5 text-[9pt] text-gray-600">{[co?.address, co?.phone].filter(Boolean).join(" · ")}</div>}
+            </div>
+            <div className="text-right">
+              <div className="text-[14pt] font-bold tracking-[.2em] text-gray-900 uppercase">{bn ? "লেজার" : "Ledger"}</div>
+              <div className="text-[8.5pt] text-gray-500">{bn ? "হিসাবের বিবরণী" : "Statement of account"}</div>
+            </div>
+          </div>
+          <div className="mt-3 mb-3 grid grid-cols-2 gap-4 border-b border-gray-300 pb-3 text-[9.5pt]">
+            <div>
+              <div className="text-[8pt] tracking-wide text-gray-500 uppercase">{bn ? "খাত" : "Account"}</div>
+              <div className="text-[12pt] font-bold text-gray-900">{accName(acc)}</div>
+              <div className="mt-1 text-gray-700">
+                {bn ? "সময়কাল: " : "Period: "}
+                <b>
+                  {fmtDate(from, lang)} – {fmtDate(to, lang)}
+                </b>
+              </div>
+            </div>
+            {party ? (
+              <div className="rounded border border-gray-300 px-3 py-2">
+                <div className="text-[8pt] tracking-wide text-gray-500 uppercase">{party.k === "customer" ? (bn ? "কাস্টমার" : "Customer") : bn ? "সাপ্লায়ার" : "Supplier"}</div>
+                <div className="text-[11pt] font-bold text-gray-900">{party.name}</div>
+                {meta.map((m) => (
+                  <div key={m} className="text-gray-700">{m}</div>
+                ))}
+              </div>
+            ) : (
+              <div />
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-start justify-between gap-4 pb-3 print:hidden">
           <div>
             <div className="text-[1.5rem] leading-tight font-bold text-gray-900">{accName(acc)}</div>
             <div className="mt-1 text-[.82rem] text-gray-500">
@@ -121,10 +162,10 @@ export default async function Ledger({ searchParams }: { searchParams: Promise<{
         <div className="flex justify-end pb-2">
           <RowSearch tableId="rpt" label={bn ? "খুঁজুন:" : "Search:"} />
         </div>
-        <div className="overflow-x-auto">
-          <table id="rpt" className="w-full text-[.9rem]">
+        <div className="overflow-x-auto print:overflow-visible">
+          <table id="rpt" className="w-full text-[.9rem] print:text-[9pt]">
             <thead>
-              <tr className="border-b border-gray-300 text-[.72rem] font-semibold tracking-[.03em] text-gray-500 [&_th]:px-[.6rem] [&_th]:py-2">
+              <tr className="border-b border-gray-300 text-[.72rem] font-semibold tracking-[.03em] text-gray-500 print:border-y-2 print:border-gray-800 print:text-gray-900 [&_th]:px-[.6rem] [&_th]:py-2">
                 <th className="text-left">{bn ? "তারিখ" : "Date"}</th>
                 <th className="text-left">{bn ? "রেফারেন্স" : "Reference"}</th>
                 <th className="text-left">{bn ? "বিবরণ" : "Particulars"}</th>
@@ -159,9 +200,7 @@ export default async function Ledger({ searchParams }: { searchParams: Promise<{
                   <td colSpan={6} className="py-6 text-center text-gray-500">{bn ? "এই সময়ে কোনো লেনদেন নেই" : "No transactions in this period"}</td>
                 </tr>
               )}
-            </tbody>
-            <tfoot>
-              <tr className="bg-gray-50 font-semibold [&_td]:px-[.6rem] [&_td]:py-2">
+              <tr className="bg-gray-50 font-semibold">
                 <td />
                 <td />
                 <td className="text-right text-gray-700">{bn ? "আগের জের (প্রারম্ভিক ব্যালান্স)" : "Opening Balance"}</td>
@@ -169,8 +208,15 @@ export default async function Ledger({ searchParams }: { searchParams: Promise<{
                 <td />
                 <td className="text-right tabular-nums">{fmtSigned(sign * opening)}</td>
               </tr>
-            </tfoot>
+            </tbody>
           </table>
+        </div>
+        <div className="mt-6 hidden justify-between border-t border-gray-300 pt-1 text-[8pt] text-gray-500 print:flex">
+          <span>
+            {bn ? "প্রিন্ট: " : "Printed: "}
+            {printedAt}
+          </span>
+          <span>MY ERP</span>
         </div>
         {lines.length === 5000 && <p className="py-2 text-xs text-gray-500">{bn ? "প্রথম ৫০০০টি লেনদেন দেখানো হচ্ছে — তারিখের সীমা ছোট করুন" : "Showing first 5000 lines — narrow the dates"}</p>}
       </div>
