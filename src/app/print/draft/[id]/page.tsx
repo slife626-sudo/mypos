@@ -6,6 +6,7 @@ import { requirePerm } from "@/lib/auth";
 import { getT } from "@/lib/i18n";
 import { DRAFT_SOURCES } from "@/lib/draft-sources";
 import { Barcode, PrintBar } from "@/components/print/PrintTools";
+import { A4Lines, A4Summary, A4_CSS, type A4Row } from "@/components/print/A4Lines";
 
 export const metadata = { title: "Print order / draft" };
 
@@ -47,6 +48,7 @@ export default async function PrintDraft({ params, searchParams }: { params: Pro
   const total = Math.max(0, sub - disc + chg);
   const paid = Number(data.paid) || 0;
   const qtySum = lines.reduce((a, l) => a + l.q, 0);
+  const a4rows: A4Row[] = lines.map((l, i) => ({ key: i, name: l.name ?? "", sub: l.meta || l.barcode || l.sku, remarks: l.remarks, qty: l.q, unit: l.unit, price: l.p, disc: l.d }));
 
   const BN = "০১২৩৪৫৬৭৮৯";
   const dig = (x: string) => (bn ? x.replace(/\d/g, (d) => BN[Number(d)]) : x);
@@ -103,7 +105,7 @@ export default async function PrintDraft({ params, searchParams }: { params: Pro
   if (size === "pos") {
     return (
       <>
-        <style>{css}</style>
+        <style>{css + A4_CSS}</style>
         {bar}
         <div className="sheet pos">
           <div className="c">
@@ -183,7 +185,7 @@ export default async function PrintDraft({ params, searchParams }: { params: Pro
 
   return (
     <>
-      <style>{css}</style>
+      <style>{css + A4_CSS}</style>
       {bar}
       <div className="sheet a4">
         <div style={{ display: "flex", justifyContent: "space-between", gap: 16, borderBottom: "2px solid #000", paddingBottom: 8 }}>
@@ -216,58 +218,58 @@ export default async function PrintDraft({ params, searchParams }: { params: Pro
             </tbody>
           </table>
         </div>
-        <table className="items">
-          <thead>
-            <tr>
-              <th style={{ width: 30 }}>#</th>
-              {!showPrice && <th style={{ width: 30 }}>✓</th>}
-              <th>{bn ? "বইয়ের নাম / বিবরণ" : "Item"}</th>
-              <th className="r" style={{ width: 80 }}>{bn ? "পরিমাণ" : "Qty"}</th>
-              {showPrice && <th className="r" style={{ width: 90 }}>{bn ? "দাম" : "Price"}</th>}
-              {showPrice && <th className="r" style={{ width: 80 }}>{bn ? "ছাড়" : "Disc."}</th>}
-              {showPrice && <th className="r" style={{ width: 100 }}>{bn ? "মোট" : "Amount"}</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((l, i) => (
-              <tr key={i}>
-                <td>{dig(String(i + 1))}</td>
-                {!showPrice && (
-                  <td>
-                    <span className="box" />
-                  </td>
-                )}
-                <td>
-                  {l.name}
-                  <div style={{ color: "#666", fontSize: 11 }}>{[l.barcode || l.sku, l.meta].filter(Boolean).join(" · ")}</div>
-                  {l.remarks && <div style={{ fontSize: 11, fontStyle: "italic" }}>{l.remarks}</div>}
-                </td>
-                <td className="r">
-                  {fq(l.q)} {l.unit ?? ""}
-                </td>
-                {showPrice && <td className="r">{tk(l.p)}</td>}
-                {showPrice && <td className="r">{l.d ? tk(l.d) : ""}</td>}
-                {showPrice && <td className="r">{tk(l.t)}</td>}
+        {showPrice ? (
+          <>
+            <A4Lines lang={lang} rows={a4rows} netLabel={bn ? "বিক্রয় মূল্য" : "Net price"} />
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
+              <A4Summary lang={lang} rows={a4rows} extraDisc={disc} charge={chg} paid={paid > 0 ? paid : undefined} paidLabel={bn ? "অগ্রিম" : "Advance"} totalLabel={bn ? "সম্ভাব্য মোট" : "Est. total"} />
+            </div>
+          </>
+        ) : (
+          <>
+          <table className="items">
+            <thead>
+              <tr>
+                <th style={{ width: 30 }}>#</th>
+                {!showPrice && <th style={{ width: 30 }}>✓</th>}
+                <th>{bn ? "বইয়ের নাম / বিবরণ" : "Item"}</th>
+                <th className="r" style={{ width: 80 }}>{bn ? "পরিমাণ" : "Qty"}</th>
+                {showPrice && <th className="r" style={{ width: 90 }}>{bn ? "দাম" : "Price"}</th>}
+                {showPrice && <th className="r" style={{ width: 80 }}>{bn ? "ছাড়" : "Disc."}</th>}
+                {showPrice && <th className="r" style={{ width: 100 }}>{bn ? "মোট" : "Amount"}</th>}
               </tr>
-            ))}
-          </tbody>
-        </table>
-        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 10 }}>
-          <table className="tot" style={{ minWidth: 280 }}>
+            </thead>
             <tbody>
-              <tr><td>{bn ? "মোট পরিমাণ" : "Total qty"}</td><td className="r">{fq(qtySum)}</td></tr>
-              {showPrice && (
-                <>
-                  <tr><td>{bn ? "সাবটোটাল" : "Subtotal"}</td><td className="r">{tk(sub)}</td></tr>
-                  {disc > 0 && <tr><td>{bn ? "অতিরিক্ত ছাড়" : "Discount"}</td><td className="r">− {tk(disc)}</td></tr>}
-                  {chg > 0 && <tr><td>{bn ? "সার্ভিস চার্জ" : "Service charge"}</td><td className="r">+ {tk(chg)}</td></tr>}
-                  <tr className="b" style={{ fontSize: 15, borderTop: "1px solid #000" }}><td>{bn ? "সম্ভাব্য মোট" : "Est. total"}</td><td className="r">৳ {tk(total)}</td></tr>
-                  {paid > 0 && <tr><td>{bn ? "অগ্রিম" : "Advance"}</td><td className="r">{tk(paid)}</td></tr>}
-                </>
-              )}
+              {lines.map((l, i) => (
+                <tr key={i}>
+                  <td>{dig(String(i + 1))}</td>
+                  {!showPrice && (
+                    <td>
+                      <span className="box" />
+                    </td>
+                  )}
+                  <td>
+                    {l.name}
+                    <div style={{ color: "#666", fontSize: 11 }}>{[l.barcode || l.sku, l.meta].filter(Boolean).join(" · ")}</div>
+                    {l.remarks && <div style={{ fontSize: 11, fontStyle: "italic" }}>{l.remarks}</div>}
+                  </td>
+                  <td className="r">
+                    {fq(l.q)} {l.unit ?? ""}
+                  </td>
+                  {showPrice && <td className="r">{tk(l.p)}</td>}
+                  {showPrice && <td className="r">{l.d ? tk(l.d) : ""}</td>}
+                  {showPrice && <td className="r">{tk(l.t)}</td>}
+                </tr>
+              ))}
             </tbody>
           </table>
-        </div>
+            <p style={{ marginTop: 8, textAlign: "right" }}>
+              {bn ? "মোট পরিমাণ: " : "Total qty: "}
+              <b>{fq(qtySum)}</b>
+            </p>
+          </>
+        )}
+
         {data.note && <p style={{ marginTop: 12 }}>{bn ? "নোট: " : "Note: "}{data.note}</p>}
         <div style={{ display: "flex", justifyContent: "space-between", marginTop: 60 }}>
           <div className="c" style={{ borderTop: "1px solid #000", width: 180, paddingTop: 4 }}>{bn ? "প্রস্তুতকারী" : "Prepared by"}<div style={{ fontSize: 11, color: "#555" }}>{row.by ?? ""}</div></div>

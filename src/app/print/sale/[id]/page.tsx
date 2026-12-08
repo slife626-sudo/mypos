@@ -7,6 +7,7 @@ import { prettyQty } from "@/lib/amount";
 import { docNo, fmtDate, itemInfo } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
 import { Barcode, PrintBar } from "@/components/print/PrintTools";
+import { A4Lines, A4Summary, A4_CSS, type A4Row } from "@/components/print/A4Lines";
 
 export const metadata = { title: "Print invoice" };
 
@@ -67,6 +68,19 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
   const total = Number(s.total), paid = Number(s.paid), due = total - paid;
   const retTotal = returns.reduce((a, r) => a + Number(r.total), 0);
   const qtySum = lines.reduce((a, l) => a + Number(l.qty), 0);
+  const a4rows: A4Row[] = lines.map((l) => {
+    const it = info.get(l.itemId);
+    return {
+      key: l.id,
+      name: it?.name ?? "",
+      sub: [it?.author, it?.publisher].filter(Boolean).join(" · ") || it?.sku,
+      remarks: l.remarks,
+      qty: Number(l.qty),
+      unit: it?.unit,
+      price: Number(l.unitPrice),
+      disc: Number(l.discount),
+    };
+  });
   const time = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Dhaka", hour: "2-digit", minute: "2-digit", hour12: true }).format(s.createdAt);
   const company = bn && row.companyBn ? row.companyBn : row.company;
   const addr = row.warehouseAddress || row.companyAddress;
@@ -116,7 +130,7 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
   if (size === "pos") {
     return (
       <>
-        <style>{css}</style>
+        <style>{css + A4_CSS}</style>
         {bar}
         <div className="sheet pos">
           <div className="c">
@@ -187,7 +201,7 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
 
   return (
     <>
-      <style>{css}</style>
+      <style>{css + A4_CSS}</style>
       {bar}
       <div className="sheet a4">
         <div style={{ display: "flex", justifyContent: "space-between", gap: 16, borderBottom: "2px solid #000", paddingBottom: 8 }}>
@@ -220,50 +234,9 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
           </table>
         </div>
 
-        <table className="items">
-          <thead>
-            <tr>
-              <th style={{ width: 36 }}>#</th>
-              <th>{bn ? "বইয়ের নাম / বিবরণ" : "Item"}</th>
-              <th className="r" style={{ width: 70 }}>{bn ? "পরিমাণ" : "Qty"}</th>
-              <th className="r" style={{ width: 100 }}>{bn ? "দাম" : "Price"}</th>
-              <th className="r" style={{ width: 90 }}>{bn ? "ছাড়" : "Disc."}</th>
-              <th className="r" style={{ width: 110 }}>{bn ? "মোট" : "Amount"}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((l, i) => {
-              const it = info.get(l.itemId);
-              return (
-                <tr key={l.id}>
-                  <td>{dig(String(i + 1))}</td>
-                  <td>
-                    {it?.name}
-                    {l.remarks && <div style={{ fontSize: 11, fontStyle: "italic", color: "#444" }}>{l.remarks}</div>}
-                    {it?.sku && <span style={{ color: "#666", fontSize: 11, marginLeft: 6 }}>{it.sku}</span>}
-                  </td>
-                  <td className="r">{dig(prettyQty(l.qty))} {it?.unit}</td>
-                  <td className="r">{tk(l.unitPrice)}</td>
-                  <td className="r">{Number(l.discount) ? tk(l.discount) : ""}</td>
-                  <td className="r">{tk(l.lineTotal)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-
-        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 10 }}>
-          <table className="tot" style={{ minWidth: 280 }}>
-            <tbody>
-              <tr><td>{bn ? "সাবটোটাল" : "Subtotal"}</td><td className="r">{tk(s.subtotal)}</td></tr>
-              {Number(s.discount) > 0 && <tr><td>{bn ? "ছাড়" : "Discount"}</td><td className="r">− {tk(s.discount)}</td></tr>}
-              {Number(s.serviceCharge) > 0 && <tr><td>{bn ? "সার্ভিস চার্জ" : "Service charge"}</td><td className="r">+ {tk(s.serviceCharge)}</td></tr>}
-              <tr className="b" style={{ fontSize: 15, borderTop: "1px solid #000" }}><td>{bn ? "সর্বমোট" : "Total"}</td><td className="r">৳ {tk(total)}</td></tr>
-              <tr><td>{bn ? "পরিশোধ" : "Paid"}</td><td className="r">{tk(paid)}</td></tr>
-              {due > 0.004 && <tr className="b"><td>{bn ? "বাকি" : "Due"}</td><td className="r">{tk(due)}</td></tr>}
-              {retTotal > 0 && <tr><td>{bn ? "ফেরত (মোট)" : "Returned"}</td><td className="r">− {tk(retTotal)}</td></tr>}
-            </tbody>
-          </table>
+        <A4Lines lang={lang} rows={a4rows} netLabel={bn ? "বিক্রয় মূল্য" : "Net price"} />
+        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
+          <A4Summary lang={lang} rows={a4rows} extraDisc={Number(s.discount)} charge={Number(s.serviceCharge)} paid={paid} returned={retTotal} />
         </div>
 
         {s.note && <p style={{ marginTop: 12 }}>{bn ? "নোট: " : "Note: "}{s.note}</p>}
