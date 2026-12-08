@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { purchaseLines, purchases } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { returnedSoFar } from "@/lib/doc-actions";
+import { purchaseChargeLeft } from "@/lib/sale-return";
 import { docNo, itemInfo, todayDhaka } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
 import { ReturnEditor } from "@/components/ReturnEditor";
@@ -18,9 +19,10 @@ export default async function PurchaseReturnPage({ params }: { params: Promise<{
   const [p] = await db.select().from(purchases).where(eq(purchases.id, id));
   if (!p) notFound();
   const lines = await db.select().from(purchaseLines).where(eq(purchaseLines.purchaseId, id)).orderBy(asc(purchaseLines.id));
-  const [info, returned] = await Promise.all([
+  const [info, returned, chargeLeft] = await Promise.all([
     itemInfo(lines.map((l) => l.itemId)),
     returnedSoFar("purchase_return_lines", lines.map((l) => l.id)),
+    purchaseChargeLeft(id, p.serviceCharge),
   ]);
 
   return (
@@ -33,7 +35,8 @@ export default async function PurchaseReturnPage({ params }: { params: Promise<{
         action={createPurchaseReturn.bind(null, id)}
         today={todayDhaka()}
         subtotal={Number(p.subtotal)}
-        total={Number(p.total)}
+        total={Number(p.total) - Number(p.serviceCharge)}
+        charge={Number(chargeLeft) / 100}
         lines={lines.map((l) => ({
           id: l.id,
           sku: info.get(l.itemId)?.sku ?? "",

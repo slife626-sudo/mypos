@@ -125,7 +125,7 @@ export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): 
   const subtotal = lines.reduce((s, l) => s + l.lineTotalPaisa, 0n);
   const discount = hasMoney ? parseMoney(p.discount) : 0n;
   if (discount === null || discount < 0n || discount > subtotal) return { error: docMsg("disc", lang) };
-  const charge = mode === "sale" ? parseMoney(p.serviceCharge ?? "0") : 0n;
+  const charge = hasMoney ? parseMoney(p.serviceCharge ?? "0") : 0n;
   if (charge === null || charge < 0n) return { error: docMsg("charge", lang) };
   const total = subtotal - discount + charge;
   const paidIn = hasMoney ? parseMoney(p.paid) : 0n;

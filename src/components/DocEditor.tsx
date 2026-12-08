@@ -132,7 +132,7 @@ export function DocEditor({
 
   const lineTotal = (l: EditorLine) => (hasPrice ? n(l.qty) * n(l.price) - (hasMoney ? n(l.discount) : 0) : 0);
   const subtotal = useMemo(() => lines.reduce((s, l) => s + lineTotal(l), 0), [lines]); // eslint-disable-line react-hooks/exhaustive-deps
-  const grand = Math.max(0, subtotal - n(discount) + (mode === "sale" ? n(charge) : 0));
+  const grand = Math.max(0, subtotal - n(discount) + (hasMoney ? n(charge) : 0));
 
   // % দিয়ে অতিরিক্ত ছাড় দিলে সাবটোটাল বদলালে টাকাও বদলায়
   useEffect(() => {
@@ -253,7 +253,7 @@ export function DocEditor({
     partyId,
     supplierRef,
     discount,
-    serviceCharge: mode === "sale" ? charge : "0",
+    serviceCharge: hasMoney ? charge : "0",
     paid,
     paymentMethod: method,
     note,
@@ -502,7 +502,7 @@ export function DocEditor({
               </div>
             </div>
           </div>
-          {mode === "sale" && (
+          {hasMoney && (
             <div className="flex items-center justify-between gap-4">
               <span>{t.charge} (+)</span>
               <div className="relative">

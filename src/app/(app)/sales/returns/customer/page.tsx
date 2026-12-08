@@ -6,7 +6,7 @@ import { requirePerm } from "@/lib/auth";
 import { allowedWarehouses, docNo, todayDhaka } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
 import { createCustomerReturn } from "./actions";
-import { CustomerReturnEditor, type CrLine } from "./CustomerReturnEditor";
+import { PartyReturnEditor, type CrLine } from "@/components/PartyReturnEditor";
 
 export const metadata = { title: "Customer return" };
 
@@ -75,7 +75,7 @@ export default async function CustomerReturn({ searchParams }: { searchParams: P
         <h1 className="text-xl font-bold">{bn ? "কাস্টমার ধরে ফেরত" : "Customer return"}</h1>
         <Link href="/sales/returns" className="ml-auto text-sm text-brand hover:underline">{bn ? "ফেরত তালিকা →" : "Returns list →"}</Link>
       </div>
-      <CustomerReturnEditor
+      <PartyReturnEditor
         key={cid}
         lang={lang}
         customers={custs}

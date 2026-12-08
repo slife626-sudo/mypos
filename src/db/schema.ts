@@ -453,6 +453,8 @@ export const purchases = pgTable(
     discount: money("discount"),
     total: money("total"),
     paid: money("paid"),
+    /** ক্রয়ে অতিরিক্ত ডেলিভারি/পরিবহন/সার্ভিস চার্জ (মোটের সাথে যোগ, দেনা বাড়ে) */
+    serviceCharge: money("service_charge"),
     paymentMethod: varchar("payment_method", { length: 20 }).default("cash").notNull(),
     status: varchar("status", { length: 10 }).default("posted").notNull(),
     ...timestamps(),
@@ -489,6 +491,12 @@ export const purchaseReturns = pgTable(
     total: money("total"),
     /** সাপ্লায়ার থেকে নগদ ফেরত পাওয়া */
     refunded: money("refunded"),
+    /** ডেলিভারি/সার্ভিস চার্জ ফেরত (মোটের মধ্যে ধরা) */
+    chargeRefund: money("charge_refund"),
+    /** নগদ ফেরত পাওয়ার মাধ্যম (খালি = ক্রয়ের মাধ্যম) */
+    refundMethod: varchar("refund_method", { length: 10 }),
+    /** সাপ্লায়ার ধরে এক সাথে দেওয়া ফেরতগুলোর দল */
+    batchId: integer("batch_id"),
     ...timestamps(),
   },
   (t) => [index("purchase_returns_purchase_idx").on(t.purchaseId)],

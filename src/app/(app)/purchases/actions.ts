@@ -13,6 +13,7 @@ import { canUseWarehouse, nextIds } from "@/lib/docs";
 import { docMsg, parseDocPayload, type ParsedDoc } from "@/lib/doc-input";
 import { asBatch, parseReturnPayload, partyExists, returnedSoFar } from "@/lib/doc-actions";
 import { getT } from "@/lib/i18n";
+import { purchaseChargeLeft } from "@/lib/sale-return";
 import type { ActionState } from "@/components/DocEditor";
 
 const M = {
@@ -41,6 +42,7 @@ export async function createPurchase(_prev: ActionState, fd: FormData): Promise<
         supplierRef: d.supplierRef,
         subtotal: d.subtotal,
         discount: d.discount,
+        serviceCharge: d.serviceCharge,
         total: d.total,
         paid: d.paid,
         paymentMethod: d.paymentMethod,
@@ -79,6 +81,7 @@ export async function updatePurchase(id: number, _prev: ActionState, fd: FormDat
           supplierRef: d.supplierRef,
           subtotal: d.subtotal,
           discount: d.discount,
+          serviceCharge: d.serviceCharge,
           total: d.total,
           paid: d.paid,
           paymentMethod: d.paymentMethod,
@@ -100,7 +103,8 @@ export async function updatePurchase(id: number, _prev: ActionState, fd: FormDat
 async function purchaseLineOps(id: number, d: ParsedDoc): Promise<BatchItem<"pg">[]> {
   // প্রতি এককের আসল খরচ = লাইনের মোট ÷ পরিমাণ, তারপর ইনভয়েসের ছাড় অনুপাতে
   const subtotal = parseMoney(d.subtotal)!;
-  const total = parseMoney(d.total)!;
+  // ডেলিভারি/সার্ভিস চার্জ স্টকের দামে নয়, আলাদা খরচের খাতে
+  const total = parseMoney(d.total)! - parseMoney(d.serviceCharge)!;
   const unitCost = d.lines.map((l) => {
     const perUnit = ratio(l.lineTotalPaisa, 1000n, l.qtyMilli);
     return moneyStr(subtotal > 0n ? ratio(perUnit, total, subtotal) : perUnit);
@@ -146,7 +150,9 @@ export async function createPurchaseReturn(purchaseId: number, _prev: ActionStat
 
   const lines = await db.select().from(purchaseLines).where(eq(purchaseLines.purchaseId, purchaseId)).orderBy(purchaseLines.id);
   const returned = await returnedSoFar("purchase_return_lines", lines.map((l) => l.id));
-  const parsed = parseReturnPayload(fd, lang, { lines, subtotal: p.subtotal, total: p.total }, returned);
+  const goods = moneyStr(parseMoney(p.total)! - parseMoney(p.serviceCharge)!);
+  const chargeLeft = await purchaseChargeLeft(purchaseId, p.serviceCharge);
+  const parsed = parseReturnPayload(fd, lang, { lines, subtotal: p.subtotal, total: goods }, returned, chargeLeft);
   if ("error" in parsed) return parsed;
   const r = parsed.ret;
 
@@ -176,6 +182,7 @@ export async function createPurchaseReturn(purchaseId: number, _prev: ActionStat
         note: r.note,
         total: r.total,
         refunded: r.refunded,
+        chargeRefund: r.chargeRefund,
         createdBy: user.id,
       }),
       db.insert(purchaseReturnLines).values(

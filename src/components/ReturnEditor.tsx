@@ -145,7 +145,7 @@ export function ReturnEditor({
                 </b>
                 <span className="block text-xs text-gray-500">
                   {lang === "bn"
-                    ? "ডেলিভারি বুকিংয়ের আগেই অর্ডার বাতিল হলে টিক দিন। বুকিংয়ের পরে ফেরত হলে টিক দেবেন না — শুধু বইয়ের দাম ফেরত হবে।"
+                    ? "ডেলিভারি বুকিংয়ের আগেই অর্ডার বাতিল হলে টিক দিন — চার্জও ফেরত হবে। বুকিংয়ের পরে ফেরত হলে টিক দেবেন না — শুধু বইয়ের দাম ফেরত হবে।"
                     : "Tick if the order was cancelled before the delivery was booked. After booking, only the books are refunded."}
                 </span>
               </span>

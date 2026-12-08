@@ -115,6 +115,7 @@ export default async function PurchaseView({
         <div className="ml-auto w-full max-w-xs space-y-1 text-sm">
           <Line label={bn ? "সাবটোটাল" : "Subtotal"} value={money(p.subtotal, lang)} />
           {Number(p.discount) > 0 && <Line label={bn ? "ছাড়" : "Discount"} value={"− " + money(p.discount, lang)} />}
+          {Number(p.serviceCharge) > 0 && <Line label={bn ? "ডেলিভারি/সার্ভিস চার্জ" : "Delivery/service charge"} value={"+ " + money(p.serviceCharge, lang)} />}
           <Line label={bn ? "সর্বমোট" : "Total"} value={money(p.total, lang)} strong />
           <Line label={bn ? "পরিশোধ" : "Paid"} value={money(p.paid, lang)} />
           {due > 0 && <Line label={bn ? "বাকি (পাওনা)" : "Due"} value={money(due, lang)} red />}

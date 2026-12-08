@@ -58,6 +58,7 @@ export default async function EditPurchase({ params }: { params: Promise<{ id: s
           partyId: p.supplierId,
           supplierRef: p.supplierRef ?? "",
           discount: String(Number(p.discount)),
+          serviceCharge: String(Number(p.serviceCharge)),
           paid: String(Number(p.paid)),
           paymentMethod: p.paymentMethod,
           note: p.note ?? "",

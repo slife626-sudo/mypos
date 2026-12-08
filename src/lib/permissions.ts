@@ -108,6 +108,7 @@ export const MENU: MenuGroup[] = [
       { href: "/purchases", perm: "purchases.view", label: { en: "Search Purchase", bn: "ক্রয় তালিকা" } },
       { href: "/purchases/new", perm: "purchases.create", label: { en: "Add Purchase", bn: "নতুন ক্রয়" } },
       { href: "/purchases/returns", perm: "purchases.view", label: { en: "Purchase Returns", bn: "ক্রয় ফেরত তালিকা" } },
+      { href: "/purchases/returns/supplier", perm: "purchases.return", label: { en: "Supplier Return (multi-purchase)", bn: "সাপ্লায়ার ধরে ফেরত" } },
     ],
   },
   {
