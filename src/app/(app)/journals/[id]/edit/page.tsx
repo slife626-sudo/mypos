@@ -26,7 +26,7 @@ export default async function EditJournal({ params }: { params: Promise<{ id: st
   ]);
   const opts = accts.map((a) => ({
     id: a.id,
-    label: `${a.code} — ${bn && a.nameBn ? a.nameBn : a.name}`,
+    label: bn && a.nameBn ? a.nameBn : a.name,
     party: a.sysKey === "ar" ? ("customer" as const) : a.sysKey === "ap" ? ("supplier" as const) : null,
   }));
   const amt = (v: string) => (Number(v) ? String(Number(v)) : "");

@@ -83,7 +83,7 @@ export default async function CashFlow({ searchParams }: { searchParams: Promise
               <tr key={a.id}>
                 <td>
                   <Link href={ledger(a.id)} className="text-brand hover:underline">
-                    {a.code} — {bn && a.name_bn ? a.name_bn : a.name}
+                    {bn && a.name_bn ? a.name_bn : a.name}
                   </Link>
                 </td>
                 <td className="text-right tabular-nums">{amt(a.bal)}</td>

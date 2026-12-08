@@ -123,8 +123,8 @@ export function counterFits(cat: CounterCat, a: { type: string; isCash: boolean;
   return a.type === "asset" && (a.sysKey ?? "loan_given") === "loan_given";
 }
 
-export const acctLabel = (a: { code: string; name: string; nameBn: string | null }, lang: "bn" | "en") =>
-  `${a.code} — ${lang === "bn" && a.nameBn ? a.nameBn : a.name}`;
+/** হিসাবের নাম (কোড ব্যাকেন্ডে থাকে, দেখানো হয় না) */
+export const acctLabel = (a: { code: string; name: string; nameBn: string | null }, lang: "bn" | "en") => (lang === "bn" && a.nameBn ? a.nameBn : a.name);
 
 /**
  * পার্টির বর্তমান ব্যালান্স (জার্নাল থেকে)।

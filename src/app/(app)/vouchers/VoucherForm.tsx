@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import type { ActionState } from "@/components/DocEditor";
 
 type Acct = { id: number; label: string };
@@ -50,11 +50,29 @@ export function VoucherForm({
   const [filter, setFilter] = useState("");
   const [amount, setAmount] = useState(initialAmount ?? "");
 
-  const shown = useMemo(() => {
+  // শুধু লিখলে তালিকা দেখায় (ক্লিকে নয়)
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const boxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  const hits = useMemo(() => {
     const f = filter.trim().toLowerCase();
-    if (!parties) return [];
-    return f ? parties.filter((p) => p.name.toLowerCase().includes(f) || (p.phone ?? "").includes(f) || p.id === partyId) : parties;
-  }, [parties, filter, partyId]);
+    if (!parties || !f) return [];
+    const d = f.replace(/\D/g, "");
+    return parties.filter((p) => p.name.toLowerCase().includes(f) || (d.length >= 3 && (p.phone ?? "").replace(/\D/g, "").includes(d))).slice(0, 50);
+  }, [parties, filter]);
+  const choose = (id: number | "") => {
+    setPartyId(id);
+    setFilter("");
+    setOpen(false);
+  };
   const party = parties?.find((p) => p.id === partyId);
   const isCustomer = kind === "receive" || kind === "writeoff" || kind === "refund_customer";
   const isRefund = kind.startsWith("refund_");
@@ -74,7 +92,7 @@ export function VoucherForm({
         : bn ? "দেনা" : "payable";
 
   return (
-    <form action={formAction} className="card max-w-2xl space-y-4">
+    <form action={formAction} className="card mx-auto w-full max-w-2xl space-y-4">
       <input type="hidden" name="kind" value={kind} />
       {installmentDueId && <input type="hidden" name="installmentDueId" value={installmentDueId} />}
       {installmentDueId && (
@@ -96,18 +114,68 @@ export function VoucherForm({
       {parties && (
         <div>
           <label className="label">{labels.party}</label>
-          <div className="flex gap-2">
-            <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={bn ? "নাম/ফোন দিয়ে খুঁজুন" : "Filter"} className="input w-44 shrink-0" />
-            <select name="partyId" value={partyId} onChange={(e) => setPartyId(Number(e.target.value) || "")} required className="input">
-              <option value="">—</option>
-              {shown.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                  {p.phone ? ` — ${p.phone}` : ""}
-                  {p.balance ? ` (${balWord(p.balance)} ৳${fmt(Math.abs(p.balance))})` : ""}
-                </option>
-              ))}
-            </select>
+          <input type="hidden" name="partyId" value={partyId} />
+          <div ref={boxRef} className="relative">
+            <input
+              value={open ? filter : party ? `${party.name}${party.phone ? ` — ${party.phone}` : ""}` : filter}
+              onChange={(e) => {
+                setFilter(e.target.value);
+                setOpen(e.target.value.trim() !== "");
+                setHi(0);
+              }}
+              onFocus={() => {
+                setFilter("");
+                setOpen(false);
+              }}
+              onKeyDown={(e) => {
+                if (!open) return;
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setHi((h) => Math.min(h + 1, hits.length - 1));
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setHi((h) => Math.max(h - 1, 0));
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  if (hits[hi]) choose(hits[hi].id);
+                } else if (e.key === "Escape") setOpen(false);
+              }}
+              placeholder={bn ? "নাম বা মোবাইল লিখে খুঁজুন…" : "Type name or mobile to search…"}
+              className={`input ${party && !open ? "border-blue-300 bg-blue-50 font-semibold" : ""}`}
+              autoComplete="off"
+            />
+            {party && !open && (
+              <button type="button" onClick={() => choose("")} className="absolute top-1/2 right-2 -translate-y-1/2 px-1 text-gray-400 hover:text-red-600" title={bn ? "মুছুন" : "Clear"}>
+                ✕
+              </button>
+            )}
+            {open && (
+              <div className="absolute z-40 mt-1 max-h-72 w-full overflow-auto rounded-lg border border-gray-200 bg-white text-sm shadow-lg">
+                {hits.length === 0 && <div className="px-3 py-2 text-gray-500">{bn ? "কাউকে পাওয়া যায়নি" : "No match"}</div>}
+                {hits.map((p, i) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      choose(p.id);
+                    }}
+                    onMouseEnter={() => setHi(i)}
+                    className={`flex w-full justify-between gap-2 px-3 py-2 text-left ${i === hi ? "bg-blue-50" : ""}`}
+                  >
+                    <span className="truncate">
+                      {p.name}
+                      {p.phone && <span className="ml-2 text-xs text-gray-500">{p.phone}</span>}
+                    </span>
+                    {p.balance ? (
+                      <span className={`shrink-0 text-xs font-semibold ${owed(p.balance) > 0 ? "text-red-600" : "text-green-700"}`}>
+                        {balWord(p.balance)} ৳{fmt(Math.abs(p.balance))}
+                      </span>
+                    ) : null}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
           {party && (
             <div className="mt-2 flex items-center gap-3 text-sm">

@@ -35,7 +35,7 @@ export async function SectionNew({ secKey, searchParams }: { secKey: SectionKey;
     <div className="space-y-4">
       <SectionHead sec={sec} lang={lang} active="new" canCreate />
       {sec.kinds.length > 1 && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="mx-auto flex w-full max-w-2xl flex-wrap items-center gap-2">
           <span className="text-sm text-gray-500">{bn ? "ধরন:" : "Type:"}</span>
           {sec.kinds.map((k) => (
             <Link

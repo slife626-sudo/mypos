@@ -73,7 +73,7 @@ export default async function VoucherView({ params, searchParams }: { params: Pr
       )}
       {!voided && <VoucherPrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} />}
 
-      <div className="card max-w-2xl space-y-4">
+      <div className="card mx-auto w-full max-w-2xl space-y-4">
         <div className="flex justify-between">
           <div>
             <div className="text-lg font-bold">{tr(meta.label, lang)}</div>

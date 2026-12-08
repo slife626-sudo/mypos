@@ -22,7 +22,7 @@ export default async function NewJournal({ searchParams }: { searchParams: Promi
   ]);
   const opts = accts.map((a) => ({
     id: a.id,
-    label: `${a.code} — ${bn && a.nameBn ? a.nameBn : a.name}`,
+    label: bn && a.nameBn ? a.nameBn : a.name,
     party: a.sysKey === "ar" ? ("customer" as const) : a.sysKey === "ap" ? ("supplier" as const) : null,
   }));
 
