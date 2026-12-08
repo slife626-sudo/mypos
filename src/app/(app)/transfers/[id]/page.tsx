@@ -1,21 +1,23 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { asc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { companies, transferLines, transfers, users, warehouses } from "@/db/schema";
-import { requirePerm } from "@/lib/auth";
+import { requireUser } from "@/lib/auth";
+import { cancelTransfer } from "../actions";
 import { prettyQty } from "@/lib/amount";
-import { docNo, fmtDate } from "@/lib/docs";
+import { canUseWarehouse, docNo, fmtDate } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
-import { Flash } from "@/components/Flash";
 import { PrintButton } from "@/components/PrintButton";
+import { TransferPrintActions } from "@/components/print/TransferPrintActions";
 
 const fmt = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fq = (v: number) => v.toLocaleString("en-IN", { maximumFractionDigits: 3 });
 
-export default async function TransferView({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string }> }) {
-  await requirePerm("transfers.manage");
+export default async function TransferView({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; err?: string }> }) {
+  const user = await requireUser();
+  if (!user.perms.has("transfers.manage") && !user.perms.has("transfers.receive")) redirect("/dashboard?denied=1");
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) notFound();
   const { lang } = await getT();
@@ -25,7 +27,7 @@ export default async function TransferView({ params, searchParams }: { params: P
   const toW = alias(warehouses, "to_w");
 
   const [row] = await db
-    .select({ t: transfers, from: fromW.name, to: toW.name, by: users.fullName })
+    .select({ t: transfers, from: fromW.name, to: toW.name, by: users.fullName, rby: sql<string | null>`(select full_name from users where id = ${transfers.receivedBy})` })
     .from(transfers)
     .innerJoin(fromW, eq(fromW.id, transfers.fromWarehouseId))
     .innerJoin(toW, eq(toW.id, transfers.toWarehouseId))
@@ -34,20 +36,36 @@ export default async function TransferView({ params, searchParams }: { params: P
   if (!row) notFound();
 
   const res = await db.execute(sql`
-    select tl.id, tl.qty::text as qty, tl.condition, tl.sale_price::text as price, tl.unit_cost::text as cost,
+    select tl.id, tl.qty::text as qty, tl.received_qty::text as rqty, tl.condition, tl.sale_price::text as price, tl.unit_cost::text as cost,
            i.sku, i.name, i.unit,
            (select coalesce(name_bn, name) from publications where id = i.publication_id) as publisher,
            (select coalesce(name_bn, name) from authors where id = i.author_id) as author
     from ${transferLines} tl join items i on i.id = tl.item_id
     where tl.transfer_id = ${id}
     order by tl.id`);
-  const lines = (res.rows as { id: number; qty: string; condition: string; price: string; cost: string; sku: string; name: string; unit: string; publisher: string | null; author: string | null }[]).map(
-    (r) => ({ ...r, q: Number(r.qty), p: Number(r.price), c: Number(r.cost) }),
+  const lines = (res.rows as { id: number; qty: string; rqty: string | null; condition: string; price: string; cost: string; sku: string; name: string; unit: string; publisher: string | null; author: string | null }[]).map(
+    (r) => ({ ...r, q: Number(r.qty), rq: r.rqty === null ? null : Number(r.rqty), p: Number(r.price), c: Number(r.cost) }),
   );
   const tot = lines.reduce(
     (a, l) => ({ qty: a.qty + l.q, dmg: a.dmg + (l.condition === "damaged" ? l.q : 0), mrp: a.mrp + l.q * l.p, cost: a.cost + l.q * l.c }),
     { qty: 0, dmg: 0, mrp: 0, cost: 0 },
   );
+
+  const st = row.t.status as "pending" | "received" | "cancelled";
+  const recTot = lines.reduce((a, l) => a + (l.rq ?? 0), 0);
+  const hasShort = st === "received" && lines.some((l) => l.rq !== null && l.rq < l.q - 1e-9);
+  const canRecv = st === "pending" && (user.perms.has("transfers.receive") || user.perms.has("transfers.manage")) && (await canUseWarehouse(user, row.t.toWarehouseId));
+  const canCancel = st === "pending" && user.perms.has("transfers.manage") && (await canUseWarehouse(user, row.t.fromWarehouseId));
+  const STATUS = {
+    pending: { t: bn ? "⏳ পথে আছে — গ্রহণের অপেক্ষায়" : "⏳ In transit — awaiting receipt", c: "bg-amber-100 text-amber-800 border-amber-300" },
+    received: { t: bn ? "✓ গৃহীত" : "✓ Received", c: "bg-emerald-100 text-emerald-800 border-emerald-300" },
+    cancelled: { t: bn ? "✕ বাতিল" : "✕ Cancelled", c: "bg-gray-200 text-gray-700 border-gray-300" },
+  }[st] ?? { t: st, c: "bg-gray-100" };
+  const flash =
+    sp.ok === "received" ? (bn ? "গ্রহণ সম্পন্ন — মাল গন্তব্যের স্টকে যোগ হয়েছে" : "Received — stock added at destination")
+    : sp.ok === "cancelled" ? (bn ? "ট্রান্সফার বাতিল হয়েছে — স্টক প্রেরকের কাছে ফেরত গেছে" : "Transfer cancelled — stock returned to sender")
+    : null;
+  const errMsg = sp.err === "perm" ? (bn ? "এই কাজের অনুমতি আপনার নেই" : "Not allowed") : sp.err === "state" ? (bn ? "এই ট্রান্সফার এখন আর পথে নেই" : "Transfer is no longer in transit") : null;
 
   const [co] = await db.select().from(companies).where(eq(companies.active, true)).orderBy(asc(companies.id)).limit(1);
   const coName = co ? (bn && co.nameBn ? co.nameBn : co.name) : "MY ERP";
@@ -64,12 +82,34 @@ export default async function TransferView({ params, searchParams }: { params: P
           <Link href="/transfers/new" className="btn-outline">
             + {bn ? "নতুন ট্রান্সফার" : "New transfer"}
           </Link>
-          <PrintButton label={bn ? "প্রিন্ট" : "Print"} />
+          <PrintButton label={bn ? "এই পেইজ প্রিন্ট" : "Print page"} />
         </div>
       </div>
-      <div className="no-print">
-        <Flash ok={sp.ok ? (bn ? "ট্রান্সফার সেভ হয়েছে — স্টক আপডেট হয়েছে" : "Transfer saved — stock updated") : undefined} />
-      </div>
+      {flash && <p className="no-print rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm font-medium text-emerald-800">✓ {flash}</p>}
+      {errMsg && <p className="no-print rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{errMsg}</p>}
+      {st !== "cancelled" && <TransferPrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} />}
+      {st === "pending" && (canRecv || canCancel) && (
+        <div className="no-print flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3">
+          <span className="text-sm text-amber-900">
+            {bn ? `মাল "${row.to}"-এ পৌঁছালে গ্রহণ করুন — তখনই সেখানে স্টকে যোগ হবে।` : `Receive when goods reach "${row.to}" — stock is added then.`}
+          </span>
+          <div className="ml-auto flex gap-2">
+            {canRecv && (
+              <Link href={`/transfers/${id}/receive`} className="btn-primary">
+                ✓ {bn ? "গ্রহণ করুন" : "Receive"}
+              </Link>
+            )}
+            {canCancel && (
+              <form action={cancelTransfer}>
+                <input type="hidden" name="id" value={id} />
+                <button className="btn-danger" title={bn ? "স্টক প্রেরকের কাছে ফেরত যাবে" : "Stock returns to sender"}>
+                  {bn ? "ট্রান্সফার বাতিল" : "Cancel transfer"}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="rounded-[10px] border border-gray-200 bg-white p-5 print:rounded-none print:border-0 print:p-0">
         {/* লেটারহেড (প্রিন্ট) */}
@@ -91,6 +131,7 @@ export default async function TransferView({ params, searchParams }: { params: P
           <div>
             <div className="text-xs tracking-wide text-gray-500 uppercase">{bn ? "ট্রান্সফার নং" : "Transfer no."}</div>
             <div className="text-xl font-bold">{no}</div>
+            <span className={`mt-1 inline-block rounded-full border px-2.5 py-0.5 text-xs font-semibold ${STATUS.c}`}>{STATUS.t}</span>
           </div>
           <div className="text-right text-sm">
             <div>
@@ -114,10 +155,20 @@ export default async function TransferView({ params, searchParams }: { params: P
           </div>
           <div className="flex items-center justify-center text-2xl text-gray-400">→</div>
           <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 px-4 py-3 print:bg-white">
-            <div className="text-[11px] font-semibold tracking-wide text-emerald-700 uppercase">{bn ? "যেখানে গেছে (স্টক বেড়েছে)" : "To (stock in)"}</div>
+            <div className="text-[11px] font-semibold tracking-wide text-emerald-700 uppercase">{st === "received" ? (bn ? "যেখানে গেছে (স্টক বেড়েছে)" : "To (stock in)") : bn ? "যেখানে যাবে" : "To"}</div>
             <div className="text-base font-bold text-gray-900">{row.to}</div>
           </div>
         </div>
+
+        {st === "received" && row.t.receivedDate && (
+          <div className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50/50 px-4 py-2 text-sm print:bg-white">
+            <b>{bn ? "গ্রহণ: " : "Received: "}</b>
+            {fmtDate(row.t.receivedDate, lang)}
+            {row.rby ? ` · ${row.rby}` : ""}
+            {hasShort && <span className="ml-2 font-semibold text-amber-700">· {bn ? `ঘাটতি ${fq(tot.qty - recTot)} কপি (প্রেরকের স্টকে ফেরত)` : `short ${fq(tot.qty - recTot)} (returned to sender)`}</span>}
+            {row.t.receiveNote && <div className="text-gray-600">{bn ? "নোট: " : "Note: "}{row.t.receiveNote}</div>}
+          </div>
+        )}
 
         {/* সারসংক্ষেপ */}
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 print:grid-cols-4">
@@ -134,7 +185,8 @@ export default async function TransferView({ params, searchParams }: { params: P
               <tr className="border-y border-gray-300 bg-gray-50 text-xs font-semibold text-gray-600 print:border-y-2 print:border-gray-800 print:bg-white print:text-gray-900 [&_th]:px-2 [&_th]:py-2">
                 <th className="w-8 text-center">#</th>
                 <th className="text-left">{bn ? "বই / আইটেম" : "Book / item"}</th>
-                <th className="text-right">{bn ? "পরিমাণ" : "Qty"}</th>
+                <th className="text-right">{bn ? "পাঠানো" : "Sent"}</th>
+                {hasShort && <th className="text-right">{bn ? "পাওয়া" : "Received"}</th>}
                 <th className="text-center">{bn ? "অবস্থা" : "Condition"}</th>
                 <th className="text-right">{bn ? "মুদ্রিত মূল্য" : "MRP"}</th>
                 <th className="text-right">{bn ? "মোট" : "Total"}</th>
@@ -153,6 +205,9 @@ export default async function TransferView({ params, searchParams }: { params: P
                   <td className="text-right tabular-nums">
                     {prettyQty(l.qty)} <span className="text-xs text-gray-500">{l.unit}</span>
                   </td>
+                  {hasShort && (
+                    <td className={`text-right tabular-nums ${l.rq !== null && l.rq < l.q - 1e-9 ? "font-semibold text-amber-700" : ""}`}>{fq(l.rq ?? 0)}</td>
+                  )}
                   <td className="text-center">
                     {l.condition === "damaged" ? (
                       <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 print:bg-white">{bn ? "ক্ষতিগ্রস্ত" : "Damaged"}</span>
@@ -173,6 +228,7 @@ export default async function TransferView({ params, searchParams }: { params: P
                   {bn ? "সর্বমোট" : "Grand total"}
                 </td>
                 <td className="text-right tabular-nums">{fq(tot.qty)}</td>
+                {hasShort && <td className="text-right tabular-nums text-amber-700">{fq(recTot)}</td>}
                 <td />
                 <td />
                 <td className="text-right tabular-nums">{fmt(tot.mrp)}</td>

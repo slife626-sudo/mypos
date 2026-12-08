@@ -533,10 +533,16 @@ export const transfers = pgTable(
       .notNull()
       .references(() => warehouses.id, { onDelete: "restrict" }),
     note: text("note"),
+    /** pending (পথে আছে) | received (গৃহীত) | cancelled (বাতিল) */
+    status: varchar("status", { length: 12 }).default("received").notNull(),
+    receivedDate: date("received_date"),
+    receivedAt: timestamp("received_at", { withTimezone: true }),
+    receivedBy: integer("received_by").references(() => users.id, { onDelete: "set null" }),
+    receiveNote: text("receive_note"),
     createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
     ...timestamps(),
   },
-  (t) => [index("transfers_date_idx").on(t.docDate)],
+  (t) => [index("transfers_date_idx").on(t.docDate), index("transfers_status_idx").on(t.status)],
 );
 
 export const transferLines = pgTable(
@@ -555,6 +561,8 @@ export const transferLines = pgTable(
     /** ট্রান্সফারের সময়ের মুদ্রিত মূল্য ও ক্রয়মূল্য (মোট দেখানোর জন্য) */
     salePrice: money("sale_price"),
     unitCost: money("unit_cost"),
+    /** গ্রহণের সময় কত পাওয়া গেছে (null = এখনো গ্রহণ হয়নি) */
+    receivedQty: numeric("received_qty", { precision: 12, scale: 3 }),
   },
   (t) => [index("transfer_lines_transfer_idx").on(t.transferId)],
 );

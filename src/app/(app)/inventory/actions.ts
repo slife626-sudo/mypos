@@ -84,11 +84,12 @@ export async function createTransfer(_prev: ActionState, fd: FormData): Promise<
   const docDate = p.docDate as string;
   const note = String(p.note ?? "").trim().slice(0, 2000) || null;
   const [id] = await nextIds("transfers");
-  const tRows = [...movementRows(moved, from, -1, "transfer", id, docDate), ...movementRows(moved, to, 1, "transfer", id, docDate)];
+  // পাঠানোর সাথে সাথে শুধু উৎস থেকে স্টক কমে; গন্তব্যে যোগ হবে গ্রহণ (Receive) করলে
+  const tRows = movementRows(moved, from, -1, "transfer", id, docDate);
   const tStock: BatchItem<"pg">[] = tRows.length ? [db.insert(stockMovements).values(tRows)] : [];
   await db.batch(
     asBatch([
-      db.insert(transfers).values({ id, docDate, fromWarehouseId: from, toWarehouseId: to, note, createdBy: user.id }),
+      db.insert(transfers).values({ id, docDate, fromWarehouseId: from, toWarehouseId: to, note, status: "pending", createdBy: user.id }),
       db.insert(transferLines).values(
         lines.map((l) => ({
           transferId: id,
@@ -103,6 +104,7 @@ export async function createTransfer(_prev: ActionState, fd: FormData): Promise<
     ]),
   );
   revalidatePath("/transfers");
+  revalidatePath("/transfers/receive");
   revalidatePath("/inventory");
   redirect(`/transfers/${id}?ok=saved`);
 }

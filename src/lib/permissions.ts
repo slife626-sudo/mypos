@@ -15,6 +15,7 @@ const SPECIAL: FunctionDef[] = [
   { code: "inventory.view", module: "inventory", name: { en: "Inventory — view stock", bn: "ইনভেন্টরি — স্টক দেখা" } },
   { code: "inventory.adjust", module: "inventory", name: { en: "Stock adjustment / opening stock", bn: "স্টক সমন্বয় / ওপেনিং স্টক" } },
   { code: "transfers.manage", module: "inventory", name: { en: "Warehouse transfers", bn: "ওয়্যারহাউস ট্রান্সফার" } },
+  { code: "transfers.receive", module: "inventory", name: { en: "Warehouse transfers — receive", bn: "ওয়্যারহাউস ট্রান্সফার — গ্রহণ (Receive)" } },
   { code: "sales.view", module: "sale", name: { en: "Sales — view", bn: "বিক্রয় — দেখা" } },
   { code: "sales.create", module: "sale", name: { en: "Sales — add", bn: "বিক্রয় — নতুন যোগ" } },
   { code: "sales.modify", module: "sale", name: { en: "Sales — modify / void", bn: "বিক্রয় — পরিবর্তন / বাতিল" } },
@@ -119,6 +120,7 @@ export const MENU: MenuGroup[] = [
       { href: "/inventory?low=1", perm: "inventory.view", label: { en: "Low Stock / Reorder", bn: "কম স্টক / রিঅর্ডার" } },
       { href: "/inventory/adjustments", perm: "inventory.adjust", label: { en: "Stock Adjustments", bn: "স্টক সমন্বয়" } },
       { href: "/transfers", perm: "transfers.manage", label: { en: "Warehouse Transfers", bn: "ওয়্যারহাউস ট্রান্সফার" } },
+      { href: "/transfers/receive", perm: "transfers.receive", label: { en: "Warehouse Receive", bn: "ট্রান্সফার গ্রহণ (Receive)" } },
     ],
   },
   {

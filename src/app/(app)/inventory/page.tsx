@@ -114,6 +114,12 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
   const stHref = (st: string) => `/inventory?${new URLSearchParams({ ...(sp.wh ? { wh: sp.wh } : {}), ...(q ? { q } : {}), ...(st && st !== status ? { status: st } : {}) })}`;
   const n0 = (v: string) => (Number(v) ? prettyQty(v) : "");
 
+  const transitRes = await db.execute(sql`
+    select count(distinct t.id)::int as n, coalesce(sum(l.qty), 0)::text as q, coalesce(sum(l.qty * l.unit_cost), 0)::text as cost
+    from transfers t join transfer_lines l on l.transfer_id = t.id
+    where t.status = 'pending'`);
+  const transit = transitRes.rows[0] as { n: number; q: string; cost: string };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
@@ -146,6 +152,18 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
         <Stat label={bn ? "স্টকের মূল্য (ক্রয়মূল্যে)" : "Stock value (cost)"} value={money(sum.cost_value, lang)} />
         <Stat label={bn ? "স্টকের মূল্য (মুদ্রিত মূল্যে)" : "Stock value (printed)"} value={money(sum.sale_value, lang)} />
       </div>
+
+      {transit.n > 0 && (
+        <Link href="/transfers?st=pending" className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 hover:bg-amber-100">
+          <span>⏳</span>
+          <b>{bn ? `${transit.n}টি ট্রান্সফার পথে আছে` : `${transit.n} transfer(s) in transit`}</b>
+          <span>
+            · {prettyQty(transit.q)} {bn ? "কপি" : "pcs"} · {bn ? "ক্রয়মূল্যে" : "at cost"} {money(transit.cost, lang)}
+          </span>
+          <span className="text-xs text-amber-700">{bn ? "— গ্রহণ না হওয়া পর্যন্ত কোনো ওয়্যারহাউসের স্টকে ধরা নেই" : "— not counted in any warehouse until received"}</span>
+          <span className="ml-auto text-xs underline">{bn ? "দেখুন →" : "View →"}</span>
+        </Link>
+      )}
 
       <div className="card overflow-x-auto p-0">
         <table className="data-table">
