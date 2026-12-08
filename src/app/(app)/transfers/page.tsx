@@ -339,11 +339,8 @@ export default async function Transfers({
                     <Link href={`/transfers/${r.id}`} title={bn ? "দেখুন" : "View"} className="inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
                       👁
                     </Link>
-                    <a href={`/print/transfer/${r.id}?size=pos`} target="_blank" rel="noreferrer" title={bn ? "রিসিট (৮০ মিমি)" : "Receipt (80mm)"} className="inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
-                      🧾
-                    </a>
-                    <a href={`/print/transfer/${r.id}?size=a4`} target="_blank" rel="noreferrer" title={bn ? "চালান (A4)" : "Challan (A4)"} className="inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
-                      📄
+                    <a href={`/print/transfer/${r.id}?size=pos`} target="_blank" rel="noreferrer" title={bn ? "প্রিন্ট (৮০ মিমি / A4 — পরের পেইজে বাছাই)" : "Print (80mm / A4 — choose next)"} className="inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
+                      🖨
                     </a>
                   </td>
                 </tr>

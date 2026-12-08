@@ -240,7 +240,7 @@ export default async function ReceiveList({ searchParams }: { searchParams: Prom
                       </Link>
                     )}
                     <a href={`/print/transfer/${r.id}?size=a4`} target="_blank" rel="noreferrer" className="ml-1 rounded px-1.5 py-0.5 hover:bg-gray-100" title={bn ? "চালান" : "Challan"}>
-                      📄
+                      🖨
                     </a>
                   </td>
                 </tr>

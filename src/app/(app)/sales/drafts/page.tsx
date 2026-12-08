@@ -209,11 +209,8 @@ export default async function SaleDrafts({ searchParams }: { searchParams: Promi
                     <Link href={`/sales/new?draft=${r.id}`} className="btn-primary px-3 py-1 text-xs">
                       {bn ? "খুলুন / ফাইনাল" : "Open / finalize"}
                     </Link>
-                    <a href={`/print/draft/${r.id}?size=pos`} target="_blank" rel="noreferrer" title={bn ? "রিসিট প্রিন্ট (৮০ মিমি)" : "Print receipt"} className="ml-1 inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
-                      🧾
-                    </a>
-                    <a href={`/print/draft/${r.id}?size=a4`} target="_blank" rel="noreferrer" title={bn ? "A4 প্রিন্ট" : "Print A4"} className="inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
-                      📄
+                    <a href={`/print/draft/${r.id}?size=pos`} target="_blank" rel="noreferrer" title={bn ? "প্রিন্ট (৮০ মিমি / A4 — পরের পেইজে বাছাই)" : "Print (80mm / A4 — choose next)"} className="ml-1 inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
+                      🖨
                     </a>
                     <form action={deleteSaleDraft} className="ml-1 inline">
                       <input type="hidden" name="id" value={r.id} />

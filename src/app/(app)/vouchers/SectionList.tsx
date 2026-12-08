@@ -364,7 +364,7 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
                     </Link>
                     {!voided && (
                       <a href={`/print/voucher/${r.id}?size=pos`} target="_blank" rel="noreferrer" title={bn ? "রিসিট প্রিন্ট" : "Print receipt"} className="inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
-                        🧾
+                        🖨
                       </a>
                     )}
                     {!voided && canCreate && (
