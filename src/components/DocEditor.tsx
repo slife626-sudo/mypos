@@ -409,7 +409,21 @@ export function DocEditor({
           {draftPending ? (lang === "bn" ? "সেভ হচ্ছে…" : "Saving…") : curDraft ? (lang === "bn" ? `💾 ড্রাফট #${curDraft} আপডেট` : `💾 Update draft #${curDraft}`) : lang === "bn" ? "💾 ড্রাফট হিসেবে সেভ" : "💾 Save as draft"}
         </button>
       )}
-      {draftMsg && <p className="rounded bg-amber-50 p-2 text-xs text-amber-900">{draftMsg}</p>}
+      {draftMsg && (
+        <p className="rounded bg-amber-50 p-2 text-xs text-amber-900">
+          {draftMsg}
+          {curDraft && (
+            <span className="mt-1 flex gap-3">
+              <a href={`/print/draft/${curDraft}?size=pos`} target="_blank" rel="noreferrer" className="font-semibold text-brand hover:underline">
+                🧾 {lang === "bn" ? "রিসিট প্রিন্ট" : "Print receipt"}
+              </a>
+              <a href={`/print/draft/${curDraft}?size=a4`} target="_blank" rel="noreferrer" className="font-semibold text-brand hover:underline">
+                📄 A4
+              </a>
+            </span>
+          )}
+        </p>
+      )}
     </div>
   );
 

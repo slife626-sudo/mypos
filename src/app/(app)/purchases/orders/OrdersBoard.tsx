@@ -176,7 +176,16 @@ export function OrdersBoard({
               : "All warehouses list what to buy. After buying, tick the invoice items and press Next to complete the purchase."}
           </p>
         </div>
-        <Link href="/purchases" className="ml-auto text-sm text-brand hover:underline">
+        <a
+          href={`/print/purchase-demand?${new URLSearchParams({ ...(fPub ? { pub: fPub } : {}), ...(fWh ? { wh: fWh } : {}) })}`}
+          target="_blank"
+          rel="noreferrer"
+          className="btn-outline ml-auto"
+          title={bn ? "এখনকার ফিল্টার অনুযায়ী (প্রকাশনী / ওয়্যারহাউস)" : "Uses current publisher / warehouse filter"}
+        >
+          🖨 {bn ? "তালিকা প্রিন্ট" : "Print list"}
+        </a>
+        <Link href="/purchases" className="text-sm text-brand hover:underline">
           {bn ? "ক্রয় তালিকা →" : "Purchases →"}
         </Link>
       </div>
@@ -381,6 +390,9 @@ export function OrdersBoard({
             <button type="button" onClick={() => setSel(new Set())} className="text-sm text-gray-500 hover:underline">
               {bn ? "বাছাই মুছুন" : "Clear"}
             </button>
+            <a href={`/print/purchase-demand?ids=${selRows.map((r) => r.id).join(",")}`} target="_blank" rel="noreferrer" className="rounded border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-50">
+              🖨 {bn ? "বাছাইগুলো প্রিন্ট" : "Print selected"}
+            </a>
             <button type="button" onClick={removeSel} disabled={pending} className="rounded border border-red-200 px-3 py-1.5 text-sm text-red-600 hover:bg-red-50">
               🗑 {bn ? "তালিকা থেকে বাদ" : "Remove"}
             </button>
