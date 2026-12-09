@@ -310,7 +310,7 @@ export function TransferEditor({
   /* ───── হিসাব ───── */
   // একই বই ভালো+ক্ষতিগ্রস্ত দুই লাইনে থাকলে স্টক যাচাই মোট পরিমাণে
   const usedByItem = useMemo(() => {
-    const m = new Map<number, number>();
+    const m = new Map<string, number>();
     for (const l of lines) m.set(`${l.itemId}|${l.barcode ?? ""}`, (m.get(`${l.itemId}|${l.barcode ?? ""}`) ?? 0) + n(l.qty));
     return m;
   }, [lines]);
