@@ -7,7 +7,7 @@ import { emptyContact, type ContactInput } from "@/lib/contact-types";
 import { TIERS } from "@/lib/tiers";
 import { DRAFT_SOURCES } from "@/lib/draft-sources";
 import { EMPTY_SHIP, type ShipInfo } from "@/lib/shipping";
-import { ShipFields } from "@/components/ShipFields";
+import { ShipToggle } from "@/components/ShipFields";
 
 export type DocMode = "sale" | "purchase" | "transfer" | "adjust";
 export type ActionState = { error?: string } | null;
@@ -654,14 +654,13 @@ export function DocEditor({
       </div>
       )}
 
-      {/* শিপিং / প্রাপক (বিক্রয়) */}
-      {mode === "sale" && <ShipFields value={ship} onChange={setShip} lang={lang} />}
-
-      {/* নোট */}
-      <div className="card">
-        <label className="label">{t.note}</label>
-        <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} className="input" />
-      </div>
+      {/* নোট (টাকার হিসাব নেই এমন ফর্মে এখানেই; বাকিগুলোতে ডান পাশে সেভের উপরে) */}
+      {!hasMoney && (
+        <div className="card">
+          <label className="label">{t.note}</label>
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={3} className="input" />
+        </div>
+      )}
       {!hasMoney && saveBtn}
     </div>
 
@@ -737,6 +736,14 @@ export function DocEditor({
           ) : (
             <Row label={t.change} value={fmt(-due)} className="text-amber-700" />
           )}
+        </div>
+        {/* ভিন্ন ঠিকানায় পাঠানো (বিক্রয়) ও নোট — সেভের ঠিক উপরে */}
+        <div className="card space-y-3 text-sm">
+          {mode === "sale" && <ShipToggle value={ship} onChange={setShip} lang={lang} />}
+          <div>
+            <label className="label">{t.note}</label>
+            <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} className="input" />
+          </div>
         </div>
         {saveBtn}
       </aside>

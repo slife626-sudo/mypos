@@ -93,3 +93,88 @@ export function ShipFields({
     </div>
   );
 }
+
+/**
+ * ছোট রূপ (সেভ বাটনের উপরে): "🚚 ভিন্ন ঠিকানায় পাঠাতে" চেকবক্স —
+ * টিক দিলে পপআপে প্রাপক/প্রেরকের ফর্ম; দেওয়া হলে নিচে ছোট সারাংশ ও "বদলান"।
+ */
+export function ShipToggle({
+  value,
+  onChange,
+  lang,
+  sender,
+}: {
+  value: ShipInfo;
+  onChange: (v: ShipInfo) => void;
+  lang: "bn" | "en";
+  sender?: Sender | null;
+}) {
+  const bn = lang === "bn";
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState<ShipInfo>(value);
+  const filled = Boolean(value.name || value.phone || value.address);
+
+  const openForm = () => {
+    setDraft({ ...value, on: true });
+    setOpen(true);
+  };
+  const ok = () => {
+    const has = Boolean(draft.name.trim() || draft.phone.trim() || draft.address.trim());
+    onChange({ ...draft, on: has });
+    setOpen(false);
+  };
+  const cancel = () => {
+    setOpen(false);
+    if (!filled) onChange({ ...value, on: false });
+  };
+
+  return (
+    <div>
+      <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-gray-800">
+        <input
+          type="checkbox"
+          checked={value.on}
+          onChange={(e) => (e.target.checked ? openForm() : onChange({ ...value, on: false }))}
+          className="h-4 w-4 accent-teal-600"
+        />
+        🚚 {bn ? "ভিন্ন ঠিকানায় পাঠাতে" : "Ship to another address"}
+      </label>
+      {value.on && filled && (
+        <div className="mt-1.5 rounded-lg border border-teal-200 bg-teal-50/60 px-2.5 py-1.5 text-xs text-teal-900">
+          <div className="flex items-start gap-2">
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-semibold">{[value.name, value.phone].filter(Boolean).join(" · ")}</div>
+              {value.address && <div className="line-clamp-2 text-gray-700">{value.address}</div>}
+              {(value.date || value.note) && <div className="text-gray-600">{[value.date, value.note].filter(Boolean).join(" · ")}</div>}
+            </div>
+            <button type="button" onClick={openForm} className="shrink-0 font-semibold text-brand hover:underline">
+              ✏️ {bn ? "বদলান" : "Edit"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {open && (
+        <div className="fixed inset-0 z-[90] flex items-start justify-center overflow-y-auto bg-black/40 p-3 sm:items-center" onClick={cancel}>
+          <div className="w-full max-w-3xl space-y-3 rounded-xl bg-white p-4 shadow-2xl" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === "Escape" && cancel()}>
+            <div className="flex items-center gap-2">
+              <b className="text-base">🚚 {bn ? "শিপিং / প্রাপক (বিল কাস্টমারের নামেই থাকবে)" : "Ship to (billing stays with the customer)"}</b>
+              <button type="button" onClick={cancel} className="ml-auto rounded px-2 text-gray-500 hover:bg-gray-100" aria-label={bn ? "বন্ধ" : "Close"}>
+                ✕
+              </button>
+            </div>
+            <ShipFields value={draft} onChange={setDraft} lang={lang} toggle={false} sender={sender} />
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={cancel} className="btn-outline">
+                {bn ? "বাতিল" : "Cancel"}
+              </button>
+              <button type="button" onClick={ok} className="btn-primary bg-teal-600 hover:bg-teal-700">
+                ✓ {bn ? "ঠিক আছে" : "OK"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
