@@ -32,8 +32,8 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
   const mode: Mode = (["item", "party", "publisher", "user", "day", "detail"] as const).includes(sp.mode as Mode) ? (sp.mode as Mode) : "item";
   const itemQ = (sp.item ?? "").trim().slice(0, 100);
   const partyQ = (sp.party ?? "").trim().slice(0, 100);
-  const pubId = Number(sp.pub) || 0;
-  const userId = Number(sp.user) || 0;
+  const pubQ = (sp.pub ?? "").trim().slice(0, 100);
+  const userQ = (sp.user ?? "").trim().slice(0, 100);
   const itemId = Number(sp.item_id) || 0;
   const partyId = sp.party_id === "0" ? 0 : Number(sp.party_id) || null;
   const lk = (s: string) => `%${s.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
@@ -73,8 +73,15 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
   else if (itemQ) conds.push(sql`(i.name ilike ${lk(itemQ)} or i.sku ilike ${lk(itemQ)} or i.barcode = ${itemQ})`);
   if (partyId !== null) conds.push(partyId === 0 ? sql`x.party_id is null` : sql`x.party_id = ${partyId}`);
   else if (partyQ) conds.push(sql`(pt.name ilike ${lk(partyQ)} or pt.phone ilike ${lk(partyQ)})`);
-  if (pubId) conds.push(sql`i.publication_id = ${pubId}`);
-  if (userId) conds.push(sql`x.uid = ${userId}`);
+  // নাম হুবহু মিললে শুধু ওটাই, না হলে আংশিক মিল
+  if (pubQ)
+    conds.push(sql`(case when exists (select 1 from publications where lower(name) = lower(${pubQ}) or lower(name_bn) = lower(${pubQ}))
+                         then lower(pb.name) = lower(${pubQ}) or lower(pb.name_bn) = lower(${pubQ})
+                         else (pb.name ilike ${lk(pubQ)} or pb.name_bn ilike ${lk(pubQ)} or pb.short_name ilike ${lk(pubQ)}) end)`);
+  if (userQ)
+    conds.push(sql`(case when exists (select 1 from users where lower(username) = lower(${userQ}) or lower(full_name) = lower(${userQ}))
+                         then lower(u.username) = lower(${userQ}) or lower(u.full_name) = lower(${userQ})
+                         else (u.username ilike ${lk(userQ)} or u.full_name ilike ${lk(userQ)}) end)`);
   const where = sql.join(conds, sql` and `);
   const from_ = sql`from x join items i on i.id = x.item_id left join ${PT} pt on pt.id = x.party_id left join publications pb on pb.id = i.publication_id left join users u on u.id = x.uid where ${where}`;
   const agg = sql`sum(x.qty)::float as qty, sum(x.amount)::float as amount, sum(x.cost)::float as cost, count(distinct x.doc_id)::int as n`;
@@ -124,8 +131,8 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
   const filterNote = [
     itemId ? `${bn ? "বই" : "Item"} #${itemId}` : itemQ && `${bn ? "বই" : "Item"}: ${itemQ}`,
     partyId !== null ? `${partyWord} #${partyId}` : partyQ && `${partyWord}: ${partyQ}`,
-    pubId && `${bn ? "প্রকাশনী" : "Publisher"}: ${pubList.find((p) => Number(p.id) === pubId)?.name ?? pubId}`,
-    userId && `${bn ? "ইউজার" : "User"}: ${userList.find((u) => Number(u.id) === userId)?.name ?? userId}`,
+    pubQ && `${bn ? "প্রকাশনী" : "Publisher"}: ${pubQ}`,
+    userQ && `${bn ? "ইউজার" : "User"}: ${userQ}`,
   ].filter(Boolean);
   const showProfit = S;
   const title = S ? (bn ? "বিক্রয় রিপোর্ট" : "Sales report") : bn ? "ক্রয় রিপোর্ট" : "Purchase report";
@@ -156,24 +163,20 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
           <input name="party" defaultValue={partyQ} className="input w-48" placeholder={bn ? "সবাই" : "All"} />
         </Field>
         <Field label={bn ? "প্রকাশনী" : "Publisher"}>
-          <select name="pub" defaultValue={pubId || ""} className="input w-48">
-            <option value="">{bn ? "সব প্রকাশনী" : "All publishers"}</option>
+          <input name="pub" list="rep-pub-list" defaultValue={pubQ} className="input w-48" placeholder={bn ? "সব প্রকাশনী" : "All publishers"} autoComplete="off" />
+          <datalist id="rep-pub-list">
             {pubList.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
+              <option key={p.id} value={p.name} />
             ))}
-          </select>
+          </datalist>
         </Field>
         <Field label={bn ? "ইউজার (কে এন্ট্রি দিয়েছে)" : "User (entered by)"}>
-          <select name="user" defaultValue={userId || ""} className="input w-44">
-            <option value="">{bn ? "সব ইউজার" : "All users"}</option>
+          <input name="user" list="rep-user-list" defaultValue={userQ} className="input w-44" placeholder={bn ? "সব ইউজার" : "All users"} autoComplete="off" />
+          <datalist id="rep-user-list">
             {userList.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
+              <option key={u.id} value={u.name} />
             ))}
-          </select>
+          </datalist>
         </Field>
         {itemId > 0 && <input type="hidden" name="item_id" value={itemId} />}
         {partyId !== null && <input type="hidden" name="party_id" value={partyId} />}
@@ -291,9 +294,9 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
                     : mode === "party"
                       ? { mode: "detail", party_id: String(r.key), party: "" }
                       : mode === "user"
-                        ? { mode: "detail", user: String(r.key || "") }
+                        ? { mode: "detail", user: Number(r.key) ? r.label : "" }
                         : mode === "publisher"
-                        ? { mode: "item", pub: String(r.key || "") }
+                        ? { mode: "item", pub: Number(r.key) ? r.label : "" }
                         : { mode: "detail", from: String(r.key), to: String(r.key) };
                 return (
                   <tr key={String(r.key)}>
