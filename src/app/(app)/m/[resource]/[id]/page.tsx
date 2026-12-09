@@ -35,7 +35,7 @@ export default async function EditResource({
   if (!row) notFound();
   const bn = lang === "bn";
   const usage = await usageOf(res.key, id);
-  const canMerge = res.key === "authors" || res.key === "publications";
+  const canMerge = (["authors", "publications"] as string[]).includes(res.key);
   const others = canMerge
     ? (
         (await db.execute(sql`select id, case when name_bn is not null and name_bn <> '' and name_bn <> name then name_bn || ' (' || name || ')' else name end as name
