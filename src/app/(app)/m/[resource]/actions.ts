@@ -55,8 +55,9 @@ export async function deleteResource(key: string, id: number) {
   try {
     await db.delete(res.table).where(eq(res.table.id, id));
   } catch (e) {
-    errKind = pgErrorKind(e);
-    if (!errKind) throw e;
+    // অন্য যেকোনো সমস্যাতেও অ্যাপ ভেঙে না পড়ে সুন্দর বার্তা
+    errKind = pgErrorKind(e) ?? "deleteFailed";
+    if (errKind === "deleteFailed") console.error("deleteResource", res.key, id, e);
   }
   if (errKind) redirect(`/m/${res.key}/${id}?err=${errKind}`);
 

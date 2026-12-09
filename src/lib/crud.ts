@@ -89,10 +89,14 @@ export function parseResourceForm(
 
 /** Postgres এরর কোড → বার্তার কী */
 export function pgErrorKind(e: unknown): "duplicate" | "inUse" | null {
-  const err = e as { code?: string; cause?: { code?: string } };
-  const code = err?.code ?? err?.cause?.code;
-  if (code === "23505") return "duplicate";
-  if (code === "23503") return "inUse";
+  // ড্রাইভার ভেদে আসল ডাটাবেস-এরর কয়েক স্তর ভেতরে থাকে (DrizzleQueryError → NeonDbError …)
+  let cur: unknown = e;
+  for (let i = 0; i < 5 && cur; i++) {
+    const x = cur as { code?: string; message?: string; cause?: unknown };
+    if (x.code === "23505" || /duplicate key value/i.test(x.message ?? "")) return "duplicate";
+    if (x.code === "23503" || /violates foreign key constraint/i.test(x.message ?? "")) return "inUse";
+    cur = x.cause;
+  }
   return null;
 }
 

@@ -3,6 +3,15 @@ import { db } from "@/db";
 
 /** একটা রেকর্ড কোথায় কোথায় ব্যবহার হচ্ছে (মোছা যাবে কি না দেখাতে) */
 export async function usageOf(key: string, id: number): Promise<{ bn: string; en: string; n: number }[]> {
+  try {
+    return await usageInner(key, id);
+  } catch (e) {
+    console.error("usageOf", key, id, e);
+    return [];
+  }
+}
+
+async function usageInner(key: string, id: number): Promise<{ bn: string; en: string; n: number }[]> {
   const q = async (s: ReturnType<typeof sql>) => Number(((await db.execute(s)).rows[0] as { n: number }).n);
   const list: { bn: string; en: string; n: number }[] = [];
   const add = (bn: string, en: string, n: number) => n > 0 && list.push({ bn, en, n });
