@@ -8,7 +8,7 @@ import { webSectionItems, webSections } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { catSlug } from "@/lib/categories";
 import { asBatch } from "@/lib/doc-actions";
-import { SECTION_LAYOUTS, SECTION_PLACEMENTS, SECTION_SORTS, SECTION_SOURCES } from "@/lib/web-sections-shared";
+import { SECTION_LAYOUTS, SECTION_PLACEMENTS, SECTION_SORTS, SECTION_SOURCES, textToTrust } from "@/lib/web-sections-shared";
 
 type State = { error?: string } | null;
 const s = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max) || null;
@@ -55,10 +55,16 @@ export async function saveSection(id: number | null, _prev: State, fd: FormData)
     slug,
     placement: pick(SECTION_PLACEMENTS, p.placement, "home"),
     source,
-    categoryId: source === "category" ? categoryId : null,
+    categoryId: source === "category" || source === "catgrid" ? categoryId : null,
     includeSub: p.includeSub !== false,
     sortBy: pick(SECTION_SORTS, p.sortBy, "newest"),
     itemLimit: Math.max(1, Math.min(60, Math.round(Number(p.itemLimit) || 12))),
+    settings:
+      source === "trust"
+        ? { items: textToTrust(String(p.trustText ?? "")) }
+        : source === "catgrid"
+          ? { children: Math.max(0, Math.min(12, Math.round(Number(p.gridChildren ?? 4)))) }
+          : null,
     layout: pick(SECTION_LAYOUTS, p.layout, "carousel"),
     inStockOnly: Boolean(p.inStockOnly),
     bannerUrl: s(p.bannerUrl, 1000),

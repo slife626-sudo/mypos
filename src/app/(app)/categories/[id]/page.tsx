@@ -127,6 +127,9 @@ export default async function EditCategory({ params, searchParams }: { params: P
               <Link href={`/categories/sections/new?category=${id}`} className="text-sky-700 hover:underline">
                 🌐 এই ক্যাটাগরির বই দিয়ে ওয়েবসাইট সেকশন বানান
               </Link>
+              <Link href={`/categories/banners/new?category=${id}`} className="text-sky-700 hover:underline">
+                🖼 এই ক্যাটাগরি পাতার উপরে ব্যানার দিন
+              </Link>
             </div>
           )}
 

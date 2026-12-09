@@ -49,6 +49,11 @@ export type ItemQuery = {
   /** ওয়েবসাইটের ফিল্টার: {"size":"XL"} — attributes-এর সাথে মিলবে */
   attrs?: Record<string, string>;
   q?: string;
+  /** লেখক / প্রকাশনীর পাতা */
+  authorId?: number | null;
+  publicationId?: number | null;
+  /** একাধিক ক্যাটাগরি (লেখকের পাতায় বিষয় দিয়ে ছাঁকা) — প্রতিটার সাবসহ */
+  categoryIds?: number[];
 };
 
 /** ওয়েবসাইটে দেখানোর মতো বই (অনলাইনে দেখাবে টিক + সক্রিয়) */
@@ -69,6 +74,16 @@ export async function webItems(o: ItemQuery): Promise<{ items: WebItem[]; total:
     if (!o.sortBy || o.sortBy === "manual") order = sql`wsi.sort_order, i.id`;
   }
   if (o.sortBy === "manual" && o.source !== "manual") order = ORDER.newest;
+  if (o.authorId) conds.push(sql`(i.author_id = ${o.authorId} or i.translator_id = ${o.authorId} or i.editor_id = ${o.authorId})`);
+  if (o.publicationId) conds.push(sql`i.publication_id = ${o.publicationId}`);
+  const cids = (o.categoryIds ?? []).filter((x) => Number.isInteger(x) && x > 0).slice(0, 20);
+  if (cids.length)
+    conds.push(
+      sql`(${sql.join(
+        cids.map((c) => sql`(i.category_id in ${subtreeSql(c)} or exists (select 1 from item_extra_categories e where e.item_id = i.id and e.category_id in ${subtreeSql(c)}))`),
+        sql` or `,
+      )})`,
+    );
   if (o.inStockOnly) conds.push(sql`(${STOCK} > 0 or ${PRE})`);
   for (const [k, v] of Object.entries(o.attrs ?? {}).slice(0, 10)) {
     if (!/^[a-z0-9_]{1,50}$/.test(k) || !v) continue;

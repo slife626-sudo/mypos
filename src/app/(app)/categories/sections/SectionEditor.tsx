@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { SearchSelect, type SelOpt } from "@/components/SearchSelect";
-import { SECTION_LAYOUTS, SECTION_PLACEMENTS, SECTION_SORTS, SECTION_SOURCES } from "@/lib/web-sections-shared";
+import { DEFAULT_TRUST, SECTION_LAYOUTS, SECTION_PLACEMENTS, SECTION_SORTS, SECTION_SOURCES, isItemSource, trustToText } from "@/lib/web-sections-shared";
 
 type State = { error?: string } | null;
 export type SectionValues = {
@@ -24,6 +24,10 @@ export type SectionValues = {
   endsOn: string;
   active: boolean;
   manualCodes: string;
+  /** ভরসার স্ট্রিপ: "আইকন | শিরোনাম | নিচের লেখা" প্রতি লাইনে */
+  trustText: string;
+  /** ক্যাটাগরি গ্রিড: প্রতিটা বক্সে কয়টা সাব-ক্যাটাগরি */
+  gridChildren: string;
 };
 const slugOf = (s: string) =>
   s
@@ -38,6 +42,7 @@ export function SectionEditor({ initial, cats, action }: { initial: SectionValue
   const [slugTouched, setSlugTouched] = useState(Boolean(initial.slug));
   const [state, formAction, pending] = useActionState(action, null);
   const set = (p: Partial<SectionValues>) => setV((x) => ({ ...x, ...p }));
+  const items = isItemSource(v.source);
   const Opt = ({ list }: { list: readonly { v: string; bn: string }[] }) => (
     <>
       {list.map((o) => (
@@ -76,43 +81,92 @@ export function SectionEditor({ initial, cats, action }: { initial: SectionValue
       </div>
 
       <fieldset className="grid gap-3 rounded-lg border p-3 md:grid-cols-2">
-        <legend className="px-1 text-sm font-semibold">কোন বই দেখাবে</legend>
+        <legend className="px-1 text-sm font-semibold">{items ? "কোন বই দেখাবে" : "সেকশনে কী থাকবে"}</legend>
         <div>
           <label className="label">উৎস</label>
           <select value={v.source} onChange={(e) => set({ source: e.target.value })} className="input w-full">
             <Opt list={SECTION_SOURCES} />
           </select>
         </div>
-        {v.source === "category" && (
+        {v.source === "hero" && (
+          <p className="self-end rounded-lg bg-blue-50 p-3 text-sm text-blue-800 md:col-span-1">
+            স্লাইডারের ছবি/লেখা আসবে <Link href="/categories/banners" className="font-semibold underline">🖼 ব্যানার</Link> ট্যাব থেকে — সেখানে যোগ করুন, ক্রম ঠিক করুন, তারিখ দিন।
+          </p>
+        )}
+        {v.source === "trust" && (
+          <div className="md:col-span-2">
+            <label className="label">প্রতি লাইনে একটা: আইকন | শিরোনাম | নিচের লেখা</label>
+            <textarea value={v.trustText} onChange={(e) => set({ trustText: e.target.value })} rows={5} className="input w-full text-sm" placeholder={trustToText(DEFAULT_TRUST)} />
+            <p className="mt-1 text-xs text-gray-500">
+              আইকনের নাম Bootstrap Icons থেকে (যেমন truck, journals, shield-check, cash-coin, telephone)। খালি রাখলে ডিফল্ট ৪টা দেখাবে।
+            </p>
+          </div>
+        )}
+        {v.source === "catgrid" && (
+          <>
+            <div>
+              <label className="label">কোন ক্যাটাগরিগুলো</label>
+              <SearchSelect name="_cat" placeholder="খালি = ফিচার্ড টিক দেওয়া সব" options={cats} value={v.categoryId} onChange={(x) => set({ categoryId: x })} />
+              <p className="mt-1 text-xs text-gray-500">খালি রাখলে ক্যাটাগরিতে &quot;ফিচার্ড&quot; টিক দেওয়াগুলো; একটা বাছলে তার সাব-ক্যাটাগরিগুলো বক্স হবে।</p>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="label">কয়টা বক্স</label>
+                <input type="number" min={1} max={30} value={v.itemLimit} onChange={(e) => set({ itemLimit: e.target.value })} className="input w-full" />
+              </div>
+              <div>
+                <label className="label">প্রতি বক্সে সাব</label>
+                <input type="number" min={0} max={12} value={v.gridChildren} onChange={(e) => set({ gridChildren: e.target.value })} className="input w-full" />
+              </div>
+            </div>
+          </>
+        )}
+        {(v.source === "authors" || v.source === "publishers") && (
           <div>
-            <label className="label">ক্যাটাগরি *</label>
-            <SearchSelect name="_cat" placeholder="খুঁজে বাছুন…" options={cats} value={v.categoryId} onChange={(x) => set({ categoryId: x })} />
-            <label className="mt-1 flex items-center gap-2 text-xs">
-              <input type="checkbox" checked={v.includeSub} onChange={(e) => set({ includeSub: e.target.checked })} /> সব সাব-ক্যাটাগরির বইসহ
+            <label className="label">কয়জন</label>
+            <input type="number" min={1} max={60} value={v.itemLimit} onChange={(e) => set({ itemLimit: e.target.value })} className="input w-full" />
+            <p className="mt-1 text-xs text-gray-500">
+              {v.source === "authors" ? "লেখক" : "প্রকাশনী"}র পাতায় &quot;জনপ্রিয়&quot; টিক দেওয়াগুলো আগে, তারপর যাদের অনলাইনে বই বেশি। ছবি ও পরিচিতিও সেখান থেকে।{" "}
+              <Link href={v.source === "authors" ? "/catalog/authors" : "/catalog/publications"} className="text-brand underline">
+                তালিকা খুলুন
+              </Link>
+            </p>
+          </div>
+        )}
+        {items && (
+          <>
+          {v.source === "category" && (
+            <div>
+              <label className="label">ক্যাটাগরি *</label>
+              <SearchSelect name="_cat" placeholder="খুঁজে বাছুন…" options={cats} value={v.categoryId} onChange={(x) => set({ categoryId: x })} />
+              <label className="mt-1 flex items-center gap-2 text-xs">
+                <input type="checkbox" checked={v.includeSub} onChange={(e) => set({ includeSub: e.target.checked })} /> সব সাব-ক্যাটাগরির বইসহ
+              </label>
+            </div>
+          )}
+          {v.source === "manual" && (
+            <div className="md:col-span-2">
+              <label className="label">বইয়ের কোড বা বারকোড — প্রতি লাইনে একটা (যে ক্রমে লিখবেন সেভাবেই দেখাবে)</label>
+              <textarea value={v.manualCodes} onChange={(e) => set({ manualCodes: e.target.value })} rows={6} className="input w-full font-mono text-sm" placeholder={"MYB4020\nMYB2983\n9789849..."} />
+            </div>
+          )}
+          <div>
+            <label className="label">সাজানো</label>
+            <select value={v.sortBy} onChange={(e) => set({ sortBy: e.target.value })} className="input w-full">
+              <Opt list={SECTION_SORTS} />
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="label">কয়টা বই</label>
+              <input type="number" min={1} max={60} value={v.itemLimit} onChange={(e) => set({ itemLimit: e.target.value })} className="input w-full" />
+            </div>
+            <label className="mt-6 flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={v.inStockOnly} onChange={(e) => set({ inStockOnly: e.target.checked })} className="h-4 w-4" /> শুধু স্টকে থাকা
             </label>
           </div>
+          </>
         )}
-        {v.source === "manual" && (
-          <div className="md:col-span-2">
-            <label className="label">বইয়ের কোড বা বারকোড — প্রতি লাইনে একটা (যে ক্রমে লিখবেন সেভাবেই দেখাবে)</label>
-            <textarea value={v.manualCodes} onChange={(e) => set({ manualCodes: e.target.value })} rows={6} className="input w-full font-mono text-sm" placeholder={"MYB4020\nMYB2983\n9789849..."} />
-          </div>
-        )}
-        <div>
-          <label className="label">সাজানো</label>
-          <select value={v.sortBy} onChange={(e) => set({ sortBy: e.target.value })} className="input w-full">
-            <Opt list={SECTION_SORTS} />
-          </select>
-        </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="label">কয়টা বই</label>
-            <input type="number" min={1} max={60} value={v.itemLimit} onChange={(e) => set({ itemLimit: e.target.value })} className="input w-full" />
-          </div>
-          <label className="mt-6 flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={v.inStockOnly} onChange={(e) => set({ inStockOnly: e.target.checked })} className="h-4 w-4" /> শুধু স্টকে থাকা
-          </label>
-        </div>
       </fieldset>
 
       <fieldset className="grid gap-3 rounded-lg border p-3 md:grid-cols-2">
@@ -124,13 +178,13 @@ export function SectionEditor({ initial, cats, action }: { initial: SectionValue
           </select>
           {v.placement === "category" && <p className="mt-1 text-xs text-gray-500">উপরে বাছাই করা ক্যাটাগরির পাতায় দেখাবে।</p>}
         </div>
-        <div>
+        <div className={v.source === "hero" || v.source === "trust" ? "hidden" : ""}>
           <label className="label">দেখতে কেমন</label>
           <select value={v.layout} onChange={(e) => set({ layout: e.target.value })} className="input w-full">
             <Opt list={SECTION_LAYOUTS} />
           </select>
         </div>
-        <div>
+        <div className={items ? "" : "hidden"}>
           <label className="label">ব্যানার ছবির লিংক (ঐচ্ছিক)</label>
           <input value={v.bannerUrl} onChange={(e) => set({ bannerUrl: e.target.value })} className="input w-full" placeholder="https://…" />
         </div>

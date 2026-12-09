@@ -39,6 +39,8 @@ export default async function NewSection({ searchParams }: { searchParams: Promi
           endsOn: "",
           active: true,
           manualCodes: "",
+          trustText: "",
+          gridChildren: "4",
         }}
       />
     </div>

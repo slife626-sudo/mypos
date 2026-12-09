@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { publicJson, publicOptions } from "@/lib/public-api";
-import { webItems } from "@/lib/web-catalog";
+import { sectionData, type SectionRow } from "@/lib/web-home";
 
 export const dynamic = "force-dynamic";
 export const OPTIONS = publicOptions;
@@ -9,6 +9,7 @@ export const OPTIONS = publicOptions;
 /**
  * ওয়েবসাইটের সেকশন + প্রতিটার বই: GET /api/public/sections?placement=home
  * ?category=islamic-books → ওই ক্যাটাগরি পাতার সেকশনগুলো; ?slug=new-arrivals → একটা সেকশন (page দিয়ে আরও)
+ * প্রতিটা সেকশনের type: books (items[]) · hero (banners[]) · trust (trust[]) · category-grid (categories[]) · authors / publishers (people[])
  */
 export async function GET(req: Request) {
   const u = new URL(req.url);
@@ -26,51 +27,37 @@ export async function GET(req: Request) {
       ${slug ? sql`and s.slug = ${slug}` : sql``}
       ${catSlug ? sql`and lower(c.slug) = ${catSlug}` : sql``}
     order by s.sort_order, s.id`);
-  type S = {
-    id: number;
+  type S = SectionRow & {
     title_bn: string;
     title_en: string | null;
     slug: string;
     placement: string;
-    source: string;
-    category_id: number | null;
     category_slug: string | null;
     category_name: string | null;
-    include_sub: boolean;
-    sort_by: string;
-    item_limit: number;
     layout: string;
-    in_stock_only: boolean;
     banner_url: string | null;
     link_url: string | null;
   };
   const secs = res.rows as S[];
+  const MORE: Record<string, string> = { authors: "/authors", publishers: "/publishers", new: "/search?sort=newest", bestseller: "/search?sort=popularity" };
   const out = await Promise.all(
     secs.map(async (s) => {
       const lim = Number(s.item_limit) || 12;
-      const r = await webItems({
-        source: s.source,
-        categoryId: s.category_id,
-        includeSub: s.include_sub,
-        sortBy: s.sort_by,
-        limit: lim,
-        offset: slug ? (page - 1) * lim : 0,
-        inStockOnly: s.in_stock_only,
-        sectionId: s.id,
-      });
+      const d = await sectionData(s, slug ? (page - 1) * lim : 0);
       return {
         id: s.id,
         title: s.title_bn,
         titleEn: s.title_en,
         slug: s.slug,
         placement: s.placement,
+        /** items | banners | trust | categories | people — ওয়েবসাইট এটা দেখে কোন ডিজাইন বসাবে ঠিক করবে */
+        type: s.source === "hero" ? "hero" : s.source === "trust" ? "trust" : s.source === "catgrid" ? "category-grid" : s.source === "authors" || s.source === "publishers" ? s.source : "books",
         layout: s.layout,
         banner: s.banner_url,
         // "সব দেখুন" লিংক: নিজের লিংক, না হলে ক্যাটাগরি পাতা
-        moreUrl: s.link_url || (s.category_slug ? `/category/${s.category_slug}` : `/section/${s.slug}`),
+        moreUrl: s.link_url || (s.category_slug && s.source === "category" ? `/category/${s.category_slug}` : MORE[s.source] ?? `/section/${s.slug}`),
         category: s.category_slug ? { slug: s.category_slug, name: s.category_name } : null,
-        total: r.total,
-        items: r.items,
+        ...d,
       };
     }),
   );

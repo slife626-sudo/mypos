@@ -228,6 +228,28 @@ export const webSections = pgTable("web_sections", {
   endsOn: date("ends_on"),
   sortOrder: integer("sort_order").default(0).notNull(),
   active: boolean("active").default(true).notNull(),
+  /** sql/web-home.sql — ভরসার স্ট্রিপের লেখা, গ্রিডে কয়টা সাব ইত্যাদি */
+  settings: jsonb("settings"),
+  ...timestamps(),
+});
+
+/** sql/web-home.sql — হোমপেইজ স্লাইডার / ক্যাটাগরি পাতার ব্যানার */
+export const webBanners = pgTable("web_banners", {
+  id: serial("id").primaryKey(),
+  titleBn: varchar("title_bn", { length: 200 }).notNull(),
+  subtitle: varchar("subtitle", { length: 300 }),
+  tag: varchar("tag", { length: 60 }),
+  imageUrl: varchar("image_url", { length: 1000 }),
+  mobileImageUrl: varchar("mobile_image_url", { length: 1000 }),
+  linkUrl: varchar("link_url", { length: 500 }),
+  buttonText: varchar("button_text", { length: 60 }),
+  bgColor: varchar("bg_color", { length: 30 }),
+  placement: varchar("placement", { length: 30 }).default("home").notNull(),
+  categoryId: integer("category_id").references((): AnyPgColumn => itemCategories.id, { onDelete: "set null" }),
+  startsOn: date("starts_on"),
+  endsOn: date("ends_on"),
+  sortOrder: integer("sort_order").default(0).notNull(),
+  active: boolean("active").default(true).notNull(),
   ...timestamps(),
 });
 

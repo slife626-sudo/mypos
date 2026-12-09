@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { Flash } from "@/components/Flash";
 import { requirePerm } from "@/lib/auth";
-import { SECTION_LAYOUTS, SECTION_PLACEMENTS, SECTION_SORTS, SECTION_SOURCES } from "@/lib/web-sections-shared";
+import { SECTION_LAYOUTS, SECTION_PLACEMENTS, SECTION_SORTS, SECTION_SOURCES, isItemSource } from "@/lib/web-sections-shared";
 import { CatTabs } from "../CatTabs";
 import { SectionRowActions } from "./SectionRowActions";
 
@@ -46,7 +46,7 @@ export default async function SectionsPage({ searchParams }: { searchParams: Pro
       <div className="flex flex-wrap items-center gap-3">
         <div>
           <h1 className="text-xl font-bold">ওয়েবসাইট সেকশন</h1>
-          <p className="text-sm text-gray-500">ওয়েবসাইটের কোন জায়গায় কোন ক্যাটাগরির (বা বাছাই করা) বই কোন ক্রমে দেখাবে — এখান থেকে ঠিক হয়।</p>
+          <p className="text-sm text-gray-500">ওয়েবসাইটের হোমপেইজ ও ক্যাটাগরি পাতায় কোন অংশ (ব্যানার, ক্যাটাগরি গ্রিড, বইয়ের সারি, লেখক…) কোন ক্রমে দেখাবে — এখান থেকে ঠিক হয়।</p>
         </div>
         {canEdit && (
           <Link href="/categories/sections/new" className="btn-primary ml-auto">
@@ -83,6 +83,8 @@ export default async function SectionsPage({ searchParams }: { searchParams: Pro
                           📂 {r.cat_name ?? "—"}
                           {r.include_sub && <span className="text-xs text-gray-400"> (সাবসহ)</span>}
                         </>
+                      ) : r.source === "catgrid" && r.cat_name ? (
+                        `▦ ক্যাটাগরি গ্রিড — ${r.cat_name}-এর সাব`
                       ) : r.source === "manual" ? (
                         `✋ হাতে বাছাই (${r.manual_n}টা)`
                       ) : (
@@ -90,7 +92,11 @@ export default async function SectionsPage({ searchParams }: { searchParams: Pro
                       )}
                     </td>
                     <td className="text-xs text-gray-600">
-                      {lbl(SECTION_SORTS, r.sort_by)} · {r.item_limit}টা · {lbl(SECTION_LAYOUTS, r.layout).split(" ")[0]}
+                      {isItemSource(r.source)
+                        ? `${lbl(SECTION_SORTS, r.sort_by)} · ${r.item_limit}টা · ${lbl(SECTION_LAYOUTS, r.layout).split(" ")[0]}`
+                        : r.source === "catgrid" || r.source === "authors" || r.source === "publishers"
+                          ? `${r.item_limit}টা`
+                          : ""}
                     </td>
                     <td className="text-xs whitespace-nowrap">
                       {expired ? <span className="text-red-600">মেয়াদ শেষ</span> : future ? <span className="text-amber-700">{r.starts_on} থেকে</span> : null}
@@ -113,7 +119,10 @@ export default async function SectionsPage({ searchParams }: { searchParams: Pro
       <details className="card text-sm">
         <summary className="cursor-pointer font-semibold">🔌 ওয়েবসাইট বানানোর সময় ডেভেলপারের জন্য (API)</summary>
         <div className="mt-2 space-y-1 font-mono text-xs text-gray-700">
-          <div>GET /api/public/sections?placement=home — হোমপেইজের সব সেকশন ও বই</div>
+          <div>GET /api/public/sections?placement=home — হোমপেইজের সব সেকশন (type: hero / trust / category-grid / books / authors / publishers)</div>
+          <div>GET /api/public/banners — হোমপেইজের ব্যানার · ?category=islamic-books ক্যাটাগরি পাতার ব্যানার</div>
+          <div>GET /api/public/authors · ?slug=faizy-madani&amp;page=1&amp;subject=salat — লেখকের পাতা</div>
+          <div>GET /api/public/publishers · ?slug=wahidiya — প্রকাশনীর পাতা</div>
           <div>GET /api/public/sections?category=islamic-books — ক্যাটাগরি পাতার সেকশন</div>
           <div>GET /api/public/sections?slug=new-arrivals&amp;page=2 — একটা সেকশনের আরও বই</div>
           <div>GET /api/public/categories — পুরো ক্যাটাগরি গাছ (?menu=1 শুধু মেনুর)</div>

@@ -14,11 +14,15 @@ export async function POST(request: Request) {
       request,
       onBeforeGenerateToken: async (pathname) => {
         const user = await getCurrentUser();
-        // items/… = বইয়ের ফাইল · people/… = লেখকের ছবি / প্রকাশনীর লোগো
-        const forItems = /^items\/[\w.\-]+$/.test(pathname);
-        const forPeople = /^people\/[\w.\-]+$/.test(pathname);
-        if (!forItems && !forPeople) throw new Error("Bad path");
-        const ok = forItems ? user?.perms.has("items.edit") : user && (user.perms.has("authors.edit") || user.perms.has("publications.edit"));
+        // items/… = বইয়ের ফাইল · people/… = লেখকের ছবি / প্রকাশনীর লোগো · categories/… ও banners/… = ক্যাটাগরির ছবি / ওয়েবসাইটের ব্যানার
+        const kind = (/^(items|people|categories|banners)\/[\w.\-]+$/.exec(pathname) ?? [])[1];
+        if (!kind) throw new Error("Bad path");
+        const ok =
+          kind === "items"
+            ? user?.perms.has("items.edit")
+            : kind === "people"
+              ? user && (user.perms.has("authors.edit") || user.perms.has("publications.edit"))
+              : user?.perms.has("item-categories.edit");
         if (!ok) throw new Error("Not allowed");
         return {
           allowedContentTypes: ["image/jpeg", "image/png", "image/webp", "application/pdf", "application/epub+zip"],

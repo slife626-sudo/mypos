@@ -6,6 +6,34 @@ export const SECTION_SOURCES = [
   { v: "featured", bn: "ফিচার্ড (আইটেমে ফিচার্ড টিক)" },
   { v: "preorder", bn: "প্রি-অর্ডার" },
   { v: "manual", bn: "হাতে বাছাই করা বই" },
+  { v: "hero", bn: "🖼 ব্যানার স্লাইডার (ব্যানার ট্যাব থেকে)" },
+  { v: "trust", bn: "✔ ভরসার স্ট্রিপ (ডেলিভারি, পেমেন্ট…)" },
+  { v: "catgrid", bn: "▦ ক্যাটাগরি গ্রিড (ফিচার্ড ক্যাটাগরি + সাব)" },
+  { v: "authors", bn: "👤 জনপ্রিয় লেখক" },
+  { v: "publishers", bn: "🏢 জনপ্রিয় প্রকাশনী" },
+] as const;
+/** যেসব সেকশনে বই আসে (বাকিগুলোতে ব্যানার / লেখক / ক্যাটাগরি) */
+export const ITEM_SOURCES = ["category", "new", "bestseller", "featured", "preorder", "manual"];
+export const isItemSource = (s: string) => ITEM_SOURCES.includes(s);
+export type TrustItem = { icon: string; title: string; sub: string };
+export const DEFAULT_TRUST: TrustItem[] = [
+  { icon: "truck", title: "দ্রুত ডেলিভারি", sub: "সারা বাংলাদেশে" },
+  { icon: "journals", title: "১০,০০০+ বই", sub: "বিশাল সংগ্রহ" },
+  { icon: "patch-check-fill", title: "বিশ্বস্ত বই", sub: "সহীহ আকীদার বই" },
+  { icon: "shield-check", title: "নিরাপদ পেমেন্ট", sub: "bKash ও SSLCommerz" },
+];
+/** "আইকন | শিরোনাম | নিচের লেখা" — প্রতি লাইনে একটা */
+export const trustToText = (l: TrustItem[]) => l.map((x) => [x.icon, x.title, x.sub].join(" | ")).join("\n");
+export const textToTrust = (t: string): TrustItem[] =>
+  t
+    .split("\n")
+    .map((ln) => ln.split("|").map((x) => x.trim()))
+    .filter((a) => a.some(Boolean))
+    .slice(0, 8)
+    .map(([icon = "", title = "", sub = ""]) => ({ icon: icon.slice(0, 40), title: title.slice(0, 60), sub: sub.slice(0, 80) }));
+export const BANNER_PLACEMENTS = [
+  { v: "home", bn: "হোমপেইজের স্লাইডার" },
+  { v: "category", bn: "একটা ক্যাটাগরি পাতার উপরে" },
 ] as const;
 export const SECTION_SORTS = [
   { v: "newest", bn: "নতুন আগে" },
