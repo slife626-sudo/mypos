@@ -78,7 +78,7 @@ ALTER TABLE "stock_adjustments" ADD COLUMN IF NOT EXISTS "kind" varchar(10) DEFA
 
 -- ───────── ডিফল্ট চার্ট অফ অ্যাকাউন্টস ─────────
 INSERT INTO "accounts" ("code", "name", "name_bn", "type", "is_cash", "sys_key") VALUES
-  ('1000', 'Cash in hand', 'হাতে নগদ', 'asset', true, 'cash'),
+  ('1000', 'Cash in hand', 'নগদ ক্যাশ', 'asset', true, 'cash'),
   ('1010', 'bKash', 'বিকাশ', 'asset', true, 'bkash'),
   ('1011', 'Nagad', 'নগদ (মোবাইল)', 'asset', true, 'nagad'),
   ('1020', 'Bank', 'ব্যাংক', 'asset', true, 'bank'),

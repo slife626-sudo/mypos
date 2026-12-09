@@ -6,7 +6,7 @@
 export type PayMethod = { v: string; label: string };
 
 const DEF: Record<string, { bn: string; en: string }> = {
-  cash: { bn: "হাতে নগদ", en: "Cash in hand" },
+  cash: { bn: "নগদ ক্যাশ", en: "Cash in hand" },
   bkash: { bn: "বিকাশ", en: "bKash" },
   nagad: { bn: "নগদ (মোবাইল)", en: "Nagad" },
   bank: { bn: "ব্যাংক", en: "Bank" },
