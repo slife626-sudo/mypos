@@ -2,7 +2,8 @@
 
 import { scrollHi } from "@/lib/ui-keys";
 import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import type { ItemHit } from "@/lib/item-hit";
+import type { HitVariant, ItemHit } from "@/lib/item-hit";
+import { VariantPick } from "@/components/VariantPick";
 import { ContactForm } from "@/components/ContactForm";
 import { emptyContact, type ContactInput } from "@/lib/contact-types";
 import { TIERS } from "@/lib/tiers";
@@ -34,8 +35,10 @@ export type EditorLine = {
   discAuto?: boolean;
   /** হাতে দেওয়া ছাড় % (পরিমাণ বদলালেও % ঠিক থাকে) */
   pct?: string;
-  /** বিবরণের ঘরে দেখানোর জন্য */
+  /** কোন বারকোডের কপি (বিবরণের ঘরেও দেখায়) */
   barcode?: string | null;
+  /** একই বইয়ের একাধিক বারকোড থাকলে তালিকা (প্রতিটার স্টকসহ) */
+  variants?: HitVariant[] | null;
   mrp?: number;
   cost?: number;
   meta?: string;
@@ -221,7 +224,7 @@ export function DocEditor({
 
   const addItem = (it: ItemHit) => {
     setLines((ls) => {
-      const i = ls.findIndex((l) => l.itemId === it.id);
+      const i = ls.findIndex((l) => l.itemId === it.id && (l.barcode ?? "") === (it.barcode ?? ""));
       if (i >= 0) {
         const copy = [...ls];
         copy[i] = { ...copy[i], qty: String(n(copy[i].qty) + 1), stock: it.stock };
@@ -296,7 +299,7 @@ export function DocEditor({
     paymentMethod: method,
     note,
     adjustKind,
-    lines: lines.map((l) => ({ itemId: l.itemId, qty: l.qty, price: l.price, discount: l.discount, priceTier: l.tier || null, remarks: l.remarks ?? "" })),
+    lines: lines.map((l) => ({ itemId: l.itemId, qty: l.qty, price: l.price, discount: l.discount, priceTier: l.tier || null, remarks: l.remarks ?? "", barcode: l.barcode ?? null })),
   });
 
   const due = grand - n(paid);
@@ -319,7 +322,14 @@ export function DocEditor({
         ls.map((l) => {
           const it = by.get(l.itemId);
           if (!it) return l;
-          return { ...l, stock: it.stock, name: it.name, sku: it.sku, unit: it.unit, ...details(it), remarks: l.remarks, tiers: it.tiers ?? l.tiers };
+          const base = { ...l, stock: it.stock, name: it.name, sku: it.sku, unit: it.unit, ...details(it), remarks: l.remarks, tiers: it.tiers ?? l.tiers };
+          // একাধিক বারকোড: লাইনের বারকোডটাই রাখা, তার স্টক
+          const vs = it.variants;
+          if (vs && vs.length > 1) {
+            const v = vs.find((x) => x.barcode === l.barcode) ?? vs.find((x) => x.barcode === it.barcode) ?? vs[0];
+            return { ...base, barcode: v.barcode, stock: v.stock, mrp: Number(v.price) || base.mrp };
+          }
+          return base;
         }),
       );
       stamp();
@@ -648,11 +658,12 @@ export function DocEditor({
             {lines.map((l, i) => {
               const over = ((mode as DocMode) === "sale" || (mode as DocMode) === "transfer") && l.stock !== null && n(l.qty) > n(l.stock);
               return (
-                <tr key={l.itemId}>
+                <tr key={`${l.itemId}|${l.barcode ?? ""}|${i}`}>
                   <td className="text-gray-400">{i + 1}</td>
                   <td>
                     <div>{l.name}</div>
                     <div className="font-mono text-xs text-gray-500">{l.sku}</div>
+                    <VariantPick variants={l.variants} value={l.barcode} lang={lang} onChange={(v) => setLines((ls) => ls.map((x, j) => (j === i ? pickVariant(x, v, mode) : x)))} />
                   </td>
                   {showStock && (
                     <td className={`text-right tabular-nums ${over ? "font-semibold text-red-600" : "text-gray-600"}`} title={over ? t.overStock : ""}>
@@ -825,6 +836,17 @@ const r2 = (v: number) => (Math.round(v * 100) / 100).toFixed(2).replace(/\.00$/
 /** আইটেমের প্রাইস লিস্টে ক্যাটাগরির কমিশন %, না থাকলে ডিফল্ট */
 const tierPct = (l: EditorLine, key: string) => Number(l.tiers?.[key] ?? TIERS.find((x) => x.key === key)?.def ?? 0);
 /** লাইনে ছাড়ের ক্যাটাগরি বসানো ("" = ছাড় নেই) */
+/** লাইনের বারকোড বদলানো: স্টক সেই বারকোডের; বিক্রয়ে দামও সেই বারকোডের (ছাড় ক্যাটাগরি থাকলে নতুন করে) */
+function pickVariant(l: EditorLine, v: HitVariant, mode: DocMode): EditorLine {
+  const m: EditorLine = { ...l, barcode: v.barcode, stock: v.stock, mrp: Number(v.price) || l.mrp };
+  if (mode !== "sale") return m;
+  const price = Number(v.price) || Number(l.price);
+  const p: EditorLine = { ...m, price: String(price), base: price };
+  if (l.tier && l.discAuto) return withTier(p, l.tier);
+  if (l.pct !== undefined && l.pct.trim() !== "") return { ...p, discount: r2((Number(p.qty) * price * Number(l.pct)) / 100) };
+  return p;
+}
+
 function withTier(l: EditorLine, key: string): EditorLine {
   if (!key) return { ...l, tier: "", discAuto: false, discount: "0" };
   const pct = tierPct(l, key);
@@ -1085,9 +1107,10 @@ function PartyBalance({ kind, lang, party, due }: { kind: "customer" | "supplier
 }
 
 /** সার্চের ফল থেকে বিবরণের তথ্য */
-function details(it: ItemHit): Pick<EditorLine, "barcode" | "mrp" | "cost" | "meta" | "remarks"> {
+function details(it: ItemHit): Pick<EditorLine, "barcode" | "variants" | "mrp" | "cost" | "meta" | "remarks"> {
   return {
     barcode: it.barcode,
+    variants: it.variants && it.variants.length > 1 ? it.variants : null,
     mrp: Number(it.salePrice) || 0,
     cost: Number(it.purchasePrice) || 0,
     meta: [it.publisher, it.author].filter(Boolean).join(" - "),
@@ -1207,11 +1230,12 @@ function MoneyLines({
             const over = sale && l.stock !== null && Number(l.qty) > Number(l.stock);
             const rate = rateOf(l);
             return (
-              <tr key={l.itemId} className={over ? "bg-red-50/60" : "hover:bg-gray-50"}>
+              <tr key={`${l.itemId}|${l.barcode ?? ""}|${i}`} className={over ? "bg-red-50/60" : "hover:bg-gray-50"}>
                 <td className="pt-3 text-gray-500">#{i + 1}</td>
                 <td>
                   <div className="leading-snug font-medium">{l.name}</div>
                   {l.meta && <div className="text-xs leading-snug text-gray-500">{l.meta}</div>}
+                  <VariantPick variants={l.variants} value={l.barcode} lang={lang} onChange={(v) => setLines((ls) => ls.map((x, j) => (j === i ? pickVariant(x, v, mode) : x)))} />
                 </td>
                 <td className="text-xs leading-relaxed text-gray-600">
                   <div>

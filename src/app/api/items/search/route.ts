@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
 import { likeEscape } from "@/lib/crud";
 import type { ItemHit } from "@/lib/item-hit";
+import { hitStockCols } from "@/lib/item-hit-sql";
 
 const ALLOWED = ["items.edit", "sales.create", "sales.modify", "purchases.create", "transfers.manage", "requisitions.create", "requisitions.approve", "inventory.adjust", "inventory.view"];
 
@@ -28,9 +29,7 @@ export async function GET(req: NextRequest) {
            coalesce(nullif(v.tiers, '{}'::jsonb), i.price_tiers) as tiers,
            (select coalesce(name_bn, name) from publications where id = i.publication_id) as publisher,
            (select coalesce(name_bn, name) from authors where id = i.author_id) as author,
-           case when i.is_package or i.item_type = 'service' then null
-                else coalesce((select sum(m.qty) from stock_movements m
-                               where m.item_id = i.id and m.warehouse_id = ${wh}), 0)::text end as stock
+           ${hitStockCols(wh, sql`coalesce(v.barcode, i.barcode)`)}
     from items i
     left join item_variants v on v.item_id = i.id and v.barcode = ${q}
     where i.active

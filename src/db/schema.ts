@@ -353,6 +353,8 @@ export const stockMovements = pgTable(
     refType: varchar("ref_type", { length: 20 }).notNull(),
     refId: integer("ref_id").notNull(),
     docDate: date("doc_date").notNull(),
+    /** কোন বারকোডের কপি (item_variants.barcode / items.barcode) — sql/barcode-stock.sql */
+    barcode: varchar("barcode", { length: 64 }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
@@ -422,6 +424,7 @@ export const saleLines = pgTable(
     lineTotal: money("line_total"),
     /** ছাড়ের দামের ক্যাটাগরি (lib/tiers.ts) — খালি = হাতে দেওয়া ছাড় */
     priceTier: varchar("price_tier", { length: 20 }),
+    barcode: varchar("barcode", { length: 64 }),
     /** বিক্রির সময়ের ক্রয়মূল্য — লাভ হিসাবের জন্য */
     unitCost: money("unit_cost"),
     /** লাইনের মন্তব্য */
@@ -549,6 +552,7 @@ export const purchaseLines = pgTable(
     unitPrice: money("unit_price"),
     discount: money("discount"),
     lineTotal: money("line_total"),
+    barcode: varchar("barcode", { length: 64 }),
     /** লাইনের মন্তব্য */
     remarks: varchar("remarks", { length: 200 }),
   },
@@ -685,6 +689,7 @@ export const transferLines = pgTable(
     unitCost: money("unit_cost"),
     /** গ্রহণের সময় কত পাওয়া গেছে (null = এখনো গ্রহণ হয়নি) */
     receivedQty: numeric("received_qty", { precision: 12, scale: 3 }),
+    barcode: varchar("barcode", { length: 64 }),
   },
   (t) => [index("transfer_lines_transfer_idx").on(t.transferId)],
 );
@@ -715,6 +720,7 @@ export const stockAdjustmentLines = pgTable(
     /** + মানে স্টক বাড়বে, − মানে কমবে */
     qty: qty("qty"),
     unitCost: money("unit_cost"),
+    barcode: varchar("barcode", { length: 64 }),
   },
   (t) => [index("stock_adjustment_lines_adj_idx").on(t.adjustmentId)],
 );

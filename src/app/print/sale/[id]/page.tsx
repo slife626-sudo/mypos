@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { companies, customers, saleLines, saleReturns, sales, users, warehouses } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { prettyQty } from "@/lib/amount";
-import { docNo, fmtDate, itemInfo } from "@/lib/docs";
+import { barcodeDescs, docNo, fmtDate, itemInfo } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
 import { Barcode, PrintBar } from "@/components/print/PrintTools";
 import { A4Lines, A4Summary, A4_CSS, type A4Row } from "@/components/print/A4Lines";
@@ -55,7 +55,7 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
     db.select().from(saleLines).where(eq(saleLines.saleId, id)).orderBy(asc(saleLines.id)),
     db.select().from(saleReturns).where(eq(saleReturns.saleId, id)),
   ]);
-  const info = await itemInfo(lines.map((l) => l.itemId));
+  const [info, bdesc] = await Promise.all([itemInfo(lines.map((l) => l.itemId)), barcodeDescs(lines)]);
   // সরাসরি প্রিন্টের (auto) সময় WhatsApp লাগে না
   const share = sp.auto === "1" ? null : await saleShare(id, lang, size === "challan" ? "challan" : "invoice");
 
@@ -71,7 +71,8 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
     return {
       key: l.id,
       name: it?.name ?? "",
-      sub: it?.publisher ?? null,
+      // প্রকাশনী, আর একাধিক বারকোডের বইয়ে কোনটা (যেমন হার্ডকভার)
+      sub: [it?.publisher, bdesc.get(`${l.itemId}|${l.barcode}`)].filter(Boolean).join(" · ") || null,
       remarks: l.remarks,
       qty: Number(l.qty),
       unit: it?.unit,

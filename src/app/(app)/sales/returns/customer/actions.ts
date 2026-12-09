@@ -119,7 +119,7 @@ export async function createCustomerReturn(customerId: number, _prev: ActionStat
       db.insert(saleReturnLines).values(x.lines.map((y) => ({ returnId: rid, saleLineId: y.l.id, itemId: y.l.itemId, qty: qtyStr(y.q), amount: moneyStr(y.amount) }))),
     );
     const mv = movementRows(
-      await expandStock(x.lines.map((y) => ({ itemId: y.l.itemId, qtyMilli: y.q, unitCost: y.l.unitCost }))),
+      await expandStock(x.lines.map((y) => ({ itemId: y.l.itemId, qtyMilli: y.q, unitCost: y.l.unitCost, barcode: y.l.barcode }))),
       x.s.warehouseId,
       1,
       "sale_return",

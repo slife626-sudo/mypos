@@ -94,7 +94,7 @@ export async function createSupplierReturn(supplierId: number, _prev: ActionStat
   for (let i = 0; i < plan.length; i++) {
     const g = plan[i];
     const mv = movementRows(
-      await expandStock(g.lines.map((y) => ({ itemId: y.l.itemId, qtyMilli: y.q, unitCost: moneyStr(ratio(y.amount, 1000n, y.q)) }))),
+      await expandStock(g.lines.map((y) => ({ itemId: y.l.itemId, qtyMilli: y.q, unitCost: moneyStr(ratio(y.amount, 1000n, y.q)), barcode: y.l.barcode }))),
       g.p.warehouseId,
       -1,
       "purchase_return",
@@ -103,18 +103,24 @@ export async function createSupplierReturn(supplierId: number, _prev: ActionStat
     );
     moves.push(mv);
     for (const m of mv) {
-      const k = `${m.itemId}:${m.warehouseId}`;
+      const k = `${m.itemId}:${m.warehouseId}:${m.barcode ?? ""}`;
       need.set(k, (need.get(k) ?? 0n) - parseQty(m.qty)!);
     }
   }
   if (need.size) {
-    const pairs = [...need.keys()].map((k) => k.split(":").map(Number));
+    // বারকোড ধরে আলাদা স্টক
+    const pairs = [...need.keys()].map((k) => {
+      const [a, b, ...c] = k.split(":");
+      return { item: Number(a), wh: Number(b), bc: c.join(":") };
+    });
     const res = await db.execute(sql`
-      select sm.item_id, sm.warehouse_id, coalesce(sum(sm.qty), 0)::text as q, i.name
+      select sm.item_id, sm.warehouse_id, coalesce(sm.barcode, '') as bc, coalesce(sum(sm.qty), 0)::text as q, i.name
       from stock_movements sm join items i on i.id = sm.item_id
-      where (sm.item_id, sm.warehouse_id) in (${sql.join(pairs.map(([a, b]) => sql`(${a}, ${b})`), sql`, `)})
-      group by sm.item_id, sm.warehouse_id, i.name`);
-    const have = new Map((res.rows as { item_id: number; warehouse_id: number; q: string; name: string }[]).map((r) => [`${r.item_id}:${r.warehouse_id}`, { q: parseQty(r.q) ?? 0n, name: r.name }]));
+      where (sm.item_id, sm.warehouse_id, coalesce(sm.barcode, '')) in (${sql.join(pairs.map((x) => sql`(${x.item}::int, ${x.wh}::int, ${x.bc}::varchar)`), sql`, `)})
+      group by sm.item_id, sm.warehouse_id, coalesce(sm.barcode, ''), i.name`);
+    const have = new Map(
+      (res.rows as { item_id: number; warehouse_id: number; bc: string; q: string; name: string }[]).map((r) => [`${r.item_id}:${r.warehouse_id}:${r.bc}`, { q: parseQty(r.q) ?? 0n, name: r.name }]),
+    );
     for (const [k, q] of need) {
       const h = have.get(k);
       if (!h || h.q < q) {

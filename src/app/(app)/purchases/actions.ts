@@ -124,11 +124,12 @@ async function purchaseLineOps(id: number, d: ParsedDoc): Promise<BatchItem<"pg"
         discount: l.discount,
         lineTotal: l.lineTotal,
         remarks: l.remarks,
+        barcode: l.barcode,
       })),
     ),
   ];
   const inRows = movementRows(
-    await expandStock(d.lines.map((l, i) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, unitCost: unitCost[i] }))),
+    await expandStock(d.lines.map((l, i) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, unitCost: unitCost[i], barcode: l.barcode }))),
     d.warehouseId,
     1,
     "purchase",
@@ -168,6 +169,7 @@ export async function createPurchaseReturn(purchaseId: number, _prev: ActionStat
         itemId: l.itemId,
         qtyMilli: l.qtyMilli,
         unitCost: moneyStr(l.qtyMilli > 0n ? ratio(parseMoney(l.amount)!, 1000n, l.qtyMilli) : 0n),
+        barcode: l.barcode,
       })),
     ),
     p.warehouseId,

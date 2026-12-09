@@ -7,7 +7,7 @@ import { purchaseLines, purchaseReturns, purchases } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { prettyQty } from "@/lib/amount";
 import { partyOptionsWithBalance } from "@/lib/accounting";
-import { allowedWarehouses, itemInfo } from "@/lib/docs";
+import { allowedWarehouses, itemInfo, itemVariantLists } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
 import { DocEditor } from "@/components/DocEditor";
 import { updatePurchase } from "../../actions";
@@ -38,6 +38,7 @@ export default async function EditPurchase({ params }: { params: Promise<{ id: s
   }
 
   const [warehouses, parties, info] = await Promise.all([allowedWarehouses(user), partyOptionsWithBalance("supplier"), itemInfo(lines.map((l) => l.itemId))]);
+  const vlist = await itemVariantLists(lines.map((l) => l.itemId));
   // এই ক্রয়ের নিজের দেনা বাদ দিয়ে "পূর্বের জের"
   const ownDue = Number(p.total) - Number(p.paid);
   const partiesPrev = parties.map((x) => (x.id === p.supplierId ? { ...x, balance: x.balance - ownDue } : x));
@@ -74,7 +75,8 @@ export default async function EditPurchase({ params }: { params: Promise<{ id: s
               price: String(Number(l.unitPrice)),
               discount: String(Number(l.discount)),
               stock: null,
-              barcode: it?.barcode ?? null,
+              barcode: l.barcode ?? it?.barcode ?? null,
+              variants: vlist.get(l.itemId) ?? null,
               mrp: Number(it?.salePrice ?? 0),
               cost: Number(it?.purchasePrice ?? 0),
               remarks: l.remarks ?? "",

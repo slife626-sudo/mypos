@@ -42,11 +42,12 @@ async function lineAndStockOps(saleId: number, d: ParsedDoc): Promise<BatchItem<
         unitCost: l.itemCost,
         priceTier: l.priceTier,
         remarks: l.remarks,
+        barcode: l.barcode,
       })),
     ),
   ];
   // প্যাকেজ হলে উপাদানগুলোর স্টক কমে, সার্ভিসের স্টক নেই
-  const stock = await expandStock(d.lines.map((l) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, unitCost: l.itemCost })));
+  const stock = await expandStock(d.lines.map((l) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, unitCost: l.itemCost, barcode: l.barcode })));
   const rows = movementRows(stock, d.warehouseId, -1, "sale", saleId, d.docDate);
   if (rows.length) ops.push(db.insert(stockMovements).values(rows));
   return ops;
@@ -244,7 +245,7 @@ export async function createSaleReturn(saleId: number, _prev: ActionState, fd: F
 
   const [rid] = await nextIds("sale_returns");
   const retRows = movementRows(
-    await expandStock(r.lines.map((l) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, unitCost: l.unitCost }))),
+    await expandStock(r.lines.map((l) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, unitCost: l.unitCost, barcode: l.barcode }))),
     s.warehouseId,
     1,
     "sale_return",

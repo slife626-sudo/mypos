@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
@@ -10,7 +10,8 @@ import { requirePerm, requireUser } from "@/lib/auth";
 import type { BatchItem } from "drizzle-orm/batch";
 import { expandStock, movementRows } from "@/lib/stock-expand";
 import { canUseWarehouse, isDate, nextIds } from "@/lib/docs";
-import { docMsg, parseDocPayload } from "@/lib/doc-input";
+import { docMsg, normBarcodes, parseDocPayload } from "@/lib/doc-input";
+import { stockShortages } from "@/lib/stock-check";
 import { asBatch } from "@/lib/doc-actions";
 import { getT } from "@/lib/i18n";
 import type { ActionState } from "@/components/DocEditor";
@@ -28,7 +29,7 @@ export async function createTransfer(_prev: ActionState, fd: FormData): Promise<
   if (reqId && (!req || req.status !== "open")) return { error: lang === "bn" ? "রিকুইজিশনটি আর খোলা নেই" : "Requisition is not open" };
   if (!user.perms.has("transfers.manage") && !(req && user.perms.has("requisitions.approve"))) return { error: docMsg("whAccess", lang) };
   const bn = lang === "bn";
-  let p: { docDate?: unknown; from?: unknown; to?: unknown; note?: unknown; lines?: { itemId: unknown; qty: unknown; condition?: unknown }[] };
+  let p: { docDate?: unknown; from?: unknown; to?: unknown; note?: unknown; lines?: { itemId: unknown; qty: unknown; condition?: unknown; barcode?: unknown }[] };
   try {
     p = JSON.parse(String(fd.get("payload") ?? ""));
   } catch {
@@ -43,8 +44,8 @@ export async function createTransfer(_prev: ActionState, fd: FormData): Promise<
     if (!(await canUseWarehouse(user, from))) return { error: docMsg("whAccess", lang) };
   } else if (!(await canUseWarehouse(user, from)) || !(await canUseWarehouse(user, to))) return { error: docMsg("whAccess", lang) };
 
-  // একই বই একাধিকবার থাকলে অবস্থা অনুযায়ী যোগ
-  const merged = new Map<string, { itemId: number; qtyMilli: bigint; condition: "good" | "damaged" }>();
+  // একই বই (একই বারকোড) একাধিকবার থাকলে অবস্থা অনুযায়ী যোগ
+  const merged = new Map<string, { itemId: number; qtyMilli: bigint; condition: "good" | "damaged"; barcode: string | null }>();
   const raw = Array.isArray(p.lines) ? p.lines : [];
   if (!raw.length) return { error: docMsg("noLines", lang) };
   if (raw.length > 500) return { error: docMsg("tooMany", lang) };
@@ -53,11 +54,15 @@ export async function createTransfer(_prev: ActionState, fd: FormData): Promise<
     const q = parseQty(raw[i].qty);
     if (!Number.isInteger(itemId) || itemId <= 0 || q === null || q <= 0n) return { error: docMsg("qty", lang, i + 1) };
     const condition = raw[i].condition === "damaged" ? "damaged" : "good";
-    const k = `${itemId}:${condition}`;
+    const barcode = String(raw[i].barcode ?? "").trim().slice(0, 64) || null;
+    const k = `${itemId}:${condition}:${barcode ?? ""}`;
     const cur = merged.get(k);
-    merged.set(k, { itemId, qtyMilli: (cur?.qtyMilli ?? 0n) + q, condition });
+    merged.set(k, { itemId, qtyMilli: (cur?.qtyMilli ?? 0n) + q, condition, barcode });
   }
   const lines = [...merged.values()];
+  // বারকোড আইটেমের নিজের না হলে মূল বারকোড
+  const bcs = await normBarcodes(lines);
+  lines.forEach((l, i) => (l.barcode = bcs[i]));
   const ids = [...new Set(lines.map((l) => l.itemId))];
   const found = await db
     .select({ id: items.id, name: items.name, cost: items.purchasePrice, price: items.salePrice })
@@ -66,27 +71,16 @@ export async function createTransfer(_prev: ActionState, fd: FormData): Promise<
   if (found.length !== ids.length) return { error: docMsg("item", lang) };
   const byId = new Map(found.map((f) => [f.id, f]));
 
-  // স্টক যাচাই (প্যাকেজ হলে উপাদানগুলো)
-  const moved = await expandStock(lines.map((l) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, unitCost: String(byId.get(l.itemId)!.cost) })));
-  const need = new Map<number, bigint>();
-  for (const m of moved) need.set(m.itemId, (need.get(m.itemId) ?? 0n) + m.qtyMilli);
-  if (need.size) {
-    const res = await db.execute(sql`
-      select i.id, i.name,
-             coalesce((select sum(m.qty) from stock_movements m where m.item_id = i.id and m.warehouse_id = ${from}), 0)::text as q
-      from items i
-      where i.id in (${sql.join([...need.keys()].map((x) => sql`${x}`), sql`, `)})`);
-    for (const r of res.rows as { id: number; name: string; q: string }[]) {
-      const st = parseQty(r.q) ?? 0n;
-      const q = need.get(Number(r.id)) ?? 0n;
-      if (st < q) {
-        return {
-          error: bn
-            ? `"${r.name}" — পাঠানোর ওয়্যারহাউসে আছে ${qtyStr(st)}, পাঠাতে চাইছেন ${qtyStr(q)}`
-            : `"${r.name}" — only ${qtyStr(st)} in stock at the source, tried ${qtyStr(q)}`,
-        };
-      }
-    }
+  // স্টক যাচাই (প্যাকেজ হলে উপাদানগুলো; বারকোড ধরে আলাদা)
+  const moved = await expandStock(lines.map((l) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, unitCost: String(byId.get(l.itemId)!.cost), barcode: l.barcode })));
+  const short = await stockShortages(lines, from);
+  if (short.length) {
+    const r = short[0];
+    return {
+      error: bn
+        ? `"${r.name}" — পাঠানোর ওয়্যারহাউসে আছে ${Number(r.have)}, পাঠাতে চাইছেন ${Number(r.need)}`
+        : `"${r.name}" — only ${Number(r.have)} in stock at the source, tried ${Number(r.need)}`,
+    };
   }
 
   const docDate = p.docDate as string;
@@ -106,6 +100,7 @@ export async function createTransfer(_prev: ActionState, fd: FormData): Promise<
           condition: l.condition,
           salePrice: String(byId.get(l.itemId)!.price),
           unitCost: String(byId.get(l.itemId)!.cost),
+          barcode: l.barcode,
         })),
       ),
       ...tStock,
@@ -130,7 +125,7 @@ export async function createAdjustment(_prev: ActionState, fd: FormData): Promis
   const [id] = await nextIds("stock_adjustments");
   // সমন্বয়ে পরিমাণ + বা − হতে পারে, তাই চিহ্নসহ রাখা হয় (sign = 1)
   const aRows = movementRows(
-    await expandStock(d.lines.map((l) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, unitCost: l.unitPrice }))),
+    await expandStock(d.lines.map((l) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, unitCost: l.unitPrice, barcode: l.barcode }))),
     d.warehouseId,
     1,
     "adjust",
@@ -141,7 +136,7 @@ export async function createAdjustment(_prev: ActionState, fd: FormData): Promis
   await db.batch(
     asBatch([
       db.insert(stockAdjustments).values({ id, docDate: d.docDate, warehouseId: d.warehouseId, kind: d.adjustKind, note: d.note, createdBy: user.id }),
-      db.insert(stockAdjustmentLines).values(d.lines.map((l) => ({ adjustmentId: id, itemId: l.itemId, qty: l.qty, unitCost: l.unitPrice }))),
+      db.insert(stockAdjustmentLines).values(d.lines.map((l) => ({ adjustmentId: id, itemId: l.itemId, qty: l.qty, unitCost: l.unitPrice, barcode: l.barcode }))),
       ...aStock,
     ]),
   );

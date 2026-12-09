@@ -1,6 +1,6 @@
 "use server";
 
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { PgTableWithColumns } from "drizzle-orm/pg-core";
@@ -18,6 +18,7 @@ import {
   packageComponents,
   publications,
   warehouses,
+  stockMovements,
 } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { moneyStr, parseMoney } from "@/lib/amount";
@@ -234,6 +235,21 @@ export async function saveItem(_prev: SaveResult, fd: FormData): Promise<SaveRes
     if (cos.length) ops.push(db.insert(itemCompanies).values(cos.map((c) => ({ itemId, companyId: c.id }))));
     if (reorderRows.length) ops.push(db.insert(itemReorderLevels).values(reorderRows.map((r) => ({ itemId, ...r }))));
     if (variants.length) ops.push(db.insert(itemVariants).values(variants.map((v) => ({ itemId, ...v }))));
+    // বারকোড বদলালে/মুছলে তার স্টক যেন হারিয়ে না যায়: যে বারকোড আর নেই তার মুভমেন্ট মূল বারকোডে
+    if (id) {
+      const keep = variants.map((v) => v.barcode);
+      ops.push(
+        db
+          .update(stockMovements)
+          .set({ barcode: primaryBarcode })
+          .where(
+            and(
+              eq(stockMovements.itemId, itemId),
+              keep.length ? or(isNull(stockMovements.barcode), notInArray(stockMovements.barcode, keep)) : isNotNull(stockMovements.barcode),
+            ),
+          ),
+      );
+    }
     const pkgRows = [...pkg.entries()].filter(([cid]) => validComp.has(cid));
     if (pkgRows.length) {
       ops.push(db.insert(packageComponents).values(pkgRows.map(([componentId, q]) => ({ packageId: itemId, componentId, qty: `${q}.000` }))));

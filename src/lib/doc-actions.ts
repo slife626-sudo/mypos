@@ -25,7 +25,7 @@ const RMSG = {
 };
 export const retMsg = (k: keyof typeof RMSG, lang: Lang, n?: number) => RMSG[k][lang].replace("{n}", String(n ?? ""));
 
-export type SourceLine = { id: number; itemId: number; qty: string; lineTotal: string; unitCost?: string };
+export type SourceLine = { id: number; itemId: number; qty: string; lineTotal: string; unitCost?: string; barcode?: string | null };
 
 export type ParsedReturn = {
   docDate: string;
@@ -33,7 +33,7 @@ export type ParsedReturn = {
   refunded: string;
   total: string;
   chargeRefund: string;
-  lines: { sourceLineId: number; itemId: number; qtyMilli: bigint; qty: string; amount: string; unitCost: string }[];
+  lines: { sourceLineId: number; itemId: number; qtyMilli: bigint; qty: string; amount: string; unitCost: string; barcode: string | null }[];
 };
 
 /**
@@ -73,7 +73,7 @@ export function parseReturnPayload(
     if (q === null || q <= 0n || q > remaining) return { error: retMsg("qty", lang, i + 1) };
     const lineAmt = ratio(parseMoney(s.lineTotal)!, q, sold);
     const amount = subtotal > 0n ? ratio(lineAmt, total, subtotal) : 0n;
-    lines.push({ sourceLineId: s.id, itemId: s.itemId, qtyMilli: q, qty: qtyStr(q), amount: moneyStr(amount), unitCost: s.unitCost ?? "0" });
+    lines.push({ sourceLineId: s.id, itemId: s.itemId, qtyMilli: q, qty: qtyStr(q), amount: moneyStr(amount), unitCost: s.unitCost ?? "0", barcode: s.barcode ?? null });
   }
   if (!lines.length) return { error: retMsg("none", lang) };
 

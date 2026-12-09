@@ -6,7 +6,7 @@ import { db } from "@/db";
 import { companies, purchaseLines, purchaseReturns, purchases, suppliers, users, warehouses } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { prettyQty } from "@/lib/amount";
-import { docNo, fmtDate, itemInfo } from "@/lib/docs";
+import { barcodeDescs, docNo, fmtDate, itemInfo } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
 import { Barcode, PrintBar } from "@/components/print/PrintTools";
 import { A4Lines, A4Summary, A4_CSS, type A4Row } from "@/components/print/A4Lines";
@@ -54,7 +54,7 @@ export default async function PrintPurchase({ params, searchParams }: { params: 
     db.select().from(purchaseLines).where(eq(purchaseLines.purchaseId, id)).orderBy(asc(purchaseLines.id)),
     db.select().from(purchaseReturns).where(eq(purchaseReturns.purchaseId, id)),
   ]);
-  const info = await itemInfo(lines.map((l) => l.itemId));
+  const [info, bdesc] = await Promise.all([itemInfo(lines.map((l) => l.itemId)), barcodeDescs(lines)]);
 
   const BN = "০১২৩৪৫৬৭৮৯";
   const dig = (x: string) => (bn ? x.replace(/\d/g, (d) => BN[Number(d)]) : x);
@@ -68,7 +68,8 @@ export default async function PrintPurchase({ params, searchParams }: { params: 
     return {
       key: l.id,
       name: it?.name ?? "",
-      sub: it?.publisher ?? null,
+      // প্রকাশনী, আর একাধিক বারকোডের বইয়ে কোনটা (যেমন হার্ডকভার)
+      sub: [it?.publisher, bdesc.get(`${l.itemId}|${l.barcode}`)].filter(Boolean).join(" · ") || null,
       remarks: l.remarks,
       qty: Number(l.qty),
       unit: it?.unit,

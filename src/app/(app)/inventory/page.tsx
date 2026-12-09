@@ -23,6 +23,7 @@ type Row = {
   pub: string | null;
   author: string | null;
   codes: string | null;
+  bc: string | null;
   wh_id: number | null;
   wh: string | null;
   init: string;
@@ -65,23 +66,27 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
     : sql``;
   const itemFilter = sql`i.active and not i.is_package and i.item_type = 'product' ${search}`;
 
-  // আইটেম × ওয়্যারহাউস: প্রারম্ভিক (ওপেনিং স্টক), এসেছে, গেছে, বর্তমান স্টক
+  // আইটেম × ওয়্যারহাউস (× বারকোড, একাধিক বারকোডের বইয়ে): প্রারম্ভিক (ওপেনিং স্টক), এসেছে, গেছে, বর্তমান স্টক
   const baseSql = sql`
-    with mv as (
-      select m.item_id, m.warehouse_id,
+    with multi as (select item_id from item_variants group by item_id having count(*) > 1),
+    mv as (
+      select m.item_id, m.warehouse_id, case when mu.item_id is not null then m.barcode end as bc,
              coalesce(sum(m.qty) filter (where a.kind = 'opening'), 0) as init,
              coalesce(sum(m.qty) filter (where m.qty > 0 and a.kind is distinct from 'opening'), 0) as inq,
              coalesce(-sum(m.qty) filter (where m.qty < 0 and a.kind is distinct from 'opening'), 0) as outq,
              sum(m.qty) as qty
       from stock_movements m
       left join stock_adjustments a on m.ref_type = 'adjust' and a.id = m.ref_id
+      left join multi mu on mu.item_id = m.item_id
       where m.warehouse_id in (${whList})
-      group by m.item_id, m.warehouse_id
+      group by m.item_id, m.warehouse_id, 3
     )
-    select i.id, i.sku, i.name, i.unit, i.sale_price, i.purchase_price,
+    select i.id, i.sku, i.name, i.unit, coalesce(bv.price, i.sale_price) as sale_price, i.purchase_price,
            coalesce(p.name_bn, p.name) as pub, coalesce(au.name_bn, au.name) as author,
-           (select string_agg(distinct btrim(v.description), ' · ') from item_variants v
-             where v.item_id = i.id and btrim(coalesce(v.description, '')) <> '') as codes,
+           mv.bc,
+           case when mv.bc is not null then nullif(btrim(coalesce(bv.description, '')), '')
+                else (select string_agg(distinct btrim(v.description), ' · ') from item_variants v
+                      where v.item_id = i.id and btrim(coalesce(v.description, '')) <> '') end as codes,
            mv.warehouse_id as wh_id, w.name as wh,
            coalesce(mv.init, 0)::text as init, coalesce(mv.inq, 0)::text as inq, coalesce(mv.outq, 0)::text as outq, coalesce(mv.qty, 0)::text as qty,
            coalesce(r.level, i.reorder_level) as reorder_level,
@@ -89,6 +94,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
     from items i
     left join mv on mv.item_id = i.id
     left join warehouses w on w.id = mv.warehouse_id
+    left join item_variants bv on bv.item_id = i.id and bv.barcode = mv.bc
     left join publications p on p.id = i.publication_id
     left join authors au on au.id = i.author_id
     left join item_reorder_levels r on r.item_id = i.id and r.warehouse_id = coalesce(mv.warehouse_id, ${single}::int)
@@ -105,7 +111,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
   const rowsSql = sql`select * from (${baseSql}) b where true ${statusCond}`;
 
   const [rowsRes, sumRes] = await Promise.all([
-    db.execute(sql`${rowsSql} order by name, wh limit ${PAGE + 1} offset ${(page - 1) * PAGE}`),
+    db.execute(sql`${rowsSql} order by name, wh, bc nulls first limit ${PAGE + 1} offset ${(page - 1) * PAGE}`),
     db.execute(sql`
       select count(distinct x.id)::int as n,
              coalesce(sum(greatest(x.qty::numeric, 0) * x.purchase_price), 0)::text as cost_value,
@@ -128,6 +134,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
     : { rows: [] };
   const lvMap = new Map((lvRes.rows as { item_id: number; warehouse_id: number; level: number }[]).map((x) => [`${x.item_id}:${x.warehouse_id}`, Number(x.level)]));
   const selWhs = whs.filter((w) => selected.includes(w.id));
+  const rlSeen = new Set<string>();
   const shortWh = (n: string) => n.replace(/^(WIL|ওয়াহীদিয়া)\s*/i, "").slice(0, 14);
 
   const params = (p: number) =>
@@ -237,12 +244,16 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
               </tr>
             )}
             {list.map((r) => {
+              // একাধিক বারকোডের বইয়ে রিঅর্ডার লেভেলের ঘর শুধু প্রথম সারিতে (লেভেল বই × শাখা ধরে)
+              const rlKey = `${r.id}:${r.eff_wh ?? 0}`;
+              const firstRl = !rlSeen.has(rlKey);
+              rlSeen.add(rlKey);
               const qty = Number(r.qty);
               const isOut = qty <= 0;
               const isLow = !isOut && r.reorder_level > 0 && qty <= r.reorder_level;
               const href = `/inventory/${r.id}${r.wh_id ? `?wh=${r.wh_id}` : selected.length === 1 ? `?wh=${selected[0]}` : ""}`;
               return (
-                <tr key={`${r.id}-${r.wh_id ?? 0}`} className="hover:bg-blue-50/40">
+                <tr key={`${r.id}-${r.wh_id ?? 0}-${r.bc ?? ""}`} className="hover:bg-blue-50/40">
                   <td className="font-mono text-xs whitespace-nowrap">
                     <Link href={href} className="text-brand hover:underline">{r.sku}</Link>
                   </td>
@@ -260,7 +271,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
                     {prettyQty(r.qty)}
                   </td>
                   <td className="text-right whitespace-nowrap">
-                    {!canEditRl ? (
+                    {!canEditRl || !firstRl ? (
                       <span className="text-gray-500 tabular-nums">{r.reorder_level || ""}</span>
                     ) : r.eff_wh ? (
                       <RlInput itemId={Number(r.id)} whId={Number(r.eff_wh)} value={r.wh_level} def={Number(r.def_level)} />

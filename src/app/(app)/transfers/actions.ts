@@ -68,8 +68,8 @@ export async function receiveTransfer(_prev: ActionState, fd: FormData): Promise
     const rec = given.has(l.id) ? given.get(l.id)! : sent;
     if (rec > sent) return { error: bn ? "পাঠানোর চেয়ে বেশি গ্রহণ করা যায় না" : "Cannot receive more than was sent" };
     updates.push({ id: l.id, rec });
-    if (rec > 0n) got.push({ itemId: l.itemId, qtyMilli: rec, unitCost: String(l.unitCost) });
-    if (sent - rec > 0n) short.push({ itemId: l.itemId, qtyMilli: sent - rec, unitCost: String(l.unitCost) });
+    if (rec > 0n) got.push({ itemId: l.itemId, qtyMilli: rec, unitCost: String(l.unitCost), barcode: l.barcode });
+    if (sent - rec > 0n) short.push({ itemId: l.itemId, qtyMilli: sent - rec, unitCost: String(l.unitCost), barcode: l.barcode });
   }
 
   // একসাথে দুজন গ্রহণ করলে যেন দুবার স্টক না ঢোকে: আগে স্ট্যাটাস বদলানো (শুধু pending থাকলে)

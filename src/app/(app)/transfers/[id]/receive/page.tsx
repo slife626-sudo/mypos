@@ -35,15 +35,17 @@ export default async function ReceiveTransferPage({ params }: { params: Promise<
   const res = await db.execute(sql`
     select tl.id, tl.qty::text as qty, tl.condition, tl.sale_price::text as price, i.sku, i.name, i.unit,
            (select coalesce(name_bn, name) from publications where id = i.publication_id) as publisher,
+           (select nullif(btrim(v.description), '') from item_variants v where v.item_id = i.id and v.barcode = tl.barcode
+             and (select count(*) from item_variants vv where vv.item_id = i.id) > 1 limit 1) as vdesc,
            (select coalesce(name_bn, name) from authors where id = i.author_id) as author
     from ${transferLines} tl join items i on i.id = tl.item_id
     where tl.transfer_id = ${id} order by tl.id`);
   const lines: RecvLine[] = (
-    res.rows as { id: number; qty: string; condition: string; price: string; sku: string; name: string; unit: string; publisher: string | null; author: string | null }[]
+    res.rows as { id: number; qty: string; condition: string; price: string; sku: string; name: string; unit: string; publisher: string | null; author: string | null; vdesc: string | null }[]
   ).map((r) => ({
     id: Number(r.id),
     name: r.name,
-    meta: [r.sku, r.publisher, r.author].filter(Boolean).join(" · "),
+    meta: [r.vdesc && `【${r.vdesc}】`, r.sku, r.publisher, r.author].filter(Boolean).join(" · "),
     unit: r.unit,
     sent: Number(r.qty),
     condition: r.condition,

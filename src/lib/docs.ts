@@ -88,6 +88,41 @@ export async function itemInfo(ids: number[]) {
   return new Map(rows.map((r) => [r.id, r]));
 }
 
+/** একাধিক বারকোডের আইটেম → বারকোড তালিকা (এডিটরের বারকোড বাছাইয়ের জন্য; wh দিলে প্রতিটার স্টকসহ) */
+export async function itemVariantLists(ids: number[], wh?: number | null) {
+  const out = new Map<number, { barcode: string; description: string | null; price: string; status: string; stock: string | null }[]>();
+  const uniq = [...new Set(ids)];
+  if (!uniq.length) return out;
+  const res = await db.execute(sql`
+    select v.item_id, v.barcode, v.description, v.price::text as price, v.status,
+           ${wh ? sql`coalesce((select sum(m.qty) from stock_movements m where m.item_id = v.item_id and m.warehouse_id = ${wh} and m.barcode = v.barcode), 0)::text` : sql`null`} as stock
+    from item_variants v
+    where v.item_id in (${sql.join(uniq.map((x) => sql`${x}`), sql`, `)})
+      and (select count(*) from item_variants vv where vv.item_id = v.item_id) > 1
+    order by v.item_id, v.id`);
+  for (const r of res.rows as { item_id: number; barcode: string; description: string | null; price: string; status: string; stock: string | null }[]) {
+    const id = Number(r.item_id);
+    const list = out.get(id) ?? [];
+    list.push({ barcode: r.barcode, description: r.description, price: r.price, status: r.status, stock: r.stock });
+    out.set(id, list);
+  }
+  return out;
+}
+
+/** লাইনের বারকোডের বিবরণ (যেমন "হার্ডকভার") — শুধু একাধিক বারকোডের বইয়ে; key = itemId|barcode */
+export async function barcodeDescs(lines: { itemId: number; barcode?: string | null }[]) {
+  const out = new Map<string, string>();
+  const ids = [...new Set(lines.filter((l) => l.barcode).map((l) => l.itemId))];
+  if (!ids.length) return out;
+  const res = await db.execute(sql`
+    select v.item_id, v.barcode, btrim(v.description) as d from item_variants v
+    where v.item_id in (${sql.join(ids.map((x) => sql`${x}`), sql`, `)})
+      and btrim(coalesce(v.description, '')) <> ''
+      and (select count(*) from item_variants vv where vv.item_id = v.item_id) > 1`);
+  for (const r of res.rows as { item_id: number; barcode: string; d: string }[]) out.set(`${r.item_id}|${r.barcode}`, r.d);
+  return out;
+}
+
 /** "2026-12-07" → "৭ ডিসে, ২০২৬" / "7 Dec 2026" */
 export function fmtDate(d: string | null | undefined, lang: "bn" | "en"): string {
   if (!d) return "";

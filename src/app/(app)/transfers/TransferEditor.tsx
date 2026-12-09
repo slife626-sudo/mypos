@@ -3,7 +3,8 @@
 import { scrollHi } from "@/lib/ui-keys";
 import Link from "next/link";
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
-import type { ItemHit } from "@/lib/item-hit";
+import type { HitVariant, ItemHit } from "@/lib/item-hit";
+import { VariantPick } from "@/components/VariantPick";
 import type { ActionState } from "@/components/DocEditor";
 
 type Wh = { id: number; name: string };
@@ -21,6 +22,8 @@ type Line = {
   cost: number;
   /** উৎস ওয়্যারহাউসে স্টক; null = প্যাকেজ/সার্ভিস (হিসাব নেই), undefined = লোড হচ্ছে */
   stock: number | null | undefined;
+  /** একই বইয়ের একাধিক বারকোড থাকলে তালিকা (প্রতিটার স্টকসহ) */
+  variants?: HitVariant[] | null;
 };
 
 const n = (v: string | number | null | undefined) => {
@@ -165,12 +168,19 @@ export function TransferEditor({
     setLines((ls) => ls.map((l) => ({ ...l, stock: undefined })));
     try {
       const r = await fetch(`/api/items/stock?wh=${wh}&ids=${ids.join(",")}`);
-      const j: { stock?: Record<string, string | null> } = r.ok ? await r.json() : {};
+      const j: { stock?: Record<string, string | null>; vars?: Record<string, HitVariant[]>; main?: Record<string, string | null> } = r.ok ? await r.json() : {};
       if (id !== stockReq.current) return;
       setLines((ls) =>
         ls.map((l) => {
           const v = j.stock?.[String(l.itemId)];
-          return { ...l, stock: v === null ? null : v === undefined ? l.stock ?? 0 : n(v) };
+          const vs = j.vars?.[String(l.itemId)];
+          if (vs && vs.length > 1) {
+            // বারকোড ধরে স্টক
+            const bc = vs.some((x) => x.barcode === l.barcode) ? l.barcode : j.main?.[String(l.itemId)] ?? vs[0].barcode;
+            const vv = vs.find((x) => x.barcode === bc) ?? vs[0];
+            return { ...l, variants: vs, barcode: vv.barcode, stock: vv.stock === null ? null : n(vv.stock) };
+          }
+          return { ...l, variants: null, stock: v === null ? null : v === undefined ? l.stock ?? 0 : n(v) };
         }),
       );
     } catch {
@@ -196,7 +206,7 @@ export function TransferEditor({
   /* ───── লাইন যোগ ───── */
   const addItem = (it: ItemHit) => {
     setLines((ls) => {
-      const i = ls.findIndex((l) => l.itemId === it.id && l.condition === "good");
+      const i = ls.findIndex((l) => l.itemId === it.id && l.condition === "good" && (l.barcode ?? "") === (it.barcode ?? ""));
       if (i >= 0) {
         const c = [...ls];
         c[i] = { ...c[i], qty: String(n(c[i].qty) + 1), stock: it.stock === null ? null : n(it.stock) };
@@ -216,6 +226,7 @@ export function TransferEditor({
           salePrice: n(it.salePrice),
           cost: n(it.purchasePrice),
           stock: it.stock === null ? null : n(it.stock),
+          variants: it.variants ?? null,
         },
       ];
     });
@@ -300,10 +311,10 @@ export function TransferEditor({
   // একই বই ভালো+ক্ষতিগ্রস্ত দুই লাইনে থাকলে স্টক যাচাই মোট পরিমাণে
   const usedByItem = useMemo(() => {
     const m = new Map<number, number>();
-    for (const l of lines) m.set(l.itemId, (m.get(l.itemId) ?? 0) + n(l.qty));
+    for (const l of lines) m.set(`${l.itemId}|${l.barcode ?? ""}`, (m.get(`${l.itemId}|${l.barcode ?? ""}`) ?? 0) + n(l.qty));
     return m;
   }, [lines]);
-  const isOver = (l: Line) => typeof l.stock === "number" && (usedByItem.get(l.itemId) ?? 0) > l.stock + 1e-9;
+  const isOver = (l: Line) => typeof l.stock === "number" && (usedByItem.get(`${l.itemId}|${l.barcode ?? ""}`) ?? 0) > l.stock + 1e-9;
   const overCount = lines.filter(isOver).length;
   const totals = useMemo(() => {
     let qty = 0, dmg = 0, mrp = 0, cost = 0;
@@ -327,7 +338,7 @@ export function TransferEditor({
     from,
     to,
     note,
-    lines: lines.map((l) => ({ itemId: l.itemId, qty: l.qty, condition: l.condition })),
+    lines: lines.map((l) => ({ itemId: l.itemId, qty: l.qty, condition: l.condition, barcode: l.barcode })),
   });
 
   const whName = (id: number) => warehouses.find((w) => w.id === id)?.name ?? "";
@@ -530,6 +541,12 @@ export function TransferEditor({
                     <td className="px-2 py-2">
                       <div className="font-medium leading-tight">{l.name}</div>
                       {l.meta && <div className="text-xs text-gray-500">{l.meta}</div>}
+                      <VariantPick
+                        variants={l.variants}
+                        value={l.barcode}
+                        lang={lang}
+                        onChange={(v) => setLine(i, { barcode: v.barcode, stock: v.stock === null ? null : n(v.stock) })}
+                      />
                     </td>
                     <td className="px-2 py-2 text-right tabular-nums">
                       {l.stock === undefined ? (

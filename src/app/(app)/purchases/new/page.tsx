@@ -4,7 +4,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { requirePerm } from "@/lib/auth";
 import { partyOptionsWithBalance } from "@/lib/accounting";
-import { allowedWarehouses, todayDhaka } from "@/lib/docs";
+import { allowedWarehouses, itemVariantLists, todayDhaka } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
 import { DocEditor, type EditorLine } from "@/components/DocEditor";
 import { NoWarehouse } from "@/components/NoWarehouse";
@@ -65,6 +65,15 @@ export default async function NewPurchase({ searchParams }: { searchParams: Prom
       });
     }
     lines = [...map.values()];
+    // একাধিক বারকোডের বই: কোন বারকোডে কিনছেন তা বাছাইয়ের তালিকা
+    const vl = await itemVariantLists(lines.map((l) => l.itemId), wh);
+    for (const l of lines) {
+      const vs = vl.get(l.itemId);
+      if (vs) {
+        l.variants = vs;
+        l.stock = vs.find((v) => v.barcode === l.barcode)?.stock ?? l.stock;
+      }
+    }
     usedIds = [...new Set(usedIds)];
   }
 

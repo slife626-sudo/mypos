@@ -8,7 +8,7 @@ import { items, saleLines, saleReturns, sales } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { prettyQty } from "@/lib/amount";
 import { partyOptionsWithBalance } from "@/lib/accounting";
-import { allowedWarehouses, docNo, itemInfo } from "@/lib/docs";
+import { allowedWarehouses, docNo, itemInfo, itemVariantLists } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
 import { DocEditor } from "@/components/DocEditor";
 import { updateSale } from "../../actions";
@@ -43,6 +43,7 @@ export default async function EditSale({ params }: { params: Promise<{ id: strin
     ids.length ? db.select({ id: items.id, tiers: items.priceTiers }).from(items).where(inArray(items.id, ids)) : Promise.resolve([]),
   ]);
   const tierMap = new Map(tierRows.map((r) => [r.id, r.tiers]));
+  const vlist = await itemVariantLists(ids);
 
   // এই ইনভয়েসের নিজের বাকি বাদ দিয়ে "পূর্বের জের" (ফর্মে নতুন বাকি আবার যোগ হবে)
   const ownDue = Number(s.total) - Number(s.paid);
@@ -81,7 +82,8 @@ export default async function EditSale({ params }: { params: Promise<{ id: strin
               price: String(Number(l.unitPrice)),
               discount: String(Number(l.discount)),
               stock: null,
-              barcode: it?.barcode ?? null,
+              barcode: l.barcode ?? it?.barcode ?? null,
+              variants: vlist.get(l.itemId) ?? null,
               mrp: Number(it?.salePrice ?? 0),
               cost: Number(it?.purchasePrice ?? 0),
               remarks: l.remarks ?? "",

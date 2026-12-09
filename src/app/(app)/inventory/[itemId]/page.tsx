@@ -23,6 +23,7 @@ type Mv = {
   legacy_no: string | null;
   adj_kind: string | null;
   party: string | null;
+  barcode: string | null;
 };
 
 const TYPE: Record<string, { bn: string; en: string; tone: string }> = {
@@ -59,9 +60,9 @@ export default async function ItemLedger({ params, searchParams }: { params: Pro
   const whList = sql.join(selected.map((id) => sql`${id}`), sql`, `);
   const allList = sql.join(whs.map((w) => sql`${w.id}`), sql`, `);
 
-  const [res, variants, byWh] = await Promise.all([
+  const [res, variants, byWh, byBcRes] = await Promise.all([
     db.execute(sql`
-      select m.id, m.doc_date::text, m.ref_type, m.ref_id, m.qty::text, w.name as warehouse,
+      select m.id, m.doc_date::text, m.ref_type, m.ref_id, m.qty::text, w.name as warehouse, m.barcode,
              (sum(m.qty) over (order by m.doc_date, m.id))::text as balance,
              sr.sale_id, pr.purchase_id, s.legacy_no, a.kind as adj_kind,
              coalesce(c.name, su.name) as party
@@ -85,7 +86,16 @@ export default async function ItemLedger({ params, searchParams }: { params: Pro
       from stock_movements m join warehouses w on w.id = m.warehouse_id
       where m.item_id = ${itemId} and m.warehouse_id in (${allList})
       group by w.name order by w.name`),
+    // বারকোড ধরে স্টক (বাছাই করা ওয়্যারহাউসগুলোতে)
+    db.execute(sql`
+      select m.barcode, coalesce(sum(m.qty), 0)::text as qty
+      from stock_movements m
+      where m.item_id = ${itemId} and m.warehouse_id in (${whList})
+      group by m.barcode`),
   ]);
+  const multi = variants.length > 1;
+  const bcQty = new Map((byBcRes.rows as { barcode: string | null; qty: string }[]).map((r) => [r.barcode ?? "", Number(r.qty)]));
+  const descOf = (b: string | null) => variants.find((v) => v.barcode === b)?.description?.trim() || "";
   const rows = res.rows as Mv[];
   const whStock = byWh.rows as { name: string; qty: string }[];
   const totalStock = whStock.reduce((a, w) => a + Number(w.qty), 0);
@@ -171,6 +181,32 @@ export default async function ItemLedger({ params, searchParams }: { params: Pro
               </Info>
             )}
           </div>
+          {multi && (
+            <div className="rounded-lg border border-indigo-100 bg-indigo-50/50 p-3">
+              <div className="mb-1 text-xs font-semibold text-indigo-700">
+                {bn ? "বারকোড অনুযায়ী স্টক" : "Stock by barcode"}
+                {selected.length === 1 && <span className="font-normal text-indigo-500"> · {whs.find((w) => w.id === selected[0])?.name}</span>}
+              </div>
+              {variants.map((v) => (
+                <div key={v.barcode} className="flex items-baseline justify-between gap-2 text-sm">
+                  <span>
+                    {v.description?.trim() || <span className="text-gray-400">{bn ? "(বিবরণ নেই)" : "(no description)"}</span>}
+                    <span className="ml-1 font-mono text-[11px] text-gray-500">{v.barcode}</span>
+                    <span className="ml-1 text-[11px] text-gray-500">· {money(v.price, lang)}</span>
+                  </span>
+                  <b className={`tabular-nums ${(bcQty.get(v.barcode) ?? 0) < 0 ? "text-red-700" : ""}`}>{prettyQty(bcQty.get(v.barcode) ?? 0)}</b>
+                </div>
+              ))}
+              {[...bcQty.entries()]
+                .filter(([b, q]) => q !== 0 && !variants.some((v) => v.barcode === b))
+                .map(([b, q]) => (
+                  <div key={b || "-"} className="flex justify-between text-sm text-amber-800">
+                    <span>{b ? <span className="font-mono text-xs">{b}</span> : bn ? "বারকোড ছাড়া" : "No barcode"} <span className="text-[11px]">({bn ? "পুরনো" : "old"})</span></span>
+                    <b className="tabular-nums">{prettyQty(q)}</b>
+                  </div>
+                ))}
+            </div>
+          )}
           <div className="rounded-lg bg-gray-50 p-3">
             <div className="mb-1 text-xs font-semibold text-gray-500">{bn ? "ওয়্যারহাউস অনুযায়ী স্টক" : "Stock by warehouse"}</div>
             {whStock.length === 0 && <div className="text-sm text-gray-400">{bn ? "কোনো স্টক নেই" : "No stock"}</div>}
@@ -238,6 +274,11 @@ export default async function ItemLedger({ params, searchParams }: { params: Pro
                       <td className="text-right font-semibold tabular-nums">{prettyQty(Math.abs(q))}</td>
                       <td>
                         <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap ${ty?.tone ?? "bg-gray-100"}`}>{ty?.[lang] ?? m.ref_type}</span>
+                        {multi && m.barcode && (
+                          <div className="mt-0.5 text-[11px] text-indigo-700" title={m.barcode}>
+                            {descOf(m.barcode) || <span className="font-mono">{m.barcode}</span>}
+                          </div>
+                        )}
                       </td>
                       <td className={q >= 0 ? "font-semibold text-green-700" : "font-semibold text-red-700"}>{q >= 0 ? (bn ? "আসা ↓" : "IN") : bn ? "যাওয়া ↑" : "OUT"}</td>
                       {selected.length > 1 && <td className="whitespace-nowrap text-gray-600">{m.warehouse}</td>}

@@ -41,11 +41,13 @@ export default async function TransferView({ params, searchParams }: { params: P
     select tl.id, tl.qty::text as qty, tl.received_qty::text as rqty, tl.condition, tl.sale_price::text as price, tl.unit_cost::text as cost,
            i.sku, i.name, i.unit,
            (select coalesce(name_bn, name) from publications where id = i.publication_id) as publisher,
+           (select nullif(btrim(v.description), '') from item_variants v where v.item_id = i.id and v.barcode = tl.barcode
+             and (select count(*) from item_variants vv where vv.item_id = i.id) > 1 limit 1) as vdesc,
            (select coalesce(name_bn, name) from authors where id = i.author_id) as author
     from ${transferLines} tl join items i on i.id = tl.item_id
     where tl.transfer_id = ${id}
     order by tl.id`);
-  const lines = (res.rows as { id: number; qty: string; rqty: string | null; condition: string; price: string; cost: string; sku: string; name: string; unit: string; publisher: string | null; author: string | null }[]).map(
+  const lines = (res.rows as { id: number; qty: string; rqty: string | null; condition: string; price: string; cost: string; sku: string; name: string; unit: string; publisher: string | null; author: string | null; vdesc: string | null }[]).map(
     (r) => ({ ...r, q: Number(r.qty), rq: r.rqty === null ? null : Number(r.rqty), p: Number(r.price), c: Number(r.cost) }),
   );
   const tot = lines.reduce(
@@ -202,7 +204,7 @@ export default async function TransferView({ params, searchParams }: { params: P
                   <td className="text-center text-gray-500">{i + 1}</td>
                   <td>
                     <div className="font-medium">{l.name}</div>
-                    <div className="text-xs text-gray-500">{[l.sku, l.publisher, l.author].filter(Boolean).join(" · ")}</div>
+                    <div className="text-xs text-gray-500">{[l.vdesc && `【${l.vdesc}】`, l.sku, l.publisher, l.author].filter(Boolean).join(" · ")}</div>
                   </td>
                   <td className="text-right tabular-nums">
                     {prettyQty(l.qty)} <span className="text-xs text-gray-500">{l.unit}</span>

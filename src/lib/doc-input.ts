@@ -6,6 +6,7 @@ import { isDate } from "./docs";
 import { moneyStr, mulQtyPrice, parseMoney, parseQty, qtyStr } from "./amount";
 import type { Lang } from "./i18n-core";
 import { TIER_KEYS } from "./tiers";
+import { sql } from "drizzle-orm";
 
 export type DocMode = "sale" | "purchase" | "transfer" | "adjust";
 
@@ -23,6 +24,8 @@ export type ParsedLine = {
   /** বিক্রয়: ছাড়ের দামের ক্যাটাগরি */
   priceTier: string | null;
   remarks: string | null;
+  /** কোন বারকোডের কপি (খালি = মূল বারকোড; স্টক লেখার সময় যাচাই হয়) */
+  barcode: string | null;
 };
 
 export type ParsedDoc = {
@@ -111,6 +114,7 @@ export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): 
       itemCost: "0",
       priceTier: mode === "sale" && TIER_KEYS.includes(String(r.priceTier)) ? String(r.priceTier) : null,
       remarks: hasMoney ? String(r.remarks ?? "").replace(/\s+/g, " ").trim().slice(0, 200) || null : null,
+      barcode: String(r.barcode ?? "").trim().slice(0, 64) || null,
     });
   }
 
@@ -123,6 +127,9 @@ export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): 
   if (found.length !== ids.length) return { error: docMsg("item", lang) };
   const cost = new Map(found.map((f) => [f.id, f.cost]));
   for (const l of lines) l.itemCost = String(cost.get(l.itemId) ?? "0");
+  // বারকোড আইটেমের নিজের কিনা — না হলে মূল বারকোড
+  const bcOf = await normBarcodes(lines);
+  lines.forEach((l, i) => (l.barcode = bcOf[i]));
 
   const subtotal = lines.reduce((s, l) => s + l.lineTotalPaisa, 0n);
   const discount = hasMoney ? parseMoney(p.discount) : 0n;
@@ -161,4 +168,19 @@ export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): 
       paid: moneyStr(paid),
     },
   };
+}
+
+/** লাইনের বারকোড ঠিক করা (প্যাকেজ/সার্ভিস থাকলেও লাইন ধরে): নিজের বারকোড হলে সেটা, না হলে মূল বারকোড */
+export async function normBarcodes(lines: { itemId: number; barcode: string | null }[]): Promise<(string | null)[]> {
+  const ids = [...new Set(lines.map((l) => l.itemId))];
+  const res = await db.execute(sql`
+    select i.id, nullif(i.barcode, '') as main, coalesce(json_agg(v.barcode) filter (where v.barcode is not null), '[]'::json) as vs
+    from items i left join item_variants v on v.item_id = i.id
+    where i.id in (${sql.join(ids.map((x) => sql`${x}`), sql`, `)}) group by i.id`);
+  const by = new Map((res.rows as { id: number; main: string | null; vs: string[] }[]).map((r) => [Number(r.id), r]));
+  return lines.map((l) => {
+    const r = by.get(l.itemId);
+    if (!r) return null;
+    return l.barcode && (l.barcode === r.main || r.vs.includes(l.barcode)) ? l.barcode : r.main;
+  });
 }
