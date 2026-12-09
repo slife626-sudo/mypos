@@ -10,6 +10,8 @@ import { DescEditor } from "./DescEditor";
 import { PackageCard } from "./PackageCard";
 import { VariantsCard } from "./VariantsCard";
 import { BINDINGS, COUNTRIES, LANGUAGES, UNITS, type ItemFormData, type ItemFormOptions, type SaveResult } from "./types";
+import type { FieldDef } from "@/lib/category-fields-shared";
+import { CustomFields } from "./CustomFields";
 
 type ToastT = { msg: string; type: "success" | "warning" | "danger" } | null;
 
@@ -248,6 +250,21 @@ export function ItemEditor({
   };
 
   const ebookOn = f.ebook === "YES";
+  // মূল ক্যাটাগরি অনুযায়ী কোন ঘর দেখাবে (পূর্ণ পথ, না হলে শেষ নামের মিল)
+  const catCfg = useMemo(() => {
+    const t = f.mainCategory.replace(/\s+/g, " ").trim();
+    const all = options.catConfigs ?? {};
+    const hit = all[t] ?? Object.entries(all).find(([k]) => k.endsWith(` › ${t}`))?.[1];
+    if (hit) return hit;
+    // কনফিগ নেই এমন ক্যাটাগরি = সব বই-ফিল্ড, বাড়তি ফিল্ড নেই; তবে উপরের কোনো ধাপের সেটআপ থাকলে সেটা
+    const parts = t.split("›").map((x) => x.trim());
+    for (let n = parts.length - 1; n > 0; n--) {
+      const up2 = all[parts.slice(0, n).join(" › ")];
+      if (up2) return { builtin: up2.builtin, fields: up2.fields };
+    }
+    return { builtin: null as string[] | null, fields: [] as FieldDef[] };
+  }, [f.mainCategory, options.catConfigs]);
+  const show = (k: string) => !catCfg.builtin || catCfg.builtin.includes(k);
   const busy = pending || uploading;
   const cats = [f.mainCategory, ...f.extraCategories].filter(Boolean);
 
@@ -445,28 +462,28 @@ export function ItemEditor({
             <div className={`${bs.card} mb-4`}>
               <CardHead icon="grid" title="Additional fields" />
               <div className="grid grid-cols-12 gap-4 p-4">
-                <div className="col-span-12 md:col-span-4">
+                <div className={`col-span-12 md:col-span-4 ${show("author") ? "" : "hidden"}`}>
                   <Floating label="Author">
                     <input value={f.author} onChange={(e) => up({ author: e.target.value })} list="dlPersons" placeholder=" " className={floatingInput} />
                   </Floating>
                 </div>
-                <div className="col-span-12 md:col-span-4">
+                <div className={`col-span-12 md:col-span-4 ${show("publisher") ? "" : "hidden"}`}>
                   <Floating label="Publisher">
                     <input value={f.publisher} onChange={(e) => up({ publisher: e.target.value })} list="dlPublishers" placeholder=" " className={floatingInput} />
                   </Floating>
                 </div>
-                <div className="col-span-12 md:col-span-4">
+                <div className={`col-span-12 md:col-span-4 ${show("translator") ? "" : "hidden"}`}>
                   <Floating label="Translator">
                     <input value={f.translator} onChange={(e) => up({ translator: e.target.value })} list="dlPersons" placeholder=" " className={floatingInput} />
                   </Floating>
                 </div>
 
-                <div className="col-span-12 md:col-span-4">
+                <div className={`col-span-12 md:col-span-4 ${show("editor") ? "" : "hidden"}`}>
                   <Floating label="Editor">
                     <input value={f.editor} onChange={(e) => up({ editor: e.target.value })} list="dlPersons" placeholder=" " className={floatingInput} />
                   </Floating>
                 </div>
-                <div className="col-span-12 md:col-span-4">
+                <div className={`col-span-12 md:col-span-4 ${show("language") ? "" : "hidden"}`}>
                   <FloatingSelect label="Language">
                     <select value={f.language} onChange={(e) => up({ language: e.target.value })} className={floatingSelect}>
                       <option value="">— Select —</option>
@@ -476,7 +493,7 @@ export function ItemEditor({
                     </select>
                   </FloatingSelect>
                 </div>
-                <div className="col-span-12 md:col-span-4">
+                <div className={`col-span-12 md:col-span-4 ${show("binding") ? "" : "hidden"}`}>
                   <FloatingSelect label="Binding">
                     <select value={f.binding} onChange={(e) => up({ binding: e.target.value })} className={floatingSelect}>
                       <option value="">— Select —</option>
@@ -487,12 +504,12 @@ export function ItemEditor({
                   </FloatingSelect>
                 </div>
 
-                <div className="col-span-12 md:col-span-4">
+                <div className={`col-span-12 md:col-span-4 ${show("pageCount") ? "" : "hidden"}`}>
                   <Floating label="Page Number">
                     <input type="number" min={1} value={f.pageCount} onChange={(e) => up({ pageCount: e.target.value })} placeholder=" " className={floatingInput} />
                   </Floating>
                 </div>
-                <div className="col-span-12 md:col-span-4">
+                <div className={`col-span-12 md:col-span-4 ${show("country") ? "" : "hidden"}`}>
                   <FloatingSelect label="Country">
                     <select value={f.country} onChange={(e) => up({ country: e.target.value })} className={floatingSelect}>
                       <option value="">— Select —</option>
@@ -502,21 +519,22 @@ export function ItemEditor({
                     </select>
                   </FloatingSelect>
                 </div>
-                <div className="col-span-12 md:col-span-4">
+                <div className={`col-span-12 md:col-span-4 ${show("pubYear") ? "" : "hidden"}`}>
                   <Floating label="year">
                     <input type="number" min={1900} max={2100} value={f.pubYear} onChange={(e) => up({ pubYear: e.target.value })} placeholder=" " className={floatingInput} />
                   </Floating>
                 </div>
 
-                <div className="col-span-12 md:col-span-4">
+                <div className={`col-span-12 md:col-span-4 ${show("weightGm") ? "" : "hidden"}`}>
                   <Floating label="Weight (gm)">
                     <input type="number" min={0} value={f.weightGm} onChange={(e) => up({ weightGm: e.target.value })} placeholder=" " className={floatingInput} />
                   </Floating>
                 </div>
-                <div className="hidden md:col-span-8 md:block" />
+                {/* ক্যাটাগরির নিজস্ব ঘর */}
+                <CustomFields fields={catCfg.fields} values={f.attributes ?? {}} onChange={(k, v) => up({ attributes: { ...(f.attributes ?? {}), [k]: v } })} />
 
                 {/* sampleBook + description */}
-                <div className="col-span-12 md:col-span-4">
+                <div className={`col-span-12 md:col-span-4 ${show("samplePdf") ? "" : "hidden"}`}>
                   <div className="mb-[.4rem] text-[.95rem] text-[#495057] italic">sampleBook</div>
                   <input type="file" accept="application/pdf" onChange={(e) => setSampleFile(e.target.files?.[0] ?? null)} className={`${bs.input} file:mr-2 file:rounded file:border file:border-[#ced4da] file:bg-[#f8f9fa] file:px-2`} />
                   {f.samplePdfUrl && !sampleFile && (
@@ -531,13 +549,13 @@ export function ItemEditor({
                     </div>
                   )}
                 </div>
-                <div className="col-span-12 md:col-span-8">
+                <div className={`col-span-12 ${show("samplePdf") ? "md:col-span-8" : ""}`}>
                   <div className="mb-[.4rem] text-right text-[.95rem] text-[#495057] italic">description</div>
                   <DescEditor key={f.id ?? "new"} initial={initial.description} onChange={(html) => up({ description: html })} />
                 </div>
 
                 {/* E-book */}
-                <div className="col-span-6 lg:col-span-3">
+                <div className={`col-span-6 lg:col-span-3 ${show("ebook") ? "" : "hidden"}`}>
                   <FloatingSelect label="E-book">
                     <select value={f.ebook} onChange={(e) => up({ ebook: e.target.value })} className={floatingSelect}>
                       <option value="">— Select —</option>
@@ -546,7 +564,7 @@ export function ItemEditor({
                     </select>
                   </FloatingSelect>
                 </div>
-                <div className={`col-span-6 lg:col-span-3 ${ebookOn ? "" : "pointer-events-none opacity-45"}`}>
+                <div className={`col-span-6 lg:col-span-3 ${show("ebook") ? "" : "hidden"} ${ebookOn ? "" : "pointer-events-none opacity-45"}`}>
                   <FloatingSelect label="Free e-book">
                     <select value={f.freeEbook} disabled={!ebookOn} onChange={(e) => up({ freeEbook: e.target.value })} className={floatingSelect}>
                       <option value="">— Select —</option>
@@ -555,7 +573,7 @@ export function ItemEditor({
                     </select>
                   </FloatingSelect>
                 </div>
-                <div className={`col-span-6 lg:col-span-3 ${ebookOn ? "" : "pointer-events-none opacity-45"}`}>
+                <div className={`col-span-6 lg:col-span-3 ${show("ebook") ? "" : "hidden"} ${ebookOn ? "" : "pointer-events-none opacity-45"}`}>
                   <FloatingSelect label="E-book format">
                     <select value={f.ebookFormat} disabled={!ebookOn} onChange={(e) => up({ ebookFormat: e.target.value })} className={floatingSelect}>
                       <option value="">— Select —</option>
@@ -564,7 +582,7 @@ export function ItemEditor({
                     </select>
                   </FloatingSelect>
                 </div>
-                <div className={`col-span-6 lg:col-span-3 ${ebookOn ? "" : "pointer-events-none opacity-45"}`}>
+                <div className={`col-span-6 lg:col-span-3 ${show("ebook") ? "" : "hidden"} ${ebookOn ? "" : "pointer-events-none opacity-45"}`}>
                   <label className="m-0 flex h-[calc(3.5rem+2px)] w-full cursor-pointer flex-col justify-center rounded-[.375rem] border border-[#dee2e6] bg-white px-3 py-1 focus-within:border-[#86b7fe] focus-within:shadow-[0_0_0_.25rem_rgba(13,110,253,.25)]">
                     <span className="truncate text-[.75rem] leading-tight text-[#6b7280]">
                       E-book PDF file (full book){f.ebookUrl && !ebookFile ? ` · ${fileName(f.ebookUrl)}` : ""}

@@ -6,11 +6,14 @@ import { itemCategories } from "@/db/schema";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { Flash } from "@/components/Flash";
 import { requirePerm } from "@/lib/auth";
-import { catLabel, loadCategoryTree, subtreeIds } from "@/lib/categories";
+import { catLabel, subtreeIds } from "@/lib/categories";
+import { ALL_BUILTIN, categoryFieldsOf, loadFieldConfigs } from "@/lib/category-fields";
 import { getT } from "@/lib/i18n";
 import { MergeForm } from "../../m/[resource]/[id]/MergeForm";
 import { deleteCategory, mergeCategory, saveCategory } from "../actions";
 import { CategoryEditor } from "../CategoryEditor";
+import { saveCategoryFields } from "../field-actions";
+import { FieldConfigEditor } from "../FieldConfigEditor";
 
 export const metadata = { title: "Edit category" };
 
@@ -22,9 +25,12 @@ export default async function EditCategory({ params, searchParams }: { params: P
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) notFound();
   const sp = await searchParams;
-  const [[row], tree] = await Promise.all([db.select().from(itemCategories).where(eq(itemCategories.id, id)), loadCategoryTree()]);
+  const [[row], cfg, own] = await Promise.all([db.select().from(itemCategories).where(eq(itemCategories.id, id)), loadFieldConfigs(), categoryFieldsOf(id)]);
   if (!row) notFound();
-  const { list, byId } = tree;
+  const { list, byId } = cfg.tree;
+  // ফিল্ড-সেটআপ: প্যারেন্টের কার্যকর সেটআপ থেকে উত্তরাধিকার
+  const parentCfg = row.parentId ? cfg.byId.get(row.parentId) : undefined;
+  const ownKeys = new Set(own.map((f) => f.key));
   const me = byId.get(id)!;
   const canEdit = user.perms.has("item-categories.edit");
   const inside = new Set(subtreeIds(byId, id));
@@ -91,6 +97,10 @@ export default async function EditCategory({ params, searchParams }: { params: P
               sortOrder: String(row.sortOrder ?? ""),
               featured: row.isFeatured,
               active: row.active,
+              showOnWeb: row.showOnWeb,
+              showInMenu: row.showInMenu,
+              seoTitle: row.seoTitle ?? "",
+              seoDescription: row.seoDescription ?? "",
             }}
           />
         ) : (
@@ -108,6 +118,17 @@ export default async function EditCategory({ params, searchParams }: { params: P
               <div className="text-xl font-bold text-blue-700 tabular-nums">{me.total}</div>
             </Link>
           </div>
+
+          {canEdit && (
+            <div className="card flex flex-col gap-1.5 text-sm">
+              <a href="#fields" className="text-indigo-700 hover:underline">
+                🧩 আইটেম ফর্মের ফিল্ড সেটআপ ↓
+              </a>
+              <Link href={`/categories/sections/new?category=${id}`} className="text-sky-700 hover:underline">
+                🌐 এই ক্যাটাগরির বই দিয়ে ওয়েবসাইট সেকশন বানান
+              </Link>
+            </div>
+          )}
 
           <div className="card space-y-2">
             <div className="flex items-center justify-between">
@@ -186,6 +207,20 @@ export default async function EditCategory({ params, searchParams }: { params: P
           )}
         </aside>
       </div>
+
+      {canEdit && (
+        <div id="fields">
+          <FieldConfigEditor
+            catName={display}
+            own={own}
+            inherited={(parentCfg?.fields ?? []).filter((f) => !ownKeys.has(f.key))}
+            ownBuiltin={row.builtinFields ?? null}
+            parentBuiltin={parentCfg?.builtin ?? ALL_BUILTIN}
+            parentBuiltinFrom={parentCfg?.builtinFrom ?? null}
+            action={saveCategoryFields.bind(null, id)}
+          />
+        </div>
+      )}
     </div>
   );
 }

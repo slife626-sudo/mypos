@@ -174,11 +174,72 @@ export const itemCategories = pgTable(
     description: text("description"),
     sortOrder: integer("sort_order").default(0).notNull(),
     isFeatured: boolean("is_featured").default(false).notNull(),
+    /** কোন বিল্ট-ইন ফিল্ড দেখাবে (লেখক, প্রকাশনী …); null = প্যারেন্ট থেকে — sql/category-fields-web.sql */
+    builtinFields: jsonb("builtin_fields").$type<string[]>(),
+    showOnWeb: boolean("show_on_web").default(true).notNull(),
+    showInMenu: boolean("show_in_menu").default(false).notNull(),
+    seoTitle: varchar("seo_title", { length: 200 }),
+    seoDescription: varchar("seo_description", { length: 500 }),
     active: boolean("active").default(true).notNull(),
     ...timestamps(),
   },
   (t) => [index("item_categories_legacy_idx").on(t.legacyId)],
 );
+
+/** ক্যাটাগরির নিজস্ব ফিল্ড (সাব-ক্যাটাগরি উত্তরাধিকারসূত্রে পায়) */
+export const categoryFields = pgTable("category_fields", {
+  id: serial("id").primaryKey(),
+  categoryId: integer("category_id")
+    .notNull()
+    .references((): AnyPgColumn => itemCategories.id, { onDelete: "cascade" }),
+  key: varchar("key", { length: 50 }).notNull(),
+  labelBn: varchar("label_bn", { length: 100 }).notNull(),
+  labelEn: varchar("label_en", { length: 100 }),
+  fieldType: varchar("field_type", { length: 20 }).default("text").notNull(),
+  options: text("options"),
+  unit: varchar("unit", { length: 20 }),
+  placeholder: varchar("placeholder", { length: 150 }),
+  help: varchar("help", { length: 300 }),
+  required: boolean("required").default(false).notNull(),
+  showOnWeb: boolean("show_on_web").default(true).notNull(),
+  filterable: boolean("filterable").default(false).notNull(),
+  sortOrder: integer("sort_order").default(0).notNull(),
+  active: boolean("active").default(true).notNull(),
+  ...timestamps(),
+});
+
+/** ওয়েবসাইটের সেকশন */
+export const webSections = pgTable("web_sections", {
+  id: serial("id").primaryKey(),
+  titleBn: varchar("title_bn", { length: 150 }).notNull(),
+  titleEn: varchar("title_en", { length: 150 }),
+  slug: varchar("slug", { length: 120 }).notNull(),
+  placement: varchar("placement", { length: 30 }).default("home").notNull(),
+  source: varchar("source", { length: 20 }).default("category").notNull(),
+  categoryId: integer("category_id").references((): AnyPgColumn => itemCategories.id, { onDelete: "set null" }),
+  includeSub: boolean("include_sub").default(true).notNull(),
+  sortBy: varchar("sort_by", { length: 20 }).default("newest").notNull(),
+  itemLimit: integer("item_limit").default(12).notNull(),
+  layout: varchar("layout", { length: 20 }).default("carousel").notNull(),
+  inStockOnly: boolean("in_stock_only").default(false).notNull(),
+  bannerUrl: varchar("banner_url", { length: 1000 }),
+  linkUrl: varchar("link_url", { length: 500 }),
+  startsOn: date("starts_on"),
+  endsOn: date("ends_on"),
+  sortOrder: integer("sort_order").default(0).notNull(),
+  active: boolean("active").default(true).notNull(),
+  ...timestamps(),
+});
+
+export const webSectionItems = pgTable("web_section_items", {
+  sectionId: integer("section_id")
+    .notNull()
+    .references((): AnyPgColumn => webSections.id, { onDelete: "cascade" }),
+  itemId: integer("item_id")
+    .notNull()
+    .references((): AnyPgColumn => items.id, { onDelete: "cascade" }),
+  sortOrder: integer("sort_order").default(0).notNull(),
+});
 
 export const authors = pgTable(
   "authors",
@@ -271,6 +332,8 @@ export const items = pgTable(
     pinnedAt: timestamp("pinned_at", { withTimezone: true }),
     pinUntil: date("pin_until"),
     isPackage: boolean("is_package").default(false).notNull(),
+    /** ক্যাটাগরিভিত্তিক বাড়তি ফিল্ডের মান — sql/category-fields-web.sql */
+    attributes: jsonb("attributes").$type<Record<string, unknown>>().default({}).notNull(),
     ...timestamps(),
   },
   (t) => [

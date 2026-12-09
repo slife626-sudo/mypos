@@ -32,7 +32,7 @@ export default async function NewCategory({ searchParams }: { searchParams: Prom
         isNew
         parents={list.map((c) => ({ id: c.id, name: c.path }))}
         action={saveCategory.bind(null, null)}
-        initial={{ name: "", nameBn: "", slug: "", parentId: parent, img: "", description: "", sortOrder: "", featured: false, active: true }}
+        initial={{ name: "", nameBn: "", slug: "", parentId: parent, img: "", description: "", sortOrder: "", featured: false, active: true, showOnWeb: true, showInMenu: false, seoTitle: "", seoDescription: "" }}
       />
     </div>
   );

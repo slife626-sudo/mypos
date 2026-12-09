@@ -51,6 +51,10 @@ export async function saveCategory(id: number | null, _prev: State, fd: FormData
     sortOrder: Math.max(0, Math.min(100000, Math.round(Number(p.sortOrder) || 0))),
     isFeatured: Boolean(p.featured),
     active: p.active !== false,
+    showOnWeb: p.showOnWeb !== false,
+    showInMenu: Boolean(p.showInMenu),
+    seoTitle: s(p.seoTitle, 200),
+    seoDescription: s(p.seoDescription, 500),
     updatedAt: new Date(),
   };
   let newId = id;

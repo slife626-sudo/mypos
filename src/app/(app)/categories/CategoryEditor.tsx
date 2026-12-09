@@ -17,6 +17,10 @@ export type CategoryValues = {
   sortOrder: string;
   featured: boolean;
   active: boolean;
+  showOnWeb: boolean;
+  showInMenu: boolean;
+  seoTitle: string;
+  seoDescription: string;
 };
 
 const slugOf = (s: string) =>
@@ -159,6 +163,37 @@ export function CategoryEditor({
             ⭐ {bn ? "ফিচার্ড (ওয়েবসাইটের সামনে দেখাতে)" : "Featured"}
           </label>
         </div>
+
+        {/* ওয়েবসাইট */}
+        <fieldset className="space-y-3 rounded-lg border border-sky-200 bg-sky-50/40 p-3">
+          <legend className="px-1 text-sm font-semibold text-sky-800">🌐 ওয়েবসাইট</legend>
+          <div className="flex flex-wrap gap-5">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={v.showOnWeb} onChange={(e) => set({ showOnWeb: e.target.checked })} className="h-4 w-4" />
+              {bn ? "ওয়েবসাইটে দেখাবে" : "Visible on website"}
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={v.showInMenu} onChange={(e) => set({ showInMenu: e.target.checked })} className="h-4 w-4" />
+              {bn ? "ওয়েবসাইটের মেনুতে রাখবে" : "Show in website menu"}
+            </label>
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            <div>
+              <label className="label">{bn ? "SEO শিরোনাম (গুগলে যা দেখাবে)" : "SEO title"}</label>
+              <input value={v.seoTitle} onChange={(e) => set({ seoTitle: e.target.value })} maxLength={200} className="input w-full" placeholder={display} />
+            </div>
+            <div>
+              <label className="label">{bn ? "SEO বিবরণ (১৫০-১৬০ অক্ষর ভালো)" : "SEO description"}</label>
+              <input value={v.seoDescription} onChange={(e) => set({ seoDescription: e.target.value })} maxLength={500} className="input w-full" />
+              <span className={`text-[11px] ${v.seoDescription.length > 160 ? "text-amber-700" : "text-gray-400"}`}>{v.seoDescription.length}/160</span>
+            </div>
+          </div>
+          <p className="text-xs text-gray-500">
+            {bn ? "ওয়েবসাইটের লিংক হবে: " : "URL: "}
+            <span className="font-mono">/category/{v.slug || "…"}</span>
+            {bn ? " — হোমপেইজের কোন সারিতে দেখাবে তা \"ওয়েবসাইট সেকশন\" থেকে ঠিক করুন।" : ""}
+          </p>
+        </fieldset>
 
         <div className="flex flex-wrap items-center gap-2 border-t pt-4">
           <button disabled={pending || uploading || !(v.nameBn.trim() || v.name.trim())} onClick={() => setAgain(false)} className="btn-primary px-6 py-2.5 disabled:opacity-50">

@@ -1,3 +1,5 @@
+import type { FieldDef } from "@/lib/category-fields-shared";
+
 /** আইটেম এডিটরের ডেটা (সার্ভার ↔ ক্লায়েন্ট) */
 export type VariantData = {
   barcode: string;
@@ -49,6 +51,8 @@ export type ItemFormData = {
   reorderDefault: string;
   reorderWh: Record<string, string>;
   variants: VariantData[];
+  /** ক্যাটাগরিভিত্তিক বাড়তি ফিল্ডের মান */
+  attributes: Record<string, unknown>;
 };
 
 export type ItemFormOptions = {
@@ -57,6 +61,8 @@ export type ItemFormOptions = {
   publishers: string[];
   companies: { id: number; name: string }[];
   warehouses: { id: number; name: string }[];
+  /** ক্যাটাগরির পথ → কোন বিল্ট-ইন ফিল্ড + কোন বাড়তি ফিল্ড */
+  catConfigs: Record<string, { builtin: string[]; fields: FieldDef[] }>;
 };
 
 export type SaveResult = { error: string } | { ok: true; id: number; sku: string; created: boolean } | null;

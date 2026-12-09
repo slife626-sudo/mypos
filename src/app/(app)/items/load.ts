@@ -16,11 +16,12 @@ import {
 } from "@/db/schema";
 import { defaultTiers } from "@/lib/tiers";
 import { loadCategoryTree } from "@/lib/categories";
+import { ALL_BUILTIN, loadFieldConfigs } from "@/lib/category-fields";
 import type { ItemFormData, ItemFormOptions, VariantData } from "./types";
 
 export async function loadOptions(): Promise<ItemFormOptions> {
-  const [tree, pers, pubs, cos, whs] = await Promise.all([
-    loadCategoryTree(),
+  const [cfg, pers, pubs, cos, whs] = await Promise.all([
+    loadFieldConfigs(),
     db.select({ name: authors.name }).from(authors).orderBy(asc(authors.name)),
     db.select({ name: publications.name }).from(publications).orderBy(asc(publications.name)),
     db.select({ id: companies.id, name: companies.name }).from(companies).where(eq(companies.active, true)).orderBy(asc(companies.id)),
@@ -28,11 +29,18 @@ export async function loadOptions(): Promise<ItemFormOptions> {
   ]);
   return {
     // ক্যাটাগরি পূর্ণ পথে ("বই › ইসলামী বই › কুরআন") — একই নামের দুটো আলাদা বোঝা যায়
-    categories: tree.list.filter((c) => c.active).map((c) => c.path),
+    categories: cfg.tree.list.filter((c) => c.active).map((c) => c.path),
     persons: pers.map((p) => p.name),
     publishers: pubs.map((p) => p.name),
     companies: cos,
     warehouses: whs,
+    // ক্যাটাগরি অনুযায়ী ফর্মের ঘর (শুধু যেখানে বই-ফিল্ড সব নয় বা বাড়তি ফিল্ড আছে — বাকিগুলো সব দেখায়)
+    catConfigs: Object.fromEntries(
+      cfg.tree.list
+        .map((c) => [c.path, cfg.byId.get(c.id)] as const)
+        .filter(([, x]) => x && (x.fields.length || x.builtin.length !== ALL_BUILTIN.length))
+        .map(([p, x]) => [p, { builtin: x!.builtin, fields: x!.fields }]),
+    ),
   };
 }
 
@@ -76,6 +84,7 @@ export function emptyItem(): ItemFormData {
     reorderDefault: "0",
     reorderWh: {},
     variants: [],
+    attributes: {},
   };
 }
 
@@ -164,6 +173,7 @@ export async function loadItem(id: number): Promise<ItemFormData | null> {
         status: (["LIVE", "PRE-ORDER", "STOCK-OUT", "CLOSED"].includes(v.status) ? v.status : "LIVE") as VariantData["status"],
       }),
     ),
+    attributes: (it.attributes ?? {}) as Record<string, unknown>,
   };
 }
 

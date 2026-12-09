@@ -3,6 +3,7 @@ import { Flash } from "@/components/Flash";
 import { requirePerm } from "@/lib/auth";
 import { loadCategoryTree } from "@/lib/categories";
 import { getT } from "@/lib/i18n";
+import { CatTabs } from "./CatTabs";
 import { CategoryTree, type TreeRow } from "./CategoryTree";
 
 export const metadata = { title: "Item categories" };
@@ -65,6 +66,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
           </Link>
         )}
       </div>
+      <CatTabs active="tree" />
       <Flash ok={sp.ok === "deleted" ? (bn ? "ক্যাটাগরি মুছে ফেলা হয়েছে" : "Category deleted") : undefined} />
 
       <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">

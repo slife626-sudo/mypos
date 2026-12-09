@@ -22,6 +22,7 @@ import {
 } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { loadCategoryTree } from "@/lib/categories";
+import { cleanAttributes, loadFieldConfigs } from "@/lib/category-fields";
 import { moneyStr, parseMoney } from "@/lib/amount";
 import { asBatch } from "@/lib/doc-actions";
 import { isDate, nextIds } from "@/lib/docs";
@@ -162,7 +163,8 @@ export async function saveItem(_prev: SaveResult, fd: FormData): Promise<SaveRes
   }
 
   /* ───── নাম → আইডি (লেখক, প্রকাশনী, ক্যাটাগরি) ───── */
-  const catTree = await loadCategoryTree();
+  const cfgAll = await loadFieldConfigs();
+  const catTree = cfgAll.tree;
   const [categoryId, authorId, translatorId, editorId, publicationId] = await Promise.all([
     findCategory(catTree, str(p.mainCategory, 400)),
     findOrCreate("author", str(p.author, 200)),
@@ -188,6 +190,18 @@ export async function saveItem(_prev: SaveResult, fd: FormData): Promise<SaveRes
     const lv = intOrNull(raw, 0, 1_000_000);
     if (lv === undefined) return { error: "ওয়্যারহাউসের Reorder level সঠিক নয়" };
     if (lv !== null) reorderRows.push({ warehouseId: w.id, level: lv });
+  }
+
+  // ক্যাটাগরির বাড়তি ফিল্ড (সাইজ, রং …) — সংজ্ঞায়িত ঘরগুলো যাচাই; অন্য ক্যাটাগরির পুরনো মান মুছে যায় না
+  const catFields = categoryId ? (cfgAll.byId.get(categoryId)?.fields ?? []) : [];
+  const attr = cleanAttributes(p.attributes, catFields);
+  if (attr.missing.length) return { error: `এই ঘরগুলো পূরণ করুন: ${attr.missing.join(", ")}` };
+  let attributes: Record<string, unknown> = attr.values;
+  if (id) {
+    const [cur] = await db.select({ a: items.attributes }).from(items).where(eq(items.id, id));
+    const old = (cur?.a ?? {}) as Record<string, unknown>;
+    const defined = new Set(catFields.map((f) => f.key));
+    attributes = { ...Object.fromEntries(Object.entries(old).filter(([k]) => !defined.has(k))), ...attr.values };
   }
 
   // আগের পিন সময় রাখা
@@ -232,6 +246,7 @@ export async function saveItem(_prev: SaveResult, fd: FormData): Promise<SaveRes
     isFeatured: Boolean(p.isFeatured),
     isBestseller: Boolean(p.isBestseller),
     isPackage: Boolean(p.isPackage),
+    attributes,
     reorderLevel: reorderDefault,
     updatedAt: new Date(),
   };
