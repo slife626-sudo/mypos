@@ -9,7 +9,7 @@ import { TIERS } from "@/lib/tiers";
 import { DRAFT_SOURCES } from "@/lib/draft-sources";
 import { EMPTY_SHIP, type ShipInfo } from "@/lib/shipping";
 import { ShipToggle } from "@/components/ShipFields";
-import { defaultPayMethods, type PayMethod } from "@/lib/pay-methods";
+import { defaultPayMethods, pickable, type PayMethod } from "@/lib/pay-methods";
 
 export type DocMode = "sale" | "purchase" | "transfer" | "adjust";
 export type ActionState = { error?: string } | null;
@@ -770,7 +770,7 @@ export function DocEditor({
           <div className="flex items-center justify-between gap-4">
             <span>{t.method}</span>
             <select id="pay-method" value={method} onChange={(e) => setMethod(e.target.value)} className="input w-36">
-              {(methods ?? defaultPayMethods(lang)).map((m) => (
+              {pickable(methods ?? defaultPayMethods(lang), method).map((m) => (
                 <option key={m.v} value={m.v}>{m.label}</option>
               ))}
             </select>

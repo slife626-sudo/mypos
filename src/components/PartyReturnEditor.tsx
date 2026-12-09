@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useActionState, useMemo, useState } from "react";
 import { SearchSelect } from "@/components/SearchSelect";
-import { defaultPayMethods, type PayMethod } from "@/lib/pay-methods";
+import { defaultPayMethods, pickable, type PayMethod } from "@/lib/pay-methods";
 import type { ActionState } from "@/components/DocEditor";
 
 export type CrLine = { lineId: number; saleId: number; no: string; date: string; itemId: number; sku: string; name: string; qty: number; returned: number; unit: number };
@@ -263,7 +263,7 @@ export function PartyReturnEditor({
               <div className="flex items-center justify-between gap-3">
                 <span>{cust ? (bn ? "নগদ ফেরতের মাধ্যম" : "Refund via") : bn ? "টাকা যেভাবে পেলাম" : "Received via"}</span>
                 <select value={method} onChange={(e) => setMethod(e.target.value)} className="input w-36">
-                  {(methods ?? defaultPayMethods(lang)).map((m) => (
+                  {pickable(methods ?? defaultPayMethods(lang), method).map((m) => (
                     <option key={m.v} value={m.v}>{m.label}</option>
                   ))}
                 </select>

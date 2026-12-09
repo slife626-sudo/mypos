@@ -1,5 +1,6 @@
 "use server";
 
+import { checkPayMethod } from "@/lib/pay-methods";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -25,7 +26,6 @@ const M = {
   wh: { bn: "এই ওয়্যারহাউসের ক্রয়ে ফেরত দেওয়ার অনুমতি নেই", en: "Not allowed for this warehouse" },
   refund: { bn: "নগদ ফেরত ০ থেকে ফেরতের মোটের মধ্যে হতে হবে", en: "Cash refund must be between 0 and the return total" },
 };
-const METHODS = new Set(["cash", "bkash", "nagad", "bank", "card"]);
 
 type Row = { l: typeof purchaseLines.$inferSelect; p: typeof purchases.$inferSelect };
 
@@ -133,7 +133,8 @@ export async function createSupplierReturn(supplierId: number, _prev: ActionStat
     x.refunded = left > x.total ? x.total : left;
     left -= x.refunded;
   }
-  const method = METHODS.has(String(pl.method)) ? String(pl.method) : "cash";
+  const method = await checkPayMethod(pl.method ?? "cash");
+  if (!method) return { error: lang === "bn" ? "পেমেন্ট মাধ্যমটি (নগদ/ব্যাংক খাত) আর সক্রিয় নেই — অন্যটা বাছুন" : "Payment account is no longer active" };
   const note = String(pl.note ?? "").trim().slice(0, 2000) || null;
 
   const batchId = ids[0];

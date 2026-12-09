@@ -1,3 +1,4 @@
+import { checkPayMethod } from "./pay-methods";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { items } from "@/db/schema";
@@ -60,7 +61,6 @@ const MSG = {
 export type DocMsgKey = keyof typeof MSG;
 export const docMsg = (k: DocMsgKey, lang: Lang, line?: number) => MSG[k][lang].replace("{n}", String(line ?? ""));
 
-const METHODS = new Set(["cash", "bkash", "nagad", "bank", "card"]);
 const posInt = (v: unknown) => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
 
 /** DocEditor-এর payload যাচাই করে, সব টাকা সার্ভারে নতুন করে হিসাব করে */
@@ -140,6 +140,9 @@ export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): 
     return s || null;
   };
 
+  // মাধ্যম = Account list-এর সক্রিয় নগদ/ব্যাংক খাত (টাকা নেওয়া/দেওয়া থাকলে)
+  const payMethod = hasMoney ? await checkPayMethod(p.paymentMethod ?? "cash") : "cash";
+  if (!payMethod) return { error: lang === "bn" ? "পেমেন্ট মাধ্যমটি (নগদ/ব্যাংক খাত) আর সক্রিয় নেই — অন্যটা বাছুন" : "Payment account is no longer active — choose another" };
   return {
     doc: {
       docDate: p.docDate as string,
@@ -147,7 +150,7 @@ export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): 
       toWarehouseId,
       partyId: hasMoney ? posInt(p.partyId) : null,
       supplierRef: mode === "purchase" ? str(p.supplierRef, 64) : null,
-      paymentMethod: METHODS.has(String(p.paymentMethod)) ? String(p.paymentMethod) : "cash",
+      paymentMethod: payMethod,
       note: str(p.note, 2000),
       adjustKind: p.adjustKind === "opening" ? "opening" : "adjust",
       lines,

@@ -1,3 +1,4 @@
+import { payMethods } from "./pay-methods";
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { partyDues } from "./reports";
@@ -180,11 +181,14 @@ export async function loadDashboard(opts: { range: Range; wh: number[]; allWh: {
   const payRes = await db.execute(sql`
     select s.payment_method as m, coalesce(sum(s.paid), 0)::float as paid, coalesce(sum(s.total - s.paid), 0)::float as due
     from sales s where ${salesWhere(P.from, P.to, wh, null)} group by 1`);
-  const PAY: Record<string, string> = { cash: "নগদ টাকা", bkash: "বিকাশ", nagad: "নগদ (Nagad)", bank: "ব্যাংক", card: "কার্ড" };
+  // মাধ্যমের নাম Account list থেকে (নতুন খাত যোগ করলে এখানেও আসে)
+  const methods = await payMethods("bn");
+  const PAY: Record<string, string> = Object.fromEntries(methods.map((m) => [m.v, m.label]));
   const payRows = payRes.rows as { m: string; paid: number; due: number }[];
-  const pays: [string, number][] = Object.keys(PAY)
-    .map((k) => [PAY[k], Number(payRows.find((r) => r.m === k)?.paid ?? 0)] as [string, number])
-    .filter((p) => p[1] > 0);
+  const pays: [string, number][] = payRows
+    .map((r) => [PAY[r.m] ?? r.m, Number(r.paid)] as [string, number])
+    .filter((p) => p[1] > 0)
+    .sort((a, b) => b[1] - a[1]);
   const totalDue = payRows.reduce((a, r) => a + Number(r.due), 0);
   if (totalDue > 0.004) pays.push(["বাকি", totalDue]);
 

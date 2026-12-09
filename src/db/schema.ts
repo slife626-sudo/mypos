@@ -428,7 +428,7 @@ export const saleReturns = pgTable(
     /** ডেলিভারি/সার্ভিস চার্জ ফেরত (মোটের মধ্যে ধরা) */
     chargeRefund: money("charge_refund"),
     /** নগদ ফেরতের মাধ্যম (খালি = ইনভয়েসের মাধ্যম) */
-    refundMethod: varchar("refund_method", { length: 10 }),
+    refundMethod: varchar("refund_method", { length: 20 }),
     /** কাস্টমার ধরে এক সাথে নেওয়া ফেরতগুলোর দল (প্রথম ফেরতের id) */
     batchId: integer("batch_id"),
     ...timestamps(),
@@ -553,7 +553,7 @@ export const purchaseReturns = pgTable(
     /** ডেলিভারি/সার্ভিস চার্জ ফেরত (মোটের মধ্যে ধরা) */
     chargeRefund: money("charge_refund"),
     /** নগদ ফেরত পাওয়ার মাধ্যম (খালি = ক্রয়ের মাধ্যম) */
-    refundMethod: varchar("refund_method", { length: 10 }),
+    refundMethod: varchar("refund_method", { length: 20 }),
     /** সাপ্লায়ার ধরে এক সাথে দেওয়া ফেরতগুলোর দল */
     batchId: integer("batch_id"),
     ...timestamps(),
