@@ -15,8 +15,9 @@ export type ReportSP = {
   pub?: string;
   item_id?: string;
   party_id?: string;
+  user?: string;
 };
-type Mode = "item" | "party" | "publisher" | "day" | "detail";
+type Mode = "item" | "party" | "publisher" | "user" | "day" | "detail";
 type Kind = "sale" | "purchase";
 
 /**
@@ -28,10 +29,11 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
   const bn = lang === "bn";
   const S = kind === "sale";
   const { from, to } = range(sp);
-  const mode: Mode = (["item", "party", "publisher", "day", "detail"] as const).includes(sp.mode as Mode) ? (sp.mode as Mode) : "item";
+  const mode: Mode = (["item", "party", "publisher", "user", "day", "detail"] as const).includes(sp.mode as Mode) ? (sp.mode as Mode) : "item";
   const itemQ = (sp.item ?? "").trim().slice(0, 100);
   const partyQ = (sp.party ?? "").trim().slice(0, 100);
   const pubId = Number(sp.pub) || 0;
+  const userId = Number(sp.user) || 0;
   const itemId = Number(sp.item_id) || 0;
   const partyId = sp.party_id === "0" ? 0 : Number(sp.party_id) || null;
   const lk = (s: string) => `%${s.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
@@ -40,26 +42,26 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
   const base = S
     ? sql`
     with x as (
-      select s.doc_date, s.id as doc_id, s.legacy_no, false as ret, s.customer_id as party_id, sl.item_id, sl.qty,
+      select s.doc_date, s.id as doc_id, s.legacy_no, false as ret, s.customer_id as party_id, s.created_by as uid, sl.item_id, sl.qty,
              case when s.subtotal > 0 then sl.line_total * s.total / s.subtotal else 0 end as amount,
              sl.qty * sl.unit_cost as cost
       from sale_lines sl join sales s on s.id = sl.sale_id
       where s.status = 'posted' and s.doc_date between ${from} and ${to}
       union all
-      select r.doc_date, s.id, s.legacy_no, true, s.customer_id, rl.item_id, -rl.qty, -rl.amount, -rl.qty * sl.unit_cost
+      select r.doc_date, s.id, s.legacy_no, true, s.customer_id, s.created_by, rl.item_id, -rl.qty, -rl.amount, -rl.qty * sl.unit_cost
       from sale_return_lines rl join sale_returns r on r.id = rl.return_id
       join sale_lines sl on sl.id = rl.sale_line_id join sales s on s.id = r.sale_id
       where r.doc_date between ${from} and ${to}
     )`
     : sql`
     with x as (
-      select p.doc_date, p.id as doc_id, p.legacy_no, false as ret, p.supplier_id as party_id, pl.item_id, pl.qty,
+      select p.doc_date, p.id as doc_id, p.legacy_no, false as ret, p.supplier_id as party_id, p.created_by as uid, pl.item_id, pl.qty,
              case when p.subtotal > 0 then pl.line_total * (p.subtotal - p.discount) / p.subtotal else 0 end as amount,
              0::numeric as cost
       from purchase_lines pl join purchases p on p.id = pl.purchase_id
       where p.status = 'posted' and p.doc_date between ${from} and ${to}
       union all
-      select r.doc_date, p.id, p.legacy_no, true, p.supplier_id, rl.item_id, -rl.qty, -rl.amount, 0
+      select r.doc_date, p.id, p.legacy_no, true, p.supplier_id, p.created_by, rl.item_id, -rl.qty, -rl.amount, 0
       from purchase_return_lines rl join purchase_returns r on r.id = rl.return_id
       join purchases p on p.id = r.purchase_id
       where r.doc_date between ${from} and ${to}
@@ -72,8 +74,9 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
   if (partyId !== null) conds.push(partyId === 0 ? sql`x.party_id is null` : sql`x.party_id = ${partyId}`);
   else if (partyQ) conds.push(sql`(pt.name ilike ${lk(partyQ)} or pt.phone ilike ${lk(partyQ)})`);
   if (pubId) conds.push(sql`i.publication_id = ${pubId}`);
+  if (userId) conds.push(sql`x.uid = ${userId}`);
   const where = sql.join(conds, sql` and `);
-  const from_ = sql`from x join items i on i.id = x.item_id left join ${PT} pt on pt.id = x.party_id left join publications pb on pb.id = i.publication_id where ${where}`;
+  const from_ = sql`from x join items i on i.id = x.item_id left join ${PT} pt on pt.id = x.party_id left join publications pb on pb.id = i.publication_id left join users u on u.id = x.uid where ${where}`;
   const agg = sql`sum(x.qty)::float as qty, sum(x.amount)::float as amount, sum(x.cost)::float as cost, count(distinct x.doc_id)::int as n`;
   const walk = S ? (bn ? "নগদ কাস্টমার" : "Walk-in") : bn ? "সাপ্লায়ার ছাড়া" : "No supplier";
 
@@ -83,27 +86,32 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
     q = sql`${base} select coalesce(pb.id, 0) as key, '' as code, coalesce(pb.name_bn, pb.name, '—') as label, null as sub, ${agg} ${from_} group by pb.id order by amount desc`;
   else if (mode === "party")
     q = sql`${base} select coalesce(pt.id, 0) as key, coalesce(pt.phone, '') as code, coalesce(pt.name, ${walk}) as label, null as sub, ${agg} ${from_} group by pt.id order by amount desc`;
+  else if (mode === "user")
+    q = sql`${base} select coalesce(u.id, 0) as key, coalesce(u.username, '') as code, coalesce(nullif(u.full_name, ''), u.username, '—') as label, null as sub, ${agg} ${from_} group by u.id order by amount desc`;
   else if (mode === "day") q = sql`${base} select x.doc_date::text as key, '' as code, x.doc_date::text as label, null as sub, ${agg} ${from_} group by x.doc_date order by x.doc_date`;
   else
     q = sql`${base} select x.doc_date::text as d, x.doc_id, x.legacy_no, x.ret, coalesce(pt.name, ${walk}) as party, pt.id as pid, i.id as iid, i.name as item,
-                  coalesce(pb.name_bn, pb.name) as pub, sum(x.qty)::float as qty, sum(x.amount)::float as amount, sum(x.cost)::float as cost
-           ${from_} group by x.doc_date, x.doc_id, x.legacy_no, x.ret, pt.id, i.id, pb.id order by x.doc_date, x.doc_id limit 2000`;
+                  coalesce(pb.name_bn, pb.name) as pub, coalesce(nullif(u.full_name, ''), u.username) as uname, sum(x.qty)::float as qty, sum(x.amount)::float as amount, sum(x.cost)::float as cost
+           ${from_} group by x.doc_date, x.doc_id, x.legacy_no, x.ret, pt.id, i.id, pb.id, u.id order by x.doc_date, x.doc_id limit 2000`;
 
-  const [res, pubs] = await Promise.all([
+  const [res, pubs, usersR] = await Promise.all([
     db.execute(q),
     db.execute(sql`select id, coalesce(name_bn, name) as name from publications where active order by 2`),
+    db.execute(sql`select id, coalesce(nullif(full_name, ''), username) as name from users order by active desc, 2`),
   ]);
   type G = { key: string | number; code: string; label: string; sub: string | null; qty: number; amount: number; cost: number; n: number };
-  type D = { d: string; doc_id: number; legacy_no: string | null; ret: boolean; party: string; pid: number | null; iid: number; item: string; pub: string | null; qty: number; amount: number; cost: number };
+  type D = { d: string; doc_id: number; legacy_no: string | null; ret: boolean; party: string; pid: number | null; iid: number; item: string; pub: string | null; uname: string | null; qty: number; amount: number; cost: number };
   const rows = res.rows as (G & D)[];
   const T = rows.reduce((a, r) => ({ qty: a.qty + Number(r.qty), amount: a.amount + Number(r.amount), cost: a.cost + Number(r.cost) }), { qty: 0, amount: 0, cost: 0 });
   const pubList = pubs.rows as { id: number; name: string }[];
+  const userList = usersR.rows as { id: number; name: string }[];
 
   const partyWord = S ? (bn ? "কাস্টমার" : "Customer") : bn ? "সাপ্লায়ার" : "Supplier";
   const MODES: [Mode, string][] = [
     ["item", bn ? "আইটেমভিত্তিক" : "By item"],
     ["party", bn ? `${partyWord}ভিত্তিক` : `By ${partyWord.toLowerCase()}`],
     ["publisher", bn ? "প্রকাশনীভিত্তিক" : "By publisher"],
+    ["user", bn ? "ইউজারভিত্তিক" : "By user"],
     ["day", bn ? "দিনভিত্তিক" : "By day"],
     ["detail", bn ? "ইনভয়েস ধরে বিস্তারিত" : "Invoice detail"],
   ];
@@ -117,6 +125,7 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
     itemId ? `${bn ? "বই" : "Item"} #${itemId}` : itemQ && `${bn ? "বই" : "Item"}: ${itemQ}`,
     partyId !== null ? `${partyWord} #${partyId}` : partyQ && `${partyWord}: ${partyQ}`,
     pubId && `${bn ? "প্রকাশনী" : "Publisher"}: ${pubList.find((p) => Number(p.id) === pubId)?.name ?? pubId}`,
+    userId && `${bn ? "ইউজার" : "User"}: ${userList.find((u) => Number(u.id) === userId)?.name ?? userId}`,
   ].filter(Boolean);
   const showProfit = S;
   const title = S ? (bn ? "বিক্রয় রিপোর্ট" : "Sales report") : bn ? "ক্রয় রিপোর্ট" : "Purchase report";
@@ -156,6 +165,16 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
             ))}
           </select>
         </Field>
+        <Field label={bn ? "ইউজার (কে এন্ট্রি দিয়েছে)" : "User (entered by)"}>
+          <select name="user" defaultValue={userId || ""} className="input w-44">
+            <option value="">{bn ? "সব ইউজার" : "All users"}</option>
+            {userList.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name}
+              </option>
+            ))}
+          </select>
+        </Field>
         {itemId > 0 && <input type="hidden" name="item_id" value={itemId} />}
         {partyId !== null && <input type="hidden" name="party_id" value={partyId} />}
       </ReportHead>
@@ -177,6 +196,7 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
                 <th>{bn ? "ইনভয়েস" : "Invoice"}</th>
                 <th>{partyWord}</th>
                 <th>{bn ? "বই" : "Item"}</th>
+                <th>{bn ? "ইউজার" : "User"}</th>
                 <th className="text-right">{bn ? "পরিমাণ" : "Qty"}</th>
                 <th className="text-right">{bn ? "গড় দর" : "Avg rate"}</th>
                 <th className="text-right">{bn ? "টাকা" : "Amount"}</th>
@@ -186,7 +206,7 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
             <tbody>
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="py-8 text-center text-gray-500">
+                  <td colSpan={9} className="py-8 text-center text-gray-500">
                     {bn ? "কিছু পাওয়া যায়নি" : "Nothing found"}
                   </td>
                 </tr>
@@ -211,6 +231,7 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
                     </Link>
                     {r.pub && <span className="ml-1 text-xs text-gray-500">({r.pub})</span>}
                   </td>
+                  <td className="text-xs text-gray-600">{r.uname ?? "—"}</td>
                   <td className="text-right font-semibold tabular-nums">{prettyQty(r.qty)}</td>
                   <td className="text-right text-gray-600 tabular-nums">{Number(r.qty) ? fmt(Number(r.amount) / Number(r.qty)) : "—"}</td>
                   <td className="text-right tabular-nums">{fmtSigned(Number(r.amount))}</td>
@@ -220,7 +241,7 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
             </tbody>
             <tfoot>
               <tr className="font-bold [&_td]:border-t-2 [&_td]:px-3 [&_td]:py-2">
-                <td colSpan={4}>
+                <td colSpan={5}>
                   {bn ? "মোট" : "Total"} {rows.length >= 2000 && <span className="text-xs font-normal text-amber-700">({bn ? "প্রথম ২০০০ সারি — তারিখ বা ফিল্টার ছোট করুন" : "first 2000 rows"})</span>}
                 </td>
                 <td className="text-right tabular-nums">{prettyQty(T.qty)}</td>
@@ -237,6 +258,7 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
                 <th>#</th>
                 {mode === "item" && <th>{bn ? "কোড" : "Code"}</th>}
                 {mode === "party" && <th>{bn ? "মোবাইল" : "Phone"}</th>}
+                {mode === "user" && <th>{bn ? "ইউজারনেম" : "Username"}</th>}
                 <th>{MODES.find((m) => m[0] === mode)![1].replace(/ভিত্তিক$/, "")}</th>
                 <th className="text-right">{S ? (bn ? "ইনভয়েস" : "Invoices") : bn ? "ক্রয়" : "Purchases"}</th>
                 <th className="text-right">{bn ? "পরিমাণ" : "Qty"}</th>
@@ -268,7 +290,9 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
                     ? { mode: "detail", item_id: String(r.key), item: "" }
                     : mode === "party"
                       ? { mode: "detail", party_id: String(r.key), party: "" }
-                      : mode === "publisher"
+                      : mode === "user"
+                        ? { mode: "detail", user: String(r.key || "") }
+                        : mode === "publisher"
                         ? { mode: "item", pub: String(r.key || "") }
                         : { mode: "detail", from: String(r.key), to: String(r.key) };
                 return (
@@ -276,6 +300,7 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
                     <td className="text-gray-400">{i + 1}</td>
                     {mode === "item" && <td className="font-mono text-xs text-gray-500">{r.code}</td>}
                     {mode === "party" && <td className="text-xs text-gray-500">{r.code}</td>}
+                    {mode === "user" && <td className="font-mono text-xs text-gray-500">{r.code}</td>}
                     <td>
                       {mode === "day" ? (
                         fmtDate(String(r.key), lang)
@@ -316,7 +341,7 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
             </tbody>
             <tfoot>
               <tr className="font-bold [&_td]:border-t-2 [&_td]:px-3 [&_td]:py-2">
-                <td colSpan={mode === "item" || mode === "party" ? 4 : 3}>{bn ? "মোট" : "Total"}</td>
+                <td colSpan={mode === "item" || mode === "party" || mode === "user" ? 4 : 3}>{bn ? "মোট" : "Total"}</td>
                 <td className="text-right tabular-nums">{prettyQty(T.qty)}</td>
                 {!S && <td className="text-right tabular-nums">{T.qty ? fmt(T.amount / T.qty) : ""}</td>}
                 <td className="text-right tabular-nums">{fmt(T.amount)}</td>
