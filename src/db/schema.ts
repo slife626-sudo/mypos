@@ -168,6 +168,12 @@ export const itemCategories = pgTable(
     code: varchar("code", { length: 32 }),
     name: varchar("name", { length: 200 }).notNull(),
     nameBn: varchar("name_bn", { length: 200 }),
+    /** sql/categories-pro.sql */
+    slug: varchar("slug", { length: 150 }),
+    imageUrl: varchar("image_url", { length: 1000 }),
+    description: text("description"),
+    sortOrder: integer("sort_order").default(0).notNull(),
+    isFeatured: boolean("is_featured").default(false).notNull(),
     active: boolean("active").default(true).notNull(),
     ...timestamps(),
   },

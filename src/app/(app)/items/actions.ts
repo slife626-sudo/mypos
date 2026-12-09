@@ -21,6 +21,7 @@ import {
   stockMovements,
 } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
+import { loadCategoryTree } from "@/lib/categories";
 import { moneyStr, parseMoney } from "@/lib/amount";
 import { asBatch } from "@/lib/doc-actions";
 import { isDate, nextIds } from "@/lib/docs";
@@ -78,6 +79,22 @@ async function findOrCreate(kind: "author" | "publication" | "category", name: s
     .limit(1);
   if (hit) return Number(hit.id);
   const [row] = await db.insert(t).values({ name }).returning({ id: t.id });
+  return Number(row.id);
+}
+
+/** ক্যাটাগরি খোঁজা: পূর্ণ পথ ("বই › ইসলামী বই") → বাংলা নাম → ইংরেজি নাম; না পেলে নতুন (শেষ অংশটা নাম, আগের অংশ প্যারেন্ট হলে তার ভেতরে) */
+async function findCategory(tree: Awaited<ReturnType<typeof loadCategoryTree>>, text: string | null): Promise<number | null> {
+  if (!text) return null;
+  const k = (x: string | null | undefined) => (x ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+  const t = k(text);
+  const all = tree.list;
+  const hit = all.find((c) => k(c.path) === t) ?? all.find((c) => k(c.nameBn) === t) ?? all.find((c) => k(c.name) === t);
+  if (hit) return hit.id;
+  const parts = text.split("›").map((x) => x.trim()).filter(Boolean);
+  const leaf = parts.pop() ?? text.trim();
+  const parentPath = k(parts.join(" › "));
+  const parent = parentPath ? all.find((c) => k(c.path) === parentPath) : undefined;
+  const [row] = await db.insert(itemCategories).values({ name: leaf.slice(0, 200), nameBn: leaf.slice(0, 200), parentId: parent?.id ?? null }).returning({ id: itemCategories.id });
   return Number(row.id);
 }
 
@@ -145,15 +162,16 @@ export async function saveItem(_prev: SaveResult, fd: FormData): Promise<SaveRes
   }
 
   /* ───── নাম → আইডি (লেখক, প্রকাশনী, ক্যাটাগরি) ───── */
+  const catTree = await loadCategoryTree();
   const [categoryId, authorId, translatorId, editorId, publicationId] = await Promise.all([
-    findOrCreate("category", str(p.mainCategory, 200)),
+    findCategory(catTree, str(p.mainCategory, 400)),
     findOrCreate("author", str(p.author, 200)),
     findOrCreate("author", str(p.translator, 200)),
     findOrCreate("author", str(p.editor, 200)),
     findOrCreate("publication", str(p.publisher, 200)),
   ]);
-  const extraNames = [...new Set((Array.isArray(p.extraCategories) ? p.extraCategories : []).map((c) => str(c, 200)).filter(Boolean) as string[])].slice(0, 30);
-  const extraIds = [...new Set((await Promise.all(extraNames.map((n) => findOrCreate("category", n)))).filter((x): x is number => !!x && x !== categoryId))];
+  const extraNames = [...new Set((Array.isArray(p.extraCategories) ? p.extraCategories : []).map((c) => str(c, 400)).filter(Boolean) as string[])].slice(0, 30);
+  const extraIds = [...new Set((await Promise.all(extraNames.map((n) => findCategory(catTree, n)))).filter((x): x is number => !!x && x !== categoryId))];
   const tags = [...new Set((Array.isArray(p.tags) ? p.tags : []).map((t) => str(t, 150)).filter(Boolean) as string[])].slice(0, 60);
 
   // বিদ্যমান কোম্পানি/ওয়্যারহাউস/উপাদান আইটেম

@@ -15,18 +15,20 @@ import {
   warehouses,
 } from "@/db/schema";
 import { defaultTiers } from "@/lib/tiers";
+import { loadCategoryTree } from "@/lib/categories";
 import type { ItemFormData, ItemFormOptions, VariantData } from "./types";
 
 export async function loadOptions(): Promise<ItemFormOptions> {
-  const [cats, pers, pubs, cos, whs] = await Promise.all([
-    db.select({ name: itemCategories.name }).from(itemCategories).orderBy(asc(itemCategories.name)),
+  const [tree, pers, pubs, cos, whs] = await Promise.all([
+    loadCategoryTree(),
     db.select({ name: authors.name }).from(authors).orderBy(asc(authors.name)),
     db.select({ name: publications.name }).from(publications).orderBy(asc(publications.name)),
     db.select({ id: companies.id, name: companies.name }).from(companies).where(eq(companies.active, true)).orderBy(asc(companies.id)),
     db.select({ id: warehouses.id, name: warehouses.name }).from(warehouses).where(eq(warehouses.active, true)).orderBy(asc(warehouses.name)),
   ]);
   return {
-    categories: cats.map((c) => c.name),
+    // ক্যাটাগরি পূর্ণ পথে ("বই › ইসলামী বই › কুরআন") — একই নামের দুটো আলাদা বোঝা যায়
+    categories: tree.list.filter((c) => c.active).map((c) => c.path),
     persons: pers.map((p) => p.name),
     publishers: pubs.map((p) => p.name),
     companies: cos,
@@ -87,14 +89,14 @@ export async function loadItem(id: number): Promise<ItemFormData | null> {
   const [it] = await db.select().from(items).where(eq(items.id, id));
   if (!it) return null;
 
-  const [cat, pub, author, translator, editor, extra, tags, cos, reorder, vars, pkg] = await Promise.all([
-    it.categoryId ? db.select({ name: itemCategories.name }).from(itemCategories).where(eq(itemCategories.id, it.categoryId)) : [],
+  const [tree, pub, author, translator, editor, extra, tags, cos, reorder, vars, pkg] = await Promise.all([
+    loadCategoryTree(),
     it.publicationId ? db.select({ name: publications.name }).from(publications).where(eq(publications.id, it.publicationId)) : [],
     nameOf(it.authorId),
     nameOf(it.translatorId),
     nameOf(it.editorId),
     db
-      .select({ name: itemCategories.name })
+      .select({ id: itemCategories.id, name: itemCategories.name })
       .from(itemExtraCategories)
       .innerJoin(itemCategories, eq(itemCategories.id, itemExtraCategories.categoryId))
       .where(eq(itemExtraCategories.itemId, id)),
@@ -114,12 +116,12 @@ export async function loadItem(id: number): Promise<ItemFormData | null> {
     id,
     name: it.name,
     sku: it.sku,
-    mainCategory: cat[0]?.name ?? "",
+    mainCategory: it.categoryId ? (tree.byId.get(it.categoryId)?.path ?? "") : "",
     itemType: it.itemType === "service" ? "service" : "product",
     unit: it.unit,
     salePrice: String(Number(it.salePrice)),
     tiers: { ...defaultTiers(), ...(it.priceTiers ?? {}) },
-    extraCategories: extra.map((e) => e.name),
+    extraCategories: extra.map((e) => tree.byId.get(Number(e.id))?.path ?? e.name),
     tags: tags.map((t) => t.tag),
     author,
     publisher: pub[0]?.name ?? "",

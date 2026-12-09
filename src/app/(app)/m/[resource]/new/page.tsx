@@ -18,6 +18,7 @@ export default async function NewResource({
   if (!res) notFound();
   if (res.key === "authors" || res.key === "publications") redirect(`/catalog/${res.key}/new`);
   if (res.key === "items") redirect("/items/new"); // আইটেমের নিজস্ব পেইজ
+  if (res.key === "item-categories") redirect("/categories/new");
   if (res.key === "customers" || res.key === "suppliers") redirect(`/contacts/new?type=${res.key === "customers" ? "customer" : "supplier"}`);
   await requirePerm(`${res.key}.edit`);
   const { lang, t } = await getT();

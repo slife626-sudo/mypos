@@ -27,6 +27,7 @@ export default async function ResourceList({ params, searchParams }: Props) {
   if (!res) notFound();
   if (res.key === "authors" || res.key === "publications") redirect(`/catalog/${res.key}`);
   if (res.key === "items") redirect("/items"); // আইটেমের নিজস্ব পেইজ
+  if (res.key === "item-categories") redirect("/categories"); // ক্যাটাগরির গাছ
   if (res.key === "customers" || res.key === "suppliers") {
     const sp0 = await searchParams;
     redirect(`/contacts?type=${res.key === "customers" ? "customer" : "supplier"}${sp0.ok ? `&ok=${sp0.ok}` : ""}`);

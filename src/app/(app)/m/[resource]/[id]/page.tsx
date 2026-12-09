@@ -24,7 +24,9 @@ export default async function EditResource({
   const res = getResource(p.resource);
   const id = Number(p.id);
   if (!res || !Number.isInteger(id) || id <= 0) notFound();
+  if (res.key === "authors" || res.key === "publications") redirect(`/catalog/${res.key}/${id}`);
   if (res.key === "items") redirect(`/items/${id}`);
+  if (res.key === "item-categories") redirect(`/categories/${id}`);
   if ((res.key === "customers" || res.key === "suppliers") && !(await searchParams).err) redirect(`/contacts/edit?${res.key === "customers" ? "c" : "s"}=${id}`);
   await requirePerm(`${res.key}.edit`);
   const { lang, t } = await getT();
@@ -34,7 +36,7 @@ export default async function EditResource({
   if (!row) notFound();
   const bn = lang === "bn";
   const usage = await usageOf(res.key, id);
-  const canMerge = res.key === "authors" || res.key === "publications";
+  const canMerge = (["authors", "publications"] as string[]).includes(res.key);
   const others = canMerge
     ? (
         (await db.execute(sql`select id, case when name_bn is not null and name_bn <> '' and name_bn <> name then name_bn || ' (' || name || ')' else name end as name

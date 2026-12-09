@@ -75,7 +75,11 @@ export function itemWhere(p: ItemListParams, withStat = true): SQL {
   const aut = posInt(p.author_id);
   if (aut) conds.push(sql`i.author_id = ${aut}`);
   const cat = posInt(p.category_id);
-  if (cat) conds.push(sql`(i.category_id = ${cat} or exists (select 1 from item_extra_categories e where e.item_id = i.id and e.category_id = ${cat}))`);
+  // ক্যাটাগরি: তার সব সাব-ক্যাটাগরির বইসহ
+  if (cat) {
+    const sub = sql`(with recursive t(id) as (select ${cat}::int union all select c.id from item_categories c join t on c.parent_id = t.id) select id from t)`;
+    conds.push(sql`(i.category_id in ${sub} or exists (select 1 from item_extra_categories e where e.item_id = i.id and e.category_id in ${sub}))`);
+  }
   if (p.ecommerce === "1") conds.push(sql`i.is_ecommerce`);
   if (p.ecommerce === "0") conds.push(sql`not i.is_ecommerce`);
   if (p.look_inside === "1") conds.push(sql`coalesce(i.sample_pdf_url, '') <> ''`);

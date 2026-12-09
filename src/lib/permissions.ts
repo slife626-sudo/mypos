@@ -76,7 +76,7 @@ export const MENU: MenuGroup[] = [
       { href: "/config/roles", perm: "roles.manage", label: { en: "Roles & Functions", bn: "রোল ও ফাংশন" } },
       ...RESOURCES.filter((r) => r.menu === "config").map((r) => ({
         // লেখক ও প্রকাশনীর নিজস্ব পেইজ (ছবি, পরিচিতি, ডুপ্লিকেট মেলানো)
-        href: r.key === "authors" || r.key === "publications" ? `/catalog/${r.key}` : `/m/${r.key}`,
+        href: r.key === "authors" || r.key === "publications" ? `/catalog/${r.key}` : r.key === "item-categories" ? "/categories" : `/m/${r.key}`,
         perm: `${r.key}.view`,
         label: r.label,
       })),
