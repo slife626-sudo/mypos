@@ -71,7 +71,7 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
     return {
       key: l.id,
       name: it?.name ?? "",
-      sub: [it?.author, it?.publisher].filter(Boolean).join(" · ") || it?.sku,
+      sub: it?.publisher ?? null,
       remarks: l.remarks,
       qty: Number(l.qty),
       unit: it?.unit,

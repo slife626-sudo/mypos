@@ -1,9 +1,9 @@
 import { normShip } from "@/lib/shipping";
 import { draftShare } from "@/lib/share";
 import { notFound } from "next/navigation";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { companies, customers, saleDrafts, users } from "@/db/schema";
+import { companies, customers, items, saleDrafts, users } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { getT } from "@/lib/i18n";
 import { DRAFT_SOURCES } from "@/lib/draft-sources";
@@ -50,7 +50,19 @@ export default async function PrintDraft({ params, searchParams }: { params: Pro
   const total = Math.max(0, sub - disc + chg);
   const paid = Number(data.paid) || 0;
   const qtySum = lines.reduce((a, l) => a + l.q, 0);
-  const a4rows: A4Row[] = lines.map((l, i) => ({ key: i, name: l.name ?? "", sub: l.meta || l.barcode || l.sku, remarks: l.remarks, qty: l.q, unit: l.unit, price: l.p, disc: l.d }));
+  // A4-তে নামের নিচে শুধু প্রকাশনী (কোড নয়)
+  const skus = [...new Set(lines.map((l) => l.sku).filter((v): v is string => !!v))];
+  const pubBySku = new Map(
+    skus.length
+      ? (
+          await db
+            .select({ sku: items.sku, pub: sql<string | null>`(select coalesce(name_bn, name) from publications where id = ${items.publicationId})` })
+            .from(items)
+            .where(inArray(items.sku, skus))
+        ).map((r) => [r.sku, r.pub] as const)
+      : [],
+  );
+  const a4rows: A4Row[] = lines.map((l, i) => ({ key: i, name: l.name ?? "", sub: (l.sku && pubBySku.get(l.sku)) || null, remarks: l.remarks, qty: l.q, unit: l.unit, price: l.p, disc: l.d }));
 
   const BN = "০১২৩৪৫৬৭৮৯";
   const dig = (x: string) => (bn ? x.replace(/\d/g, (d) => BN[Number(d)]) : x);

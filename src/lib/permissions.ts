@@ -151,6 +151,7 @@ export const MENU: MenuGroup[] = [
       { href: "/reports/dues", perm: "reports.view", label: { en: "Dues (receivable / payable)", bn: "বাকি / দেনার তালিকা" } },
       { href: "/reports/cash-flow", perm: "reports.view", label: { en: "Cash Flow Statement", bn: "ক্যাশ ফ্লো স্টেটমেন্ট" } },
       { href: "/reports/sales", perm: "reports.view", label: { en: "Sales report", bn: "বিক্রয় রিপোর্ট" } },
+      { href: "/reports/purchases", perm: "reports.view", label: { en: "Purchase report", bn: "ক্রয় রিপোর্ট" } },
       { href: "/reports/loans", perm: "reports.view", label: { en: "Loans & advances", bn: "ঋণ ও অগ্রিমের হিসাব" } },
       { href: "/reports/trial-balance", perm: "reports.view", label: { en: "Trial Balance", bn: "ট্রায়াল ব্যালান্স" } },
       { href: "/reports/profit-loss", perm: "reports.view", label: { en: "Profit & Loss", bn: "লাভ-ক্ষতি" } },

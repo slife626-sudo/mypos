@@ -68,7 +68,7 @@ export default async function PrintPurchase({ params, searchParams }: { params: 
     return {
       key: l.id,
       name: it?.name ?? "",
-      sub: [it?.author, it?.publisher].filter(Boolean).join(" · ") || it?.sku,
+      sub: it?.publisher ?? null,
       remarks: l.remarks,
       qty: Number(l.qty),
       unit: it?.unit,
