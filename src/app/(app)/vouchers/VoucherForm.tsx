@@ -1,5 +1,6 @@
 "use client";
 
+import { scrollHi } from "@/lib/ui-keys";
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import type { ActionState } from "@/components/DocEditor";
 
@@ -210,7 +211,8 @@ export function VoucherForm({
                       choose(p.id);
                     }}
                     onMouseEnter={() => setHi(i)}
-                    className={`flex w-full justify-between gap-2 px-3 py-2 text-left ${i === hi ? "bg-blue-50" : ""}`}
+                    ref={i === hi ? scrollHi : undefined}
+                  className={`flex w-full justify-between gap-2 px-3 py-2 text-left ${i === hi ? "bg-blue-50" : ""}`}
                   >
                     <span className="truncate">
                       {p.name}

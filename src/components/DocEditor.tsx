@@ -1,5 +1,6 @@
 "use client";
 
+import { scrollHi } from "@/lib/ui-keys";
 import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import type { ItemHit } from "@/lib/item-hit";
 import { ContactForm } from "@/components/ContactForm";
@@ -369,6 +370,63 @@ export function DocEditor({
   };
 
   const blocked = shortLines.length > 0;
+
+  /* ───── কিবোর্ড শর্টকাট ─────
+   *  F2 বই খোঁজা · F3 কাস্টমার/সাপ্লায়ার · F4 পরিশোধ · F8 অতিরিক্ত ছাড় · F9 পেমেন্ট মাধ্যম · Ctrl+S সেভ
+   */
+  const formRef = useRef<HTMLFormElement>(null);
+  const canSaveRef = useRef(false);
+  canSaveRef.current = !pending && lines.length > 0 && !blocked;
+  useEffect(() => {
+    const focus = (id: string, select = true) => {
+      const el = document.getElementById(id) as HTMLInputElement | HTMLSelectElement | null;
+      if (!el) return;
+      el.focus();
+      if (select && el instanceof HTMLInputElement) el.select();
+      el.scrollIntoView({ block: "center", behavior: "smooth" });
+    };
+    const onKey = (e: KeyboardEvent) => {
+      // পপআপ (শিপিং/WhatsApp) খোলা থাকলে শর্টকাট নয়
+      if (document.querySelector(".fixed.inset-0")) return;
+      if (e.key === "F2") {
+        e.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+      } else if (e.key === "F3") {
+        e.preventDefault();
+        focus("party-search", false);
+      } else if (e.key === "F4") {
+        e.preventDefault();
+        focus("pay-paid");
+      } else if (e.key === "F8") {
+        e.preventDefault();
+        focus("pay-discount");
+      } else if (e.key === "F9") {
+        e.preventDefault();
+        focus("pay-method", false);
+      } else if ((e.ctrlKey || e.metaKey) && (e.key === "s" || e.key === "S")) {
+        e.preventDefault();
+        if (canSaveRef.current) formRef.current?.requestSubmit();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const keyHint = (
+    <p className="no-print hidden text-center text-[11px] leading-relaxed text-gray-500 xl:block">
+      ⌨{" "}
+      {(lang === "bn"
+        ? [["F2", "বই"], ["F3", mode === "sale" ? "কাস্টমার" : "সাপ্লায়ার"], ["F4", "পরিশোধ"], ["F8", "ছাড়"], ["F9", "মাধ্যম"], ["Ctrl+S", "সেভ"]]
+        : [["F2", "Item"], ["F3", mode === "sale" ? "Customer" : "Supplier"], ["F4", "Paid"], ["F8", "Discount"], ["F9", "Method"], ["Ctrl+S", "Save"]]
+      ).map(([k, l], i) => (
+        <span key={k} className="whitespace-nowrap">
+          {i > 0 && " · "}
+          <kbd className="rounded border border-gray-300 bg-white px-1 font-mono text-[10px] text-gray-700">{k}</kbd> {l}
+        </span>
+      ))}
+    </p>
+  );
   const saveBtn = (
     <div className={hasMoney ? "space-y-2" : "flex justify-end"}>
       {curDraft && <input type="hidden" name="draftId" value={curDraft} />}
@@ -393,6 +451,7 @@ export function DocEditor({
       <button disabled={pending || lines.length === 0 || blocked} className={`btn-primary py-2.5 text-base disabled:opacity-50 ${hasMoney ? "w-full justify-center" : "px-6"}`}>
         {pending ? t.saving : t.save}
       </button>
+      {hasMoney && keyHint}
       {saveDraft && lines.length > 0 && (
         <div className="grid grid-cols-2 gap-2 rounded-lg border border-dashed border-amber-300 bg-amber-50/50 p-2">
           <select value={draftSource || (blocked ? "stock" : "manual")} onChange={(e) => setDraftSource(e.target.value)} className="input py-1 text-sm" title={lang === "bn" ? "অর্ডারের উৎস" : "Order source"}>
@@ -434,7 +493,7 @@ export function DocEditor({
   );
 
   return (
-    <form action={formAction} className="space-y-4" onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT" && e.preventDefault()}>
+    <form ref={formRef} action={formAction} className="space-y-4" onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT" && e.preventDefault()}>
       <div className={hasMoney ? "grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]" : ""}>
       <div className="min-w-0 space-y-4">
       <input type="hidden" name="payload" value={payload} />
@@ -536,6 +595,7 @@ export function DocEditor({
                   type="button"
                   onMouseEnter={() => setHi(i)}
                   onClick={() => addItem(h)}
+                  ref={i === hi ? scrollHi : undefined}
                   className={`flex w-full items-center gap-3 px-4 py-2 text-left text-sm ${i === hi ? "bg-brand-light" : ""}`}
                 >
                   <span className="w-28 shrink-0 font-mono text-xs text-gray-500">{h.sku}</span>
@@ -694,6 +754,7 @@ export function DocEditor({
                   }}
                   inputMode="decimal"
                   aria-label={t.discount + " ৳"}
+                  id="pay-discount"
                   className="input w-28 pl-5 text-right tabular-nums"
                 />
               </div>
@@ -711,7 +772,7 @@ export function DocEditor({
           <Row label={t.grand} value={fmt(grand)} strong />
           <div className="flex items-center justify-between gap-4">
             <span>{t.method}</span>
-            <select value={method} onChange={(e) => setMethod(e.target.value)} className="input w-36">
+            <select id="pay-method" value={method} onChange={(e) => setMethod(e.target.value)} className="input w-36">
               {METHODS.map((m) => (
                 <option key={m.v} value={m.v}>{m[lang]}</option>
               ))}
@@ -725,6 +786,7 @@ export function DocEditor({
               </button>
               <input
                 value={paid}
+                id="pay-paid"
                 onChange={(e) => { setPaid(e.target.value); setPaidTouched(true); }}
                 inputMode="decimal"
                 className="input w-36 text-right tabular-nums"
@@ -875,8 +937,17 @@ function PartyPicker({
               value={open ? q : sel ? sel.name : q}
               onChange={(e) => onSearch(e.target.value)}
               onFocus={() => setQ("")}
+              id="party-search"
               onKeyDown={(e) => {
-                if (!open) return;
+                if (!open) {
+                  // বন্ধ তালিকায় ↓ চাপলে খুলবে
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setOpen(true);
+                    setHi(0);
+                  }
+                  return;
+                }
                 if (e.key === "ArrowDown") {
                   e.preventDefault();
                   setHi((h) => Math.min(h + 1, hits.length - 1));
@@ -915,6 +986,7 @@ function PartyPicker({
                     pick(p);
                   }}
                   onMouseEnter={() => setHi(i)}
+                  ref={i === hi ? scrollHi : undefined}
                   className={`flex w-full justify-between gap-2 px-3 py-2 text-left ${i === hi ? "bg-blue-50" : ""} ${p.id === partyId ? "font-semibold" : ""}`}
                 >
                   <span className="truncate">{p.name}</span>

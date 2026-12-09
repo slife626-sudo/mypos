@@ -2,6 +2,7 @@
 
 import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
+import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -27,7 +28,8 @@ export async function loginAction(formData: FormData) {
   const ok = await bcrypt.compare(password, u?.hash ?? getDummyHash());
   if (!u || !ok || !u.active) redirect("/login?e=1");
 
-  await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, u.id));
+  // শেষ লগইনের সময় লেখা পেছনে চলবে — লগইনকে অপেক্ষা করাবে না
+  after(() => db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, u.id)));
   await startSession(u.id);
   (await cookies()).set(LANG_COOKIE, u.lang === "en" ? "en" : "bn", { path: "/", maxAge: 365 * 86400 });
   redirect("/dashboard");

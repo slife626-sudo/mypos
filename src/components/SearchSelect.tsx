@@ -1,5 +1,6 @@
 "use client";
 
+import { scrollHi } from "@/lib/ui-keys";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 export type SelOpt = { id: number | string; name: string };
@@ -125,7 +126,8 @@ export function SearchSelect({
                   e.preventDefault();
                   pick(String(o.id));
                 }}
-                className={`cursor-pointer px-3 py-1.5 ${i === hi ? "bg-[#e9f2ff] text-[#0a58ca]" : ""} ${String(o.id) === value ? "font-semibold" : ""}`}
+                ref={i === hi ? scrollHi : undefined}
+                  className={`cursor-pointer px-3 py-1.5 ${i === hi ? "bg-[#e9f2ff] text-[#0a58ca]" : ""} ${String(o.id) === value ? "font-semibold" : ""}`}
               >
                 {o.name}
               </li>

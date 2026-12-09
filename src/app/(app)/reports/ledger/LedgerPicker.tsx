@@ -1,5 +1,6 @@
 "use client";
 
+import { scrollHi } from "@/lib/ui-keys";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 export type AcctOpt = { id: number; name: string; sysKey: string | null };
@@ -129,7 +130,8 @@ export function LedgerPicker({
                   choose(u);
                 }}
                 onMouseEnter={() => setHi(i)}
-                className={`block w-full px-3 py-1.5 text-left ${i === hi ? "bg-blue-50" : ""}`}
+                ref={i === hi ? scrollHi : undefined}
+                  className={`block w-full px-3 py-1.5 text-left ${i === hi ? "bg-blue-50" : ""}`}
               >
                 <span className="flex items-center gap-2 font-semibold">
                   {u.name}

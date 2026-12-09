@@ -1,5 +1,6 @@
 "use client";
 
+import { scrollHi } from "@/lib/ui-keys";
 import Link from "next/link";
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import type { ItemHit } from "@/lib/item-hit";
@@ -262,7 +263,8 @@ export function RequisitionEditor({
               {hits.length === 0 && <li className="px-4 py-2 text-sm text-gray-500">{bn ? "কিছু পাওয়া যায়নি" : "Nothing found"}</li>}
               {hits.map((h, i) => (
                 <li key={h.id}>
-                  <button type="button" onMouseEnter={() => setHi(i)} onClick={() => pick(h)} className={`flex w-full items-center gap-3 px-4 py-2 text-left text-sm ${i === hi ? "bg-teal-50" : ""}`}>
+                  <button type="button" onMouseEnter={() => setHi(i)} onClick={() => pick(h)} ref={i === hi ? scrollHi : undefined}
+                  className={`flex w-full items-center gap-3 px-4 py-2 text-left text-sm ${i === hi ? "bg-teal-50" : ""}`}>
                     <span className="w-24 shrink-0 font-mono text-xs text-gray-500">{h.sku}</span>
                     <span className="flex-1">
                       {h.name}

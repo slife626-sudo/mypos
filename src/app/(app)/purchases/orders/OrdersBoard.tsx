@@ -1,5 +1,6 @@
 "use client";
 
+import { scrollHi } from "@/lib/ui-keys";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -244,7 +245,8 @@ export function OrdersBoard({
                       choose(it);
                     }}
                     onMouseEnter={() => setHi(i)}
-                    className={`flex cursor-pointer justify-between gap-2 px-3 py-1.5 ${i === hi ? "bg-violet-50" : ""}`}
+                    ref={i === hi ? scrollHi : undefined}
+                  className={`flex cursor-pointer justify-between gap-2 px-3 py-1.5 ${i === hi ? "bg-violet-50" : ""}`}
                   >
                     <span className="min-w-0">
                       <span className="block truncate font-medium">{it.name}</span>

@@ -1,5 +1,6 @@
 "use client";
 
+import { scrollHi } from "@/lib/ui-keys";
 import Link from "next/link";
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import type { ItemHit } from "@/lib/item-hit";
@@ -462,7 +463,8 @@ export function TransferEditor({
                         pick(it);
                       }}
                       onMouseEnter={() => setHi(i)}
-                      className={`flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm ${i === hi ? "bg-blue-50" : ""}`}
+                      ref={i === hi ? scrollHi : undefined}
+                  className={`flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm ${i === hi ? "bg-blue-50" : ""}`}
                     >
                       <span className="min-w-0">
                         <span className="block truncate font-medium">{it.name}</span>

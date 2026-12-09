@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { scrollHi } from "@/lib/ui-keys";
 import { bs, Icon } from "@/components/bs";
 import type { ItemHit } from "@/lib/item-hit";
 import type { PkgLine } from "./types";
@@ -25,6 +26,7 @@ export function PackageCard({
   const [hits, setHits] = useState<ItemHit[]>([]);
   const [show, setShow] = useState(false);
   const [picked, setPicked] = useState<ItemHit | null>(null);
+  const [hi, setHi] = useState(0);
   const [qty, setQty] = useState("1");
   const searchRef = useRef<HTMLInputElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -42,6 +44,7 @@ export function PackageCard({
       const j = r.ok ? await r.json() : { items: [] };
       if (id === reqId.current) {
         setHits((j.items as ItemHit[]).filter((h) => h.id !== selfId).slice(0, 15));
+        setHi(0);
         setShow(true);
       }
     }, 200);
@@ -95,11 +98,20 @@ export function PackageCard({
                 setPicked(null);
               }}
               onKeyDown={(e) => {
-                if (e.key === "Enter") {
+                const listOpen = show && !picked && hits.length > 0;
+                if (e.key === "ArrowDown" && listOpen) {
                   e.preventDefault();
-                  if (!picked && hits[0]) {
-                    setPicked(hits[0]);
-                    setQ(hits[0].name);
+                  setHi((h) => Math.min(h + 1, hits.length - 1));
+                } else if (e.key === "ArrowUp" && listOpen) {
+                  e.preventDefault();
+                  setHi((h) => Math.max(h - 1, 0));
+                } else if (e.key === "Escape") setShow(false);
+                else if (e.key === "Enter") {
+                  e.preventDefault();
+                  const h = hits[hi] ?? hits[0];
+                  if (!picked && h) {
+                    setPicked(h);
+                    setQ(h.name);
                     setShow(false);
                   } else add();
                 }
@@ -111,16 +123,18 @@ export function PackageCard({
             {show && q.trim().length >= 2 && !picked && (
               <div className="absolute z-[1040] mt-0.5 max-h-[300px] w-full overflow-auto rounded-[.375rem] border border-[#dee2e6] bg-white shadow-sm">
                 {hits.length === 0 && <div className="px-3 py-1.5 text-sm text-[#6c757d]">কিছু পাওয়া যায়নি</div>}
-                {hits.map((h) => (
+                {hits.map((h, i) => (
                   <button
                     key={h.id}
                     type="button"
+                    ref={i === hi ? scrollHi : undefined}
+                    onMouseEnter={() => setHi(i)}
                     onClick={() => {
                       setPicked(h);
                       setQ(h.name);
                       setShow(false);
                     }}
-                    className="flex w-full justify-between gap-2 border-b border-[#eee] px-3 py-1 text-left text-sm hover:bg-[#f8f9fa]"
+                    className={`flex w-full justify-between gap-2 border-b border-[#eee] px-3 py-1 text-left text-sm ${i === hi ? "bg-[#e9f2ff]" : "hover:bg-[#f8f9fa]"}`}
                   >
                     <span>
                       {h.name} <span className="text-[#6c757d]">· {h.publisher ?? ""} [{h.sku}]</span>

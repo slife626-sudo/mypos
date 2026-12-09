@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { and, eq } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { roleFunctions, userRoles, users } from "@/db/schema";
 import { ALL_FUNCTION_CODES } from "./permissions";
@@ -35,23 +35,18 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const session = await verifySession((await cookies()).get(SESSION_COOKIE)?.value);
   if (!session) return null;
 
-  const [u] = await db
-    .select({ id: users.id, username: users.username, fullName: users.fullName, isSuperadmin: users.isSuperadmin })
-    .from(users)
-    .where(and(eq(users.id, session.uid), eq(users.active, true)));
-  if (!u) return null;
-
-  let perms: Set<string>;
-  if (u.isSuperadmin) {
-    perms = new Set(ALL_FUNCTION_CODES);
-  } else {
-    const rows = await db
-      .selectDistinct({ code: roleFunctions.functionCode })
-      .from(roleFunctions)
-      .innerJoin(userRoles, eq(userRoles.roleId, roleFunctions.roleId))
-      .where(eq(userRoles.userId, u.id));
-    perms = new Set(rows.map((r) => r.code));
-  }
+  // ইউজার ও তার পারমিশন এক প্রশ্নেই (প্রতি পেইজে একবার ডাটাবেসে যাওয়া কমে)
+  const res = await db.execute(sql`
+    select u.id, u.username, u.full_name as "fullName", u.is_superadmin as "isSuperadmin",
+           case when u.is_superadmin then '[]'::json
+                else (select coalesce(json_agg(distinct rf.function_code), '[]'::json) from ${roleFunctions} rf
+                      join ${userRoles} ur on ur.role_id = rf.role_id where ur.user_id = u.id) end as codes
+    from ${users} u
+    where u.id = ${session.uid} and u.active`);
+  const row = res.rows[0] as { id: number; username: string; fullName: string; isSuperadmin: boolean; codes: string[] | null } | undefined;
+  if (!row) return null;
+  const u = { id: Number(row.id), username: row.username, fullName: row.fullName, isSuperadmin: Boolean(row.isSuperadmin) };
+  const perms = new Set<string>(u.isSuperadmin ? ALL_FUNCTION_CODES : (row.codes ?? []));
   return { ...u, perms };
 });
 
