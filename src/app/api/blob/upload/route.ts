@@ -14,8 +14,12 @@ export async function POST(request: Request) {
       request,
       onBeforeGenerateToken: async (pathname) => {
         const user = await getCurrentUser();
-        if (!user || !user.perms.has("items.edit")) throw new Error("Not allowed");
-        if (!/^items\/[\w.\-]+$/.test(pathname)) throw new Error("Bad path");
+        // items/… = বইয়ের ফাইল · people/… = লেখকের ছবি / প্রকাশনীর লোগো
+        const forItems = /^items\/[\w.\-]+$/.test(pathname);
+        const forPeople = /^people\/[\w.\-]+$/.test(pathname);
+        if (!forItems && !forPeople) throw new Error("Bad path");
+        const ok = forItems ? user?.perms.has("items.edit") : user && (user.perms.has("authors.edit") || user.perms.has("publications.edit"));
+        if (!ok) throw new Error("Not allowed");
         return {
           allowedContentTypes: ["image/jpeg", "image/png", "image/webp", "application/pdf", "application/epub+zip"],
           maximumSizeInBytes: 200 * 1024 * 1024,

@@ -24,6 +24,7 @@ export default async function EditResource({
   const res = getResource(p.resource);
   const id = Number(p.id);
   if (!res || !Number.isInteger(id) || id <= 0) notFound();
+  if (res.key === "authors" || res.key === "publications") redirect(`/catalog/${res.key}/${id}`);
   if (res.key === "items") redirect(`/items/${id}`);
   if ((res.key === "customers" || res.key === "suppliers") && !(await searchParams).err) redirect(`/contacts/edit?${res.key === "customers" ? "c" : "s"}=${id}`);
   await requirePerm(`${res.key}.edit`);
@@ -58,7 +59,7 @@ export default async function EditResource({
       </div>
       <Flash
         ok={sp.ok === "merged" ? (bn ? "মিলিয়ে দেওয়া হয়েছে — আগেরটার সব বই এখন এটার নামে" : "Merged") : undefined}
-        err={sp.err === "inUse" ? undefined : sp.err === "mergeTarget" ? (bn ? "কোনটার সাথে মেলাবেন সেটা বাছুন" : "Pick a target") : errorText(sp.err, sp.f, res, lang, t)}
+        err={sp.err === "inUse" && usage.length > 0 ? undefined : sp.err === "inUse" ? (bn ? "এটা অন্য কোথাও ব্যবহার হচ্ছে, তাই মোছা যায়নি। মোছার বদলে Active টিক তুলে দিয়ে সেভ করুন।" : "In use elsewhere — untick Active instead.") : sp.err === "deleteFailed" ? (bn ? "মোছা যায়নি। এটা সম্ভবত কোনো লেনদেনে ব্যবহার হয়েছে — মোছার বদলে Active টিক তুলে দিয়ে সেভ করুন।" : "Couldn't delete — untick Active instead.") : sp.err === "mergeTarget" ? (bn ? "কোনটার সাথে মেলাবেন সেটা বাছুন" : "Pick a target") : errorText(sp.err, sp.f, res, lang, t)}
       />
       {usage.length > 0 && (
         <div className={`rounded-xl border p-4 text-sm ${sp.err === "inUse" ? "border-red-300 bg-red-50" : "border-amber-200 bg-amber-50"}`}>

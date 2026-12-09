@@ -25,6 +25,7 @@ export async function generateMetadata({ params }: Props) {
 export default async function ResourceList({ params, searchParams }: Props) {
   const res = getResource((await params).resource);
   if (!res) notFound();
+  if (res.key === "authors" || res.key === "publications") redirect(`/catalog/${res.key}`);
   if (res.key === "items") redirect("/items"); // আইটেমের নিজস্ব পেইজ
   if (res.key === "customers" || res.key === "suppliers") {
     const sp0 = await searchParams;
