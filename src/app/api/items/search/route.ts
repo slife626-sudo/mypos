@@ -39,7 +39,8 @@ export async function GET(req: NextRequest) {
     where i.active
       and (v.id is not null or i.barcode = ${q} or i.sku = ${q} or i.isbn = ${q}
            or i.name ilike ${like} or i.name_bn ilike ${like} or i.sku ilike ${like}
-           or exists (select 1 from item_variants v4 where v4.item_id = i.id and v4.description ilike ${like}))
+           -- বারকোডের বিবরণে মিল: একবারেই খুঁজে নেওয়া (প্রতিটা বইয়ের জন্য আলাদা খোঁজ নয় — তাতে ধীর হত)
+           or i.id in (select v4.item_id from item_variants v4 where v4.description ilike ${like}))
     order by (v.id is not null or i.barcode = ${q} or i.sku = ${q} or i.isbn = ${q}) desc nulls last, i.name
     limit 20
   `);
