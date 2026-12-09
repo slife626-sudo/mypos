@@ -10,6 +10,7 @@ import { partyOptionsWithBalance } from "@/lib/accounting";
 import { allowedWarehouses, itemInfo, itemVariantLists } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
 import { DocEditor } from "@/components/DocEditor";
+import { hitMeta } from "@/lib/item-hit";
 import { updatePurchase } from "../../actions";
 
 export const metadata = { title: "Edit purchase" };
@@ -77,6 +78,7 @@ export default async function EditPurchase({ params }: { params: Promise<{ id: s
               stock: null,
               barcode: l.barcode ?? it?.barcode ?? null,
               variants: vlist.get(l.itemId) ?? null,
+              meta: hitMeta({ publisher: it?.publisher, author: it?.author, vdesc: it?.vdesc, variants: vlist.get(l.itemId) }),
               mrp: Number(it?.salePrice ?? 0),
               cost: Number(it?.purchasePrice ?? 0),
               remarks: l.remarks ?? "",

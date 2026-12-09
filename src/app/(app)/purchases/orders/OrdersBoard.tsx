@@ -249,7 +249,10 @@ export function OrdersBoard({
                   className={`flex cursor-pointer justify-between gap-2 px-3 py-1.5 ${i === hi ? "bg-violet-50" : ""}`}
                   >
                     <span className="min-w-0">
-                      <span className="block truncate font-medium">{it.name}</span>
+                      <span className="block truncate font-medium">
+                        {it.name}
+                        {it.vdesc && <span className="ml-1.5 rounded bg-indigo-50 px-1.5 py-px text-xs font-medium text-indigo-700">{it.vdesc}</span>}
+                      </span>
                       <span className="block truncate text-xs text-gray-500">{[it.sku, it.publisher, it.author].filter(Boolean).join(" · ")}</span>
                     </span>
                     {it.stock !== null && <span className="shrink-0 text-xs text-gray-500">{bn ? "স্টক" : "Stock"}: {Number(it.stock)}</span>}

@@ -26,6 +26,8 @@ export async function GET(req: NextRequest) {
            i.sale_price as "salePrice", i.purchase_price as "purchasePrice", i.price_tiers as tiers,
            (select coalesce(name_bn, name) from publications where id = i.publication_id) as publisher,
            (select coalesce(name_bn, name) from authors where id = i.author_id) as author,
+           (select string_agg(distinct btrim(v3.description), ' / ') from item_variants v3
+             where v3.item_id = i.id and btrim(coalesce(v3.description, '')) <> '') as vdesc,
            ${hitStockCols(wh, sql`i.barcode`)}
     from items i where i.id in (${sql.join(ids.map((x) => sql`${x}`), sql`, `)})`);
   return NextResponse.json({ items: res.rows }, { headers: { "Cache-Control": "no-store" } });

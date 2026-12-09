@@ -2,7 +2,7 @@
 
 import { scrollHi } from "@/lib/ui-keys";
 import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
-import type { HitVariant, ItemHit } from "@/lib/item-hit";
+import { hitMeta, type HitVariant, type ItemHit } from "@/lib/item-hit";
 import { VariantPick } from "@/components/VariantPick";
 import { ContactForm } from "@/components/ContactForm";
 import { emptyContact, type ContactInput } from "@/lib/contact-types";
@@ -606,9 +606,13 @@ export function DocEditor({
                   className={`flex w-full items-center gap-3 px-4 py-2 text-left text-sm ${i === hi ? "bg-brand-light" : ""}`}
                 >
                   <span className="w-28 shrink-0 font-mono text-xs text-gray-500">{h.sku}</span>
-                  <span className="flex-1">
-                    {h.name}
-                    {h.nameBn && h.nameBn !== h.name ? <span className="text-gray-500"> · {h.nameBn}</span> : null}
+                  <span className="min-w-0 flex-1">
+                    <span className="block">
+                      {h.name}
+                      {h.nameBn && h.nameBn !== h.name ? <span className="text-gray-500"> · {h.nameBn}</span> : null}
+                      {h.vdesc && <span className="ml-1.5 rounded bg-indigo-50 px-1.5 py-px text-xs font-medium text-indigo-700">{h.vdesc}</span>}
+                    </span>
+                    {(h.publisher || h.author) && <span className="block truncate text-xs text-gray-500">{[h.publisher, h.author].filter(Boolean).join(" · ")}</span>}
                   </span>
                   <span className="w-24 text-right tabular-nums">{fmt(n(mode === "sale" ? h.salePrice : h.purchasePrice))}</span>
                   <span className={`w-20 text-right tabular-nums ${h.stock !== null && n(h.stock) <= 0 ? "text-red-600" : "text-gray-600"}`}>
@@ -1113,7 +1117,7 @@ function details(it: ItemHit): Pick<EditorLine, "barcode" | "variants" | "mrp" |
     variants: it.variants && it.variants.length > 1 ? it.variants : null,
     mrp: Number(it.salePrice) || 0,
     cost: Number(it.purchasePrice) || 0,
-    meta: [it.publisher, it.author].filter(Boolean).join(" - "),
+    meta: hitMeta(it),
     remarks: "",
   };
 }

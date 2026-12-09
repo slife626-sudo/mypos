@@ -70,7 +70,7 @@ export async function partyOptions(kind: "customer" | "supplier") {
 /** আইটেম আইডি → নাম/SKU/একক */
 export async function itemInfo(ids: number[]) {
   if (!ids.length)
-    return new Map<number, { sku: string; name: string; unit: string; barcode: string | null; salePrice: string; purchasePrice: string; author: string | null; publisher: string | null }>();
+    return new Map<number, { sku: string; name: string; unit: string; barcode: string | null; salePrice: string; purchasePrice: string; author: string | null; publisher: string | null; vdesc: string | null }>();
   const rows = await db
     .select({
       id: items.id,
@@ -82,6 +82,9 @@ export async function itemInfo(ids: number[]) {
       purchasePrice: items.purchasePrice,
       author: sql<string | null>`(select coalesce(name_bn, name) from authors where id = ${items.authorId})`,
       publisher: sql<string | null>`(select coalesce(name_bn, name) from publications where id = ${items.publicationId})`,
+      /** বারকোডের বিবরণ — শুধু একটাই বারকোড থাকলে (একাধিক হলে লাইনের বাছাইয়ে দেখায়) */
+      vdesc: sql<string | null>`(select btrim(v.description) from item_variants v where v.item_id = ${items.id} and btrim(coalesce(v.description, '')) <> ''
+                                  and (select count(*) from item_variants vv where vv.item_id = ${items.id}) = 1 limit 1)`,
     })
     .from(items)
     .where(inArray(items.id, [...new Set(ids)]));

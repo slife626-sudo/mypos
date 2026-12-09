@@ -137,7 +137,7 @@ export function PackageCard({
                     className={`flex w-full justify-between gap-2 border-b border-[#eee] px-3 py-1 text-left text-sm ${i === hi ? "bg-[#e9f2ff]" : "hover:bg-[#f8f9fa]"}`}
                   >
                     <span>
-                      {h.name} <span className="text-[#6c757d]">· {h.publisher ?? ""} [{h.sku}]</span>
+                      {h.name} {h.vdesc && <span className="ml-1.5 rounded bg-indigo-50 px-1.5 py-px text-xs font-medium text-indigo-700">{h.vdesc}</span>} <span className="text-[#6c757d]">· {h.publisher ?? ""} [{h.sku}]</span>
                     </span>
                     <span>৳ {fmt(Number(h.salePrice))}</span>
                   </button>

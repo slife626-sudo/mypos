@@ -3,7 +3,7 @@
 import { scrollHi } from "@/lib/ui-keys";
 import Link from "next/link";
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
-import type { ItemHit } from "@/lib/item-hit";
+import { hitMeta, type ItemHit } from "@/lib/item-hit";
 
 type Wh = { id: number; name: string };
 export type ReqLine = {
@@ -26,7 +26,7 @@ const n = (v: unknown) => {
   return Number.isFinite(x) ? x : 0;
 };
 const fq = (v: number) => (+v.toFixed(3)).toLocaleString("en-IN", { maximumFractionDigits: 3 });
-const metaOf = (it: ItemHit) => [it.sku, it.publisher, it.author].filter(Boolean).join(" · ");
+const metaOf = (it: ItemHit) => [it.sku, hitMeta(it, " · ")].filter(Boolean).join(" · ");
 
 export function RequisitionEditor({
   lang,
@@ -268,6 +268,7 @@ export function RequisitionEditor({
                     <span className="w-24 shrink-0 font-mono text-xs text-gray-500">{h.sku}</span>
                     <span className="flex-1">
                       {h.name}
+                      {h.vdesc && <span className="ml-1.5 rounded bg-indigo-50 px-1.5 py-px text-xs font-medium text-indigo-700">{h.vdesc}</span>}
                       <span className="text-xs text-gray-500"> {[h.publisher, h.author].filter(Boolean).join(" · ")}</span>
                     </span>
                     <span className="w-28 text-right text-xs text-gray-500">

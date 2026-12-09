@@ -11,6 +11,7 @@ import { partyOptionsWithBalance } from "@/lib/accounting";
 import { allowedWarehouses, docNo, itemInfo, itemVariantLists } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
 import { DocEditor } from "@/components/DocEditor";
+import { hitMeta } from "@/lib/item-hit";
 import { updateSale } from "../../actions";
 
 export default async function EditSale({ params }: { params: Promise<{ id: string }> }) {
@@ -84,6 +85,7 @@ export default async function EditSale({ params }: { params: Promise<{ id: strin
               stock: null,
               barcode: l.barcode ?? it?.barcode ?? null,
               variants: vlist.get(l.itemId) ?? null,
+              meta: hitMeta({ publisher: it?.publisher, author: it?.author, vdesc: it?.vdesc, variants: vlist.get(l.itemId) }),
               mrp: Number(it?.salePrice ?? 0),
               cost: Number(it?.purchasePrice ?? 0),
               remarks: l.remarks ?? "",

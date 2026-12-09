@@ -3,7 +3,7 @@
 import { scrollHi } from "@/lib/ui-keys";
 import Link from "next/link";
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
-import type { HitVariant, ItemHit } from "@/lib/item-hit";
+import { hitMeta, type HitVariant, type ItemHit } from "@/lib/item-hit";
 import { VariantPick } from "@/components/VariantPick";
 import type { ActionState } from "@/components/DocEditor";
 
@@ -130,7 +130,7 @@ const T = {
   },
 };
 
-const metaOf = (it: ItemHit) => [it.sku, it.publisher, it.author].filter(Boolean).join(" · ");
+const metaOf = (it: ItemHit) => [it.sku, hitMeta(it, " · ")].filter(Boolean).join(" · ");
 
 export function TransferEditor({
   lang,
@@ -478,8 +478,11 @@ export function TransferEditor({
                   className={`flex cursor-pointer items-center justify-between gap-3 px-3 py-2 text-sm ${i === hi ? "bg-blue-50" : ""}`}
                     >
                       <span className="min-w-0">
-                        <span className="block truncate font-medium">{it.name}</span>
-                        <span className="block truncate text-xs text-gray-500">{metaOf(it)}</span>
+                        <span className="block truncate font-medium">
+                          {it.name}
+                          {it.vdesc && <span className="ml-1.5 rounded bg-indigo-50 px-1.5 py-px text-xs font-medium text-indigo-700">{it.vdesc}</span>}
+                        </span>
+                        <span className="block truncate text-xs text-gray-500">{[it.sku, it.publisher, it.author].filter(Boolean).join(" · ")}</span>
                       </span>
                       <span className="shrink-0 text-right text-xs">
                         <span className="block text-gray-500">৳ {fmt(n(it.salePrice))}</span>

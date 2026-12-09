@@ -29,12 +29,17 @@ export async function GET(req: NextRequest) {
            coalesce(nullif(v.tiers, '{}'::jsonb), i.price_tiers) as tiers,
            (select coalesce(name_bn, name) from publications where id = i.publication_id) as publisher,
            (select coalesce(name_bn, name) from authors where id = i.author_id) as author,
+           -- বারকোডের বিবরণ: স্ক্যান করা বারকোডেরটা, না হলে সব বারকোডের বিবরণ (যেমন "পুরাতন দাম / নতুন দাম")
+           coalesce(nullif(btrim(v.description), ''),
+                    (select string_agg(distinct btrim(v3.description), ' / ') from item_variants v3
+                      where v3.item_id = i.id and btrim(coalesce(v3.description, '')) <> '')) as vdesc,
            ${hitStockCols(wh, sql`coalesce(v.barcode, i.barcode)`)}
     from items i
     left join item_variants v on v.item_id = i.id and v.barcode = ${q}
     where i.active
       and (v.id is not null or i.barcode = ${q} or i.sku = ${q} or i.isbn = ${q}
-           or i.name ilike ${like} or i.name_bn ilike ${like} or i.sku ilike ${like})
+           or i.name ilike ${like} or i.name_bn ilike ${like} or i.sku ilike ${like}
+           or exists (select 1 from item_variants v4 where v4.item_id = i.id and v4.description ilike ${like}))
     order by (v.id is not null or i.barcode = ${q} or i.sku = ${q} or i.isbn = ${q}) desc nulls last, i.name
     limit 20
   `);
