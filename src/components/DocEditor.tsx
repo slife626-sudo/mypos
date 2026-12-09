@@ -35,6 +35,8 @@ export type EditorLine = {
   discAuto?: boolean;
   /** হাতে দেওয়া ছাড় % (পরিমাণ বদলালেও % ঠিক থাকে) */
   pct?: string;
+  /** ছাড়ের পরের একক রেট হাতে দেওয়া হলে (ক্রয়ে শেষ কেনা দাম) — ছাড়ের টাকা এটা থেকে হুবহু হিসাব, % এর রাউন্ডিংয়ে পয়সার গরমিল হয় না */
+  rate?: string;
   /** কোন বারকোডের কপি (বিবরণের ঘরেও দেখায়) */
   barcode?: string | null;
   /** একই বইয়ের একাধিক বারকোড থাকলে তালিকা (প্রতিটার স্টকসহ) */
@@ -141,7 +143,7 @@ export function DocEditor({
   const [charge, setCharge] = useState(initial.serviceCharge ?? "0");
   const [paid, setPaid] = useState(initial.paid ?? "0");
   // বিক্রয়: ডিফল্ট বাকি (পরিশোধ ০); ক্রয়: আগের মতো পুরো পরিশোধ ধরে নেওয়া
-  const [paidTouched, setPaidTouched] = useState(mode === "sale" || Boolean(initial.paid && initial.lines.length));
+  const [paidTouched, setPaidTouched] = useState(mode === "sale" || mode === "purchase" || Boolean(initial.paid && initial.lines.length));
   const [method, setMethod] = useState(initial.paymentMethod ?? "cash");
   const [note, setNote] = useState(initial.note ?? "");
   const [ship, setShip] = useState<ShipInfo>(initial.ship ?? EMPTY_SHIP);
@@ -230,6 +232,7 @@ export function DocEditor({
         const m = { ...copy[i], qty: String(n(copy[i].qty) + 1), stock: it.stock };
         // ছাড় % থাকলে নতুন পরিমাণে ছাড়ের টাকা আবার হিসাব (না হলে রেট কমে যেত)
         if (m.tier && m.discAuto) m.discount = r2((n(m.qty) * n(m.price) * tierPct(m, m.tier)) / 100);
+        else if (m.rate !== undefined && m.rate.trim() !== "") m.discount = r2(n(m.qty) * Math.max(0, n(m.price) - n(m.rate)));
         else if (m.pct !== undefined && m.pct.trim() !== "") m.discount = r2((n(m.qty) * n(m.price) * n(m.pct)) / 100);
         copy[i] = m;
         return copy;
@@ -282,6 +285,7 @@ export function DocEditor({
         if (j !== i) return l;
         const m = { ...l, ...patch };
         if (m.tier && m.discAuto) return { ...m, discount: r2((n(m.qty) * n(m.price) * tierPct(m, m.tier)) / 100) };
+        if (m.rate !== undefined && m.rate.trim() !== "") return { ...m, discount: r2(n(m.qty) * Math.max(0, n(m.price) - n(m.rate))) };
         if (m.pct !== undefined && m.pct.trim() !== "") return { ...m, discount: r2((n(m.qty) * n(m.price) * n(m.pct)) / 100) };
         return m;
       }),
@@ -702,14 +706,14 @@ export function DocEditor({
                           </select>
                           <input
                             value={l.discount}
-                            onChange={(e) => setLine(i, { discount: e.target.value, discAuto: false })}
+                            onChange={(e) => setLine(i, { discount: e.target.value, discAuto: false, pct: undefined, rate: undefined })}
                             inputMode="decimal"
                             title={l.tier && !l.discAuto ? (lang === "bn" ? "হাতে বদলানো" : "Edited by hand") : undefined}
                             className={`input w-24 text-right tabular-nums ${l.tier && !l.discAuto ? "border-amber-400" : ""}`}
                           />
                         </div>
                       ) : (
-                        <input value={l.discount} onChange={(e) => setLine(i, { discount: e.target.value })} inputMode="decimal" className="input text-right tabular-nums" />
+                        <input value={l.discount} onChange={(e) => setLine(i, { discount: e.target.value, pct: undefined, rate: undefined })} inputMode="decimal" className="input text-right tabular-nums" />
                       )}
                     </td>
                   )}
@@ -1128,9 +1132,9 @@ function details(it: ItemHit): Pick<EditorLine, "barcode" | "variants" | "mrp" |
  * যেমন মুদ্রিত ৯৫০, শেষ ক্রয় ৪৫০ → দাম ৯৫০, ছাড় ৫২.৬৩%, রেট ৪৫০।
  * মুদ্রিত মূল্য না থাকলে বা ক্রয়মূল্যের চেয়ে কম হলে আগের মতো দাম = ক্রয়মূল্য, ছাড় ০।
  */
-function costAsDiscount(mrp: number, cost: number): { price: string; discount: string; pct: string } {
+function costAsDiscount(mrp: number, cost: number): { price: string; discount: string; pct: string; rate?: string } {
   if (!(mrp > 0) || !(cost >= 0) || cost >= mrp) return { price: String(cost > 0 ? cost : mrp > 0 ? mrp : 0), discount: "0", pct: "0" };
-  return { price: String(mrp), discount: r2(mrp - cost), pct: String(Math.round((1 - cost / mrp) * 1e6) / 1e4) };
+  return { price: String(mrp), discount: r2(mrp - cost), pct: String(Math.round((1 - cost / mrp) * 1e6) / 1e4), rate: String(cost) };
 }
 
 const pctOf = (l: EditorLine) => {
@@ -1280,8 +1284,8 @@ function MoneyLines({
                       const r = Number(v);
                       const price = Number(l.price);
                       if (!Number.isFinite(r) || v.trim() === "") return;
-                      if (r > price || price <= 0) setLine(i, { price: v, pct: "0", tier: "", discAuto: false });
-                      else setLine(i, { pct: String(Math.round((1 - r / price) * 1e6) / 1e4), tier: "", discAuto: false });
+                      if (r > price || price <= 0) setLine(i, { price: v, pct: "0", rate: undefined, tier: "", discAuto: false });
+                      else setLine(i, { pct: String(Math.round((1 - r / price) * 1e6) / 1e4), rate: v, tier: "", discAuto: false });
                     }}
                   />
                   {Number(l.discount) > 0 && <div className="mt-0.5 text-right text-[11px] text-gray-400 line-through">{fmtNum(Number(l.price))}</div>}
@@ -1296,7 +1300,7 @@ function MoneyLines({
                   <CalcInput
                     value={pctOf(l)}
                     className={`${inp} text-right ${l.tier && l.discAuto ? "border-blue-300 bg-blue-50" : ""}`}
-                    onValue={(v) => setLine(i, { pct: v, tier: "", discAuto: false })}
+                    onValue={(v) => setLine(i, { pct: v, rate: undefined, tier: "", discAuto: false })}
                   />
                   {l.tier && l.discAuto && (
                     <div className="mt-0.5 text-right text-[10px] text-blue-600">{TIERS.find((x) => x.key === l.tier)?.label}</div>
