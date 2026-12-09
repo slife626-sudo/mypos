@@ -54,8 +54,14 @@ export default async function NewPurchase({ searchParams }: { searchParams: Prom
         name: String(r.name),
         unit: String(r.unit),
         qty: String(Number(r.qty)),
-        price: String(Number(r.cost)),
-        discount: "0",
+        // দাম = মুদ্রিত মূল্য, শেষ ক্রয়মূল্য পর্যন্ত বাকিটা ছাড় (এডিটরে নতুন লাইনের মতোই)
+        ...(Number(r.mrp) > Number(r.cost) && Number(r.cost) >= 0
+          ? {
+              price: String(Number(r.mrp)),
+              discount: (Math.round((Number(r.mrp) - Number(r.cost)) * 100) / 100).toFixed(2).replace(/\.00$/, ""),
+              pct: String(Math.round((1 - Number(r.cost) / Number(r.mrp)) * 1e6) / 1e4),
+            }
+          : { price: String(Number(r.cost)), discount: "0" }),
         stock: String(r.stock),
         barcode: (r.barcode as string) ?? null,
         mrp: Number(r.mrp),
@@ -65,6 +71,9 @@ export default async function NewPurchase({ searchParams }: { searchParams: Prom
       });
     }
     lines = [...map.values()];
+    // একই বই কয়েকটা রিকুইজিশনে থাকলে পরিমাণ যোগ হয় — ছাড়ের টাকা পরিমাণ অনুযায়ী
+    for (const l of lines)
+      if (l.pct) l.discount = (Math.round(Number(l.qty) * Number(l.price) * Number(l.pct)) / 100).toFixed(2).replace(/\.00$/, "");
     // একাধিক বারকোডের বই: কোন বারকোডে কিনছেন তা বাছাইয়ের তালিকা
     const vl = await itemVariantLists(lines.map((l) => l.itemId), wh);
     for (const l of lines) {

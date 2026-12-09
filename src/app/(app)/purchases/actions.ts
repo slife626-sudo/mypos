@@ -29,8 +29,10 @@ export async function createPurchase(_prev: ActionState, fd: FormData): Promise<
   const parsed = await parseDocPayload(fd, "purchase", lang);
   if ("error" in parsed) return parsed;
   const d = parsed.doc;
-  if (!(await canUseWarehouse(user, d.warehouseId))) return { error: docMsg("whAccess", lang) };
-  if (!(await partyExists("supplier", d.partyId))) return { error: M.supplier[lang] };
+  // যাচাই আর স্টকের হিসাব একসাথে (দ্রুত সেভ)
+  const [whOk, partyOk, stock] = await Promise.all([canUseWarehouse(user, d.warehouseId), partyExists("supplier", d.partyId), purchaseStock(d)]);
+  if (!whOk) return { error: docMsg("whAccess", lang) };
+  if (!partyOk) return { error: M.supplier[lang] };
 
   const [id] = await nextIds("purchases");
   await db.batch(
@@ -50,7 +52,7 @@ export async function createPurchase(_prev: ActionState, fd: FormData): Promise<
         note: d.note,
         createdBy: user.id,
       }),
-      ...(await purchaseLineOps(id, d)),
+      ...purchaseLineOps(id, d, stock),
     ]),
   );
   // চাহিদা তালিকা থেকে এলে সেই সারিগুলো "কেনা হয়েছে"
@@ -64,16 +66,23 @@ export async function createPurchase(_prev: ActionState, fd: FormData): Promise<
 export async function updatePurchase(id: number, _prev: ActionState, fd: FormData): Promise<ActionState> {
   const user = await requirePerm("purchases.create");
   const { lang } = await getT();
-  const [cur] = await db.select().from(purchases).where(eq(purchases.id, id));
+  const [[cur], [r], parsed] = await Promise.all([
+    db.select().from(purchases).where(eq(purchases.id, id)),
+    db.select({ id: purchaseReturns.id }).from(purchaseReturns).where(eq(purchaseReturns.purchaseId, id)).limit(1),
+    parseDocPayload(fd, "purchase", lang),
+  ]);
   if (!cur || cur.status !== "posted") return { error: M.notFound[lang] };
-  const [r] = await db.select({ id: purchaseReturns.id }).from(purchaseReturns).where(eq(purchaseReturns.purchaseId, id)).limit(1);
   if (r) return { error: M.hasReturns[lang] };
-  if (!(await canUseWarehouse(user, cur.warehouseId))) return { error: docMsg("whAccess", lang) };
-  const parsed = await parseDocPayload(fd, "purchase", lang);
   if ("error" in parsed) return parsed;
   const d = parsed.doc;
-  if (!(await canUseWarehouse(user, d.warehouseId))) return { error: docMsg("whAccess", lang) };
-  if (!(await partyExists("supplier", d.partyId))) return { error: M.supplier[lang] };
+  const [whOld, whOk, partyOk, stock] = await Promise.all([
+    canUseWarehouse(user, cur.warehouseId),
+    canUseWarehouse(user, d.warehouseId),
+    partyExists("supplier", d.partyId),
+    purchaseStock(d),
+  ]);
+  if (!whOld || !whOk) return { error: docMsg("whAccess", lang) };
+  if (!partyOk) return { error: M.supplier[lang] };
   await db.batch(
     asBatch([
       db
@@ -95,7 +104,7 @@ export async function updatePurchase(id: number, _prev: ActionState, fd: FormDat
         .where(eq(purchases.id, id)),
       db.delete(stockMovements).where(and(eq(stockMovements.refType, "purchase"), eq(stockMovements.refId, id))),
       db.delete(purchaseLines).where(eq(purchaseLines.purchaseId, id)),
-      ...(await purchaseLineOps(id, d)),
+      ...purchaseLineOps(id, d, stock),
     ]),
   );
   revalidatePath("/purchases");
@@ -103,16 +112,26 @@ export async function updatePurchase(id: number, _prev: ActionState, fd: FormDat
   redirect(`/purchases/${id}?ok=saved`);
 }
 
-/** ক্রয়ের লাইন, স্টক ও আইটেমের ক্রয়মূল্য — নতুন ও এডিট দুই জায়গায় */
-async function purchaseLineOps(id: number, d: ParsedDoc): Promise<BatchItem<"pg">[]> {
-  // প্রতি এককের আসল খরচ = লাইনের মোট ÷ পরিমাণ, তারপর ইনভয়েসের ছাড় অনুপাতে
+/** প্রতি এককের আসল খরচ = লাইনের মোট ÷ পরিমাণ, তারপর ইনভয়েসের ছাড় অনুপাতে */
+function unitCosts(d: ParsedDoc): string[] {
   const subtotal = parseMoney(d.subtotal)!;
   // ডেলিভারি/সার্ভিস চার্জ স্টকের দামে নয়, আলাদা খরচের খাতে
   const total = parseMoney(d.total)! - parseMoney(d.serviceCharge)!;
-  const unitCost = d.lines.map((l) => {
+  return d.lines.map((l) => {
     const perUnit = ratio(l.lineTotalPaisa, 1000n, l.qtyMilli);
     return moneyStr(subtotal > 0n ? ratio(perUnit, total, subtotal) : perUnit);
   });
+}
+
+/** ক্রয়ের স্টক লাইন (প্যাকেজ হলে উপাদান) — যাচাইয়ের সাথে একসাথে আগেই বের করা */
+function purchaseStock(d: ParsedDoc) {
+  const unitCost = unitCosts(d);
+  return expandStock(d.lines.map((l, i) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, unitCost: unitCost[i], barcode: l.barcode })));
+}
+
+/** ক্রয়ের লাইন, স্টক ও আইটেমের ক্রয়মূল্য — নতুন ও এডিট দুই জায়গায় */
+function purchaseLineOps(id: number, d: ParsedDoc, stock: Awaited<ReturnType<typeof purchaseStock>>): BatchItem<"pg">[] {
+  const unitCost = unitCosts(d);
 
   const ops: BatchItem<"pg">[] = [
     db.insert(purchaseLines).values(
@@ -129,7 +148,7 @@ async function purchaseLineOps(id: number, d: ParsedDoc): Promise<BatchItem<"pg"
     ),
   ];
   const inRows = movementRows(
-    await expandStock(d.lines.map((l, i) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, unitCost: unitCost[i], barcode: l.barcode }))),
+    stock,
     d.warehouseId,
     1,
     "purchase",

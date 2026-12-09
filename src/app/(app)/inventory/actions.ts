@@ -25,9 +25,6 @@ export async function createTransfer(_prev: ActionState, fd: FormData): Promise<
   const { lang } = await getT();
   // রিকুইজিশন অনুযায়ী পাঠালে: যার কাছে চাওয়া সেই শাখার অনুমতি থাকলেই হবে (requisitions.approve)
   const reqId = Number(fd.get("reqId")) || 0;
-  const [req] = reqId ? await db.select().from(requisitions).where(eq(requisitions.id, reqId)) : [];
-  if (reqId && (!req || req.status !== "open")) return { error: lang === "bn" ? "রিকুইজিশনটি আর খোলা নেই" : "Requisition is not open" };
-  if (!user.perms.has("transfers.manage") && !(req && user.perms.has("requisitions.approve"))) return { error: docMsg("whAccess", lang) };
   const bn = lang === "bn";
   let p: { docDate?: unknown; from?: unknown; to?: unknown; note?: unknown; lines?: { itemId: unknown; qty: unknown; condition?: unknown; barcode?: unknown }[] };
   try {
@@ -39,10 +36,6 @@ export async function createTransfer(_prev: ActionState, fd: FormData): Promise<
   const from = Number(p.from), to = Number(p.to);
   if (!Number.isInteger(from) || from <= 0) return { error: docMsg("wh", lang) };
   if (!Number.isInteger(to) || to <= 0 || to === from) return { error: docMsg("toWh", lang) };
-  if (req) {
-    if (req.supplyWarehouseId !== from || req.reqWarehouseId !== to) return { error: lang === "bn" ? "রিকুইজিশনের শাখা মিলছে না" : "Warehouses don't match the requisition" };
-    if (!(await canUseWarehouse(user, from))) return { error: docMsg("whAccess", lang) };
-  } else if (!(await canUseWarehouse(user, from)) || !(await canUseWarehouse(user, to))) return { error: docMsg("whAccess", lang) };
 
   // একই বই (একই বারকোড) একাধিকবার থাকলে অবস্থা অনুযায়ী যোগ
   const merged = new Map<string, { itemId: number; qtyMilli: bigint; condition: "good" | "damaged"; barcode: string | null }>();
@@ -60,20 +53,37 @@ export async function createTransfer(_prev: ActionState, fd: FormData): Promise<
     merged.set(k, { itemId, qtyMilli: (cur?.qtyMilli ?? 0n) + q, condition, barcode });
   }
   const lines = [...merged.values()];
-  // বারকোড আইটেমের নিজের না হলে মূল বারকোড
-  const bcs = await normBarcodes(lines);
-  lines.forEach((l, i) => (l.barcode = bcs[i]));
   const ids = [...new Set(lines.map((l) => l.itemId))];
-  const found = await db
-    .select({ id: items.id, name: items.name, cost: items.purchasePrice, price: items.salePrice })
-    .from(items)
-    .where(and(inArray(items.id, ids), eq(items.active, true)));
+
+  // দ্রুত সেভ: রিকুইজিশন, শাখার অনুমতি, বারকোড আর বইয়ের তথ্য — সব একসাথে খোঁজা
+  const [reqRows, fromOk, toOk, bcs, found] = await Promise.all([
+    reqId ? db.select().from(requisitions).where(eq(requisitions.id, reqId)) : Promise.resolve([] as (typeof requisitions.$inferSelect)[]),
+    canUseWarehouse(user, from),
+    canUseWarehouse(user, to),
+    normBarcodes(lines),
+    db
+      .select({ id: items.id, name: items.name, cost: items.purchasePrice, price: items.salePrice })
+      .from(items)
+      .where(and(inArray(items.id, ids), eq(items.active, true))),
+  ]);
+  const req = reqRows[0];
+  if (reqId && (!req || req.status !== "open")) return { error: bn ? "রিকুইজিশনটি আর খোলা নেই" : "Requisition is not open" };
+  if (!user.perms.has("transfers.manage") && !(req && user.perms.has("requisitions.approve"))) return { error: docMsg("whAccess", lang) };
+  if (req) {
+    if (req.supplyWarehouseId !== from || req.reqWarehouseId !== to) return { error: bn ? "রিকুইজিশনের শাখা মিলছে না" : "Warehouses don't match the requisition" };
+    if (!fromOk) return { error: docMsg("whAccess", lang) };
+  } else if (!fromOk || !toOk) return { error: docMsg("whAccess", lang) };
+
+  // বারকোড আইটেমের নিজের না হলে মূল বারকোড
+  lines.forEach((l, i) => (l.barcode = bcs[i]));
   if (found.length !== ids.length) return { error: docMsg("item", lang) };
   const byId = new Map(found.map((f) => [f.id, f]));
 
-  // স্টক যাচাই (প্যাকেজ হলে উপাদানগুলো; বারকোড ধরে আলাদা)
-  const moved = await expandStock(lines.map((l) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, unitCost: String(byId.get(l.itemId)!.cost), barcode: l.barcode })));
-  const short = await stockShortages(lines, from);
+  // স্টক যাচাই (প্যাকেজ হলে উপাদানগুলো; বারকোড ধরে আলাদা) — দুটো একসাথে
+  const [moved, short] = await Promise.all([
+    expandStock(lines.map((l) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, unitCost: String(byId.get(l.itemId)!.cost), barcode: l.barcode }))),
+    stockShortages(lines, from),
+  ]);
   if (short.length) {
     const r = short[0];
     return {

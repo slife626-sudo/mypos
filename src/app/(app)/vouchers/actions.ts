@@ -53,7 +53,20 @@ async function readVoucher(fd: FormData, lang: "bn" | "en"): Promise<{ error: st
 
   // নগদ/ব্যাংক হিসাব ও খাত যাচাই
   const ids = [accountId, ...(counterId ? [counterId] : [])].filter((n) => Number.isInteger(n) && n > 0);
-  const accts = ids.length ? await db.select().from(accounts).where(and(inArray(accounts.id, ids), eq(accounts.active, true))) : [];
+  const dueId = Number(fd.get("installmentDueId")) || null;
+  const pt = meta.party === "customer" ? customers : suppliers;
+  // দ্রুত সেভ: খাত, পার্টি আর কিস্তি — তিনটা খোঁজ একসাথে
+  const [accts, partyRows, dueRows] = await Promise.all([
+    ids.length ? db.select().from(accounts).where(and(inArray(accounts.id, ids), eq(accounts.active, true))) : Promise.resolve([] as (typeof accounts.$inferSelect)[]),
+    meta.party && partyId ? db.select({ id: pt.id }).from(pt).where(eq(pt.id, partyId)) : Promise.resolve([] as { id: number }[]),
+    dueId && kind === "receive"
+      ? db
+          .select({ id: installmentDues.id, customerId: installmentPlans.customerId })
+          .from(installmentDues)
+          .innerJoin(installmentPlans, eq(installmentPlans.id, installmentDues.planId))
+          .where(eq(installmentDues.id, dueId))
+      : Promise.resolve([] as { id: number; customerId: number }[]),
+  ]);
   const acc = accts.find((a) => a.id === accountId);
   if (!meta.noAccount && (!acc || !acc.isCash)) return { error: M.account[lang] };
 
@@ -62,23 +75,12 @@ async function readVoucher(fd: FormData, lang: "bn" | "en"): Promise<{ error: st
     if (!c || !counterFits(meta.counter, c)) return { error: M.counter[lang] };
     if (kind === "transfer" && c.id === acc?.id) return { error: M.same[lang] };
   }
-  if (meta.party) {
-    const t = meta.party === "customer" ? customers : suppliers;
-    const [p] = partyId ? await db.select({ id: t.id }).from(t).where(eq(t.id, partyId)) : [];
-    if (!p) return { error: M.party[lang] };
-  }
+  if (meta.party && !partyRows[0]) return { error: M.party[lang] };
 
   // কিস্তি আদায় হলে সেই কিস্তি এই কাস্টমারের কিনা
   let installmentDueId: number | null = null;
-  const dueId = Number(fd.get("installmentDueId")) || null;
-  if (dueId && kind === "receive") {
-    const [d] = await db
-      .select({ id: installmentDues.id, customerId: installmentPlans.customerId })
-      .from(installmentDues)
-      .innerJoin(installmentPlans, eq(installmentPlans.id, installmentDues.planId))
-      .where(eq(installmentDues.id, dueId));
-    if (d && d.customerId === partyId) installmentDueId = d.id;
-  }
+  const due = dueRows[0];
+  if (due && due.customerId === partyId) installmentDueId = due.id;
 
   return {
     docDate,

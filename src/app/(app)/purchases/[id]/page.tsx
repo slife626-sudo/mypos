@@ -25,21 +25,22 @@ export default async function PurchaseView({
   const bn = lang === "bn";
   const sp = await searchParams;
 
-  const [row] = await db
+  // দ্রুত খোলার জন্য সব খোঁজ একসাথে
+  const [[row], lines, returns] = await Promise.all([
+    db
     .select({ p: purchases, supplier: suppliers.name, supplierPhone: suppliers.phone, warehouse: warehouses.name, createdBy: users.fullName })
     .from(purchases)
     .leftJoin(suppliers, eq(suppliers.id, purchases.supplierId))
     .innerJoin(warehouses, eq(warehouses.id, purchases.warehouseId))
     .leftJoin(users, eq(users.id, purchases.createdBy))
-    .where(eq(purchases.id, id));
-  if (!row) notFound();
-  const p = row.p;
-
-  const [lines, returns] = await Promise.all([
+    .where(eq(purchases.id, id)),
     db.select().from(purchaseLines).where(eq(purchaseLines.purchaseId, id)).orderBy(asc(purchaseLines.id)),
     db.select().from(purchaseReturns).where(eq(purchaseReturns.purchaseId, id)).orderBy(asc(purchaseReturns.id)),
   ]);
-  const info = await itemInfo(lines.map((l) => l.itemId));
+  if (!row) notFound();
+  const p = row.p;
+
+  const [info, share] = await Promise.all([itemInfo(lines.map((l) => l.itemId)), purchaseShare(id, lang)]);
   const due = Number(p.total) - Number(p.paid);
   const ok = { saved: bn ? "সেভ হয়েছে" : "Saved", returned: bn ? "ফেরত সেভ হয়েছে" : "Return saved" }[sp.ok ?? ""];
 
@@ -58,7 +59,7 @@ export default async function PurchaseView({
           <Flash ok={ok} />
         </div>
       )}
-      {p.status === "posted" && <PurchasePrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} share={await purchaseShare(id, lang)} />}
+      {p.status === "posted" && <PurchasePrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} share={share} />}
 
       <div className="card space-y-5">
         <div className="flex flex-wrap justify-between gap-4">

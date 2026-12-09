@@ -29,7 +29,9 @@ export default async function SaleView({
   const bn = lang === "bn";
   const sp = await searchParams;
 
-  const [row] = await db
+  // দ্রুত খোলার জন্য সব খোঁজ একসাথে
+  const [[row], lines, returns] = await Promise.all([
+    db
     .select({
       s: sales,
       customer: customers.name,
@@ -46,15 +48,14 @@ export default async function SaleView({
     .innerJoin(warehouses, eq(warehouses.id, sales.warehouseId))
     .innerJoin(companies, eq(companies.id, warehouses.companyId))
     .leftJoin(users, eq(users.id, sales.createdBy))
-    .where(eq(sales.id, id));
-  if (!row) notFound();
-  const s = row.s;
-
-  const [lines, returns] = await Promise.all([
+    .where(eq(sales.id, id)),
     db.select().from(saleLines).where(eq(saleLines.saleId, id)).orderBy(asc(saleLines.id)),
     db.select().from(saleReturns).where(eq(saleReturns.saleId, id)).orderBy(asc(saleReturns.id)),
   ]);
-  const info = await itemInfo(lines.map((l) => l.itemId));
+  if (!row) notFound();
+  const s = row.s;
+
+  const [info, share, methods] = await Promise.all([itemInfo(lines.map((l) => l.itemId)), saleShare(id, lang), payMethods(lang)]);
   const voided = s.status === "void";
   const editable = !voided && returns.length === 0;
   const due = Number(s.total) - Number(s.paid);
@@ -94,7 +95,7 @@ export default async function SaleView({
           <Flash ok={ok} err={err} />
         </div>
       )}
-      {!voided && <SalePrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} share={await saleShare(id, lang)} />}
+      {!voided && <SalePrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} share={share} />}
 
       <div className="card space-y-5">
         <div className="flex flex-wrap justify-between gap-4">
@@ -174,7 +175,7 @@ export default async function SaleView({
           {Number(s.discount) > 0 && <Line label={bn ? "ছাড়" : "Discount"} value={"− " + money(s.discount, lang)} />}
           {Number(s.serviceCharge) > 0 && <Line label={bn ? "সার্ভিস চার্জ" : "Service charge"} value={"+ " + money(s.serviceCharge, lang)} />}
           <Line label={bn ? "সর্বমোট" : "Total"} value={money(s.total, lang)} strong />
-          <Line label={`${bn ? "পরিশোধ" : "Paid"} (${((await payMethods(lang)).find((m) => m.v === s.paymentMethod)?.label ?? s.paymentMethod)})`} value={money(s.paid, lang)} />
+          <Line label={`${bn ? "পরিশোধ" : "Paid"} (${(methods.find((m) => m.v === s.paymentMethod)?.label ?? s.paymentMethod)})`} value={money(s.paid, lang)} />
           {due > 0 && <Line label={bn ? "বাকি" : "Due"} value={money(due, lang)} red />}
           {retTotal > 0 && <Line label={bn ? "ফেরত (মোট)" : "Returned (total)"} value={"− " + money(retTotal, lang)} />}
         </div>

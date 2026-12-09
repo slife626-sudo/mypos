@@ -29,7 +29,10 @@ const M = {
   },
 };
 
-async function lineAndStockOps(saleId: number, d: ParsedDoc): Promise<BatchItem<"pg">[]> {
+/** বিক্রির স্টক লাইন (প্যাকেজ হলে উপাদান) — যাচাইয়ের সাথে একসাথে আগেই বের করে রাখা যায় */
+const saleStock = (d: ParsedDoc) => expandStock(d.lines.map((l) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, unitCost: l.itemCost, barcode: l.barcode })));
+
+async function lineAndStockOps(saleId: number, d: ParsedDoc, pre?: Awaited<ReturnType<typeof saleStock>>): Promise<BatchItem<"pg">[]> {
   const ops: BatchItem<"pg">[] = [
     db.insert(saleLines).values(
       d.lines.map((l) => ({
@@ -47,7 +50,7 @@ async function lineAndStockOps(saleId: number, d: ParsedDoc): Promise<BatchItem<
     ),
   ];
   // প্যাকেজ হলে উপাদানগুলোর স্টক কমে, সার্ভিসের স্টক নেই
-  const stock = await expandStock(d.lines.map((l) => ({ itemId: l.itemId, qtyMilli: l.qtyMilli, unitCost: l.itemCost, barcode: l.barcode })));
+  const stock = pre ?? (await saleStock(d));
   const rows = movementRows(stock, d.warehouseId, -1, "sale", saleId, d.docDate);
   if (rows.length) ops.push(db.insert(stockMovements).values(rows));
   return ops;
@@ -59,9 +62,15 @@ export async function createSale(_prev: ActionState, fd: FormData): Promise<Acti
   const parsed = await parseDocPayload(fd, "sale", lang);
   if ("error" in parsed) return parsed;
   const d = parsed.doc;
-  if (!(await canUseWarehouse(user, d.warehouseId))) return { error: docMsg("whAccess", lang) };
-  if (!(await partyExists("customer", d.partyId))) return { error: M.customer[lang] };
-  const short = await stockShortages(d.lines, d.warehouseId);
+  // যাচাই আর স্টকের হিসাব একসাথে — একটার পর একটা করলে সেভ ধীর হয়
+  const [whOk, partyOk, short, stock] = await Promise.all([
+    canUseWarehouse(user, d.warehouseId),
+    partyExists("customer", d.partyId),
+    stockShortages(d.lines, d.warehouseId),
+    saleStock(d),
+  ]);
+  if (!whOk) return { error: docMsg("whAccess", lang) };
+  if (!partyOk) return { error: M.customer[lang] };
   if (short.length) return { error: shortMsg(short, lang) };
 
   const [id] = await nextIds("sales");
@@ -83,7 +92,7 @@ export async function createSale(_prev: ActionState, fd: FormData): Promise<Acti
         ...readShipForm(fd),
         createdBy: user.id,
       }),
-      ...(await lineAndStockOps(id, d)),
+      ...(await lineAndStockOps(id, d, stock)),
       // ড্রাফট থেকে এলে ড্রাফটটা মুছে যায়
       ...(draftId ? [db.delete(saleDrafts).where(eq(saleDrafts.id, draftId))] : []),
     ]),
@@ -167,17 +176,20 @@ async function loadEditable(id: number, lang: "bn" | "en") {
 export async function updateSale(id: number, _prev: ActionState, fd: FormData): Promise<ActionState> {
   const user = await requirePerm("sales.modify");
   const { lang } = await getT();
-  const cur = await loadEditable(id, lang);
+  const [cur, parsed] = await Promise.all([loadEditable(id, lang), parseDocPayload(fd, "sale", lang)]);
   if ("error" in cur) return { error: cur.error };
-  if (!(await canUseWarehouse(user, cur.sale.warehouseId))) return { error: docMsg("whAccess", lang) };
-
-  const parsed = await parseDocPayload(fd, "sale", lang);
   if ("error" in parsed) return parsed;
   const d = parsed.doc;
-  if (!(await canUseWarehouse(user, d.warehouseId))) return { error: docMsg("whAccess", lang) };
-  if (!(await partyExists("customer", d.partyId))) return { error: M.customer[lang] };
-  // এই ইনভয়েসের আগের স্টক-কমানো বাদ দিয়ে যাচাই
-  const short = await stockShortages(d.lines, d.warehouseId, { refType: "sale", refId: id });
+  // এই ইনভয়েসের আগের স্টক-কমানো বাদ দিয়ে যাচাই — সব একসাথে
+  const [whOld, whOk, partyOk, short, stock] = await Promise.all([
+    canUseWarehouse(user, cur.sale.warehouseId),
+    canUseWarehouse(user, d.warehouseId),
+    partyExists("customer", d.partyId),
+    stockShortages(d.lines, d.warehouseId, { refType: "sale", refId: id }),
+    saleStock(d),
+  ]);
+  if (!whOld || !whOk) return { error: docMsg("whAccess", lang) };
+  if (!partyOk) return { error: M.customer[lang] };
   if (short.length) return { error: shortMsg(short, lang) };
 
   await db.batch(
@@ -201,7 +213,7 @@ export async function updateSale(id: number, _prev: ActionState, fd: FormData): 
         .where(eq(sales.id, id)),
       db.delete(stockMovements).where(and(eq(stockMovements.refType, "sale"), eq(stockMovements.refId, id))),
       db.delete(saleLines).where(eq(saleLines.saleId, id)),
-      ...(await lineAndStockOps(id, d)),
+      ...(await lineAndStockOps(id, d, stock)),
     ]),
   );
   revalidatePath("/sales");
