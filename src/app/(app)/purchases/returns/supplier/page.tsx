@@ -1,3 +1,4 @@
+import { payMethods } from "@/lib/pay-methods";
 import Link from "next/link";
 import { asc, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -83,7 +84,7 @@ export default async function SupplierReturn({ searchParams }: { searchParams: P
         <h1 className="text-xl font-bold">{bn ? "সাপ্লায়ার ধরে ফেরত" : "Supplier return"}</h1>
         <Link href="/purchases/returns" className="ml-auto text-sm text-brand hover:underline">{bn ? "ক্রয় ফেরত তালিকা →" : "Returns list →"}</Link>
       </div>
-      <PartyReturnEditor
+      <PartyReturnEditor methods={await payMethods(lang)}
         key={sid}
         kind="supplier"
         lang={lang}

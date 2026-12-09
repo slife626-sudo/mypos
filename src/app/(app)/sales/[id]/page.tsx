@@ -1,3 +1,4 @@
+import { payMethods } from "@/lib/pay-methods";
 import { saleShare } from "@/lib/share";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -13,13 +14,6 @@ import { Flash } from "@/components/Flash";
 import { SalePrintActions } from "@/components/print/SalePrintActions";
 import { voidSale } from "../actions";
 
-const METHOD: Record<string, { bn: string; en: string }> = {
-  cash: { bn: "নগদ", en: "Cash" },
-  bkash: { bn: "বিকাশ", en: "bKash" },
-  nagad: { bn: "নগদ (মোবাইল)", en: "Nagad" },
-  bank: { bn: "ব্যাংক", en: "Bank" },
-  card: { bn: "কার্ড", en: "Card" },
-};
 
 export default async function SaleView({
   params,
@@ -180,7 +174,7 @@ export default async function SaleView({
           {Number(s.discount) > 0 && <Line label={bn ? "ছাড়" : "Discount"} value={"− " + money(s.discount, lang)} />}
           {Number(s.serviceCharge) > 0 && <Line label={bn ? "সার্ভিস চার্জ" : "Service charge"} value={"+ " + money(s.serviceCharge, lang)} />}
           <Line label={bn ? "সর্বমোট" : "Total"} value={money(s.total, lang)} strong />
-          <Line label={`${bn ? "পরিশোধ" : "Paid"} (${METHOD[s.paymentMethod]?.[lang] ?? s.paymentMethod})`} value={money(s.paid, lang)} />
+          <Line label={`${bn ? "পরিশোধ" : "Paid"} (${((await payMethods(lang)).find((m) => m.v === s.paymentMethod)?.label ?? s.paymentMethod)})`} value={money(s.paid, lang)} />
           {due > 0 && <Line label={bn ? "বাকি" : "Due"} value={money(due, lang)} red />}
           {retTotal > 0 && <Line label={bn ? "ফেরত (মোট)" : "Returned (total)"} value={"− " + money(retTotal, lang)} />}
         </div>

@@ -1,3 +1,4 @@
+import { payMethods } from "@/lib/pay-methods";
 import { shipFromRow } from "@/lib/shipping";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -52,7 +53,7 @@ export default async function EditSale({ params }: { params: Promise<{ id: strin
       <h1 className="text-xl font-bold">
         {bn ? "বিক্রয় পরিবর্তন" : "Modify sale"} — {docNo("S", id, s.legacyNo)}
       </h1>
-      <DocEditor
+      <DocEditor methods={await payMethods(lang)}
         mode="sale"
         lang={lang}
         action={updateSale.bind(null, id)}

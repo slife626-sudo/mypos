@@ -1,3 +1,4 @@
+import { payMethods } from "@/lib/pay-methods";
 import { normShip } from "@/lib/shipping";
 import Link from "next/link";
 import { eq, sql } from "drizzle-orm";
@@ -65,7 +66,7 @@ export default async function NewSale({ searchParams }: { searchParams: Promise<
         </Link>
       </div>
       {draftNote && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{draftNote}</p>}
-      <DocEditor
+      <DocEditor methods={await payMethods(lang)}
         key={draftId ?? "new"}
         mode="sale"
         lang={lang}

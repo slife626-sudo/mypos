@@ -1,3 +1,4 @@
+import { payMethods } from "@/lib/pay-methods";
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -12,13 +13,6 @@ import { saleShare } from "@/lib/share";
 
 export const metadata = { title: "Print invoice" };
 
-const METHOD: Record<string, { bn: string; en: string }> = {
-  cash: { bn: "নগদ", en: "Cash" },
-  bkash: { bn: "বিকাশ", en: "bKash" },
-  nagad: { bn: "নগদ (মোবাইল)", en: "Nagad" },
-  bank: { bn: "ব্যাংক", en: "Bank" },
-  card: { bn: "কার্ড", en: "Card" },
-};
 
 /**
  * বিক্রয়ের রিসিট / চালান প্রিন্ট (মেনু ছাড়া আলাদা পেইজ)
@@ -90,7 +84,7 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
   const addr = row.warehouseAddress || row.companyAddress;
   const phone = row.companyPhone;
   const voided = s.status === "void";
-  const method = METHOD[s.paymentMethod]?.[lang] ?? s.paymentMethod;
+  const method = ((await payMethods(lang)).find((m) => m.v === s.paymentMethod)?.label ?? s.paymentMethod);
   const customer = row.customer ?? (bn ? "নগদ কাস্টমার" : "Walk-in customer");
 
   const css = `

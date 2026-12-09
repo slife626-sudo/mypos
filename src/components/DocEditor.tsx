@@ -9,6 +9,7 @@ import { TIERS } from "@/lib/tiers";
 import { DRAFT_SOURCES } from "@/lib/draft-sources";
 import { EMPTY_SHIP, type ShipInfo } from "@/lib/shipping";
 import { ShipToggle } from "@/components/ShipFields";
+import { defaultPayMethods, type PayMethod } from "@/lib/pay-methods";
 
 export type DocMode = "sale" | "purchase" | "transfer" | "adjust";
 export type ActionState = { error?: string } | null;
@@ -90,13 +91,6 @@ const L = {
   },
 };
 
-const METHODS = [
-  { v: "cash", bn: "নগদ", en: "Cash" },
-  { v: "bkash", bn: "বিকাশ", en: "bKash" },
-  { v: "nagad", bn: "নগদ (মোবাইল)", en: "Nagad" },
-  { v: "bank", bn: "ব্যাংক", en: "Bank" },
-  { v: "card", bn: "কার্ড", en: "Card" },
-];
 
 const n = (s: string) => {
   const v = Number(String(s).replace(/,/g, ""));
@@ -107,6 +101,7 @@ const fmt = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2,
 export function DocEditor({
   mode,
   lang,
+  methods,
   action,
   warehouses,
   parties = [],
@@ -117,6 +112,8 @@ export function DocEditor({
 }: {
   mode: DocMode;
   lang: "bn" | "en";
+  /** মাধ্যমের নাম (হিসাবের খাত থেকে) */
+  methods?: PayMethod[];
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
   warehouses: Opt[];
   parties?: PartyOpt[];
@@ -773,8 +770,8 @@ export function DocEditor({
           <div className="flex items-center justify-between gap-4">
             <span>{t.method}</span>
             <select id="pay-method" value={method} onChange={(e) => setMethod(e.target.value)} className="input w-36">
-              {METHODS.map((m) => (
-                <option key={m.v} value={m.v}>{m[lang]}</option>
+              {(methods ?? defaultPayMethods(lang)).map((m) => (
+                <option key={m.v} value={m.v}>{m.label}</option>
               ))}
             </select>
           </div>

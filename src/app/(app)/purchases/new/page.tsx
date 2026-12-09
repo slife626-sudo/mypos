@@ -1,3 +1,4 @@
+import { payMethods } from "@/lib/pay-methods";
 import Link from "next/link";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -82,7 +83,7 @@ export default async function NewPurchase({ searchParams }: { searchParams: Prom
             : `${lines.length} items from ${usedIds.length} demand rows. Pick the supplier, match qty/cost/commission with the invoice and save.`}
         </p>
       )}
-      <DocEditor
+      <DocEditor methods={await payMethods(lang)}
         mode="purchase"
         lang={lang}
         action={createPurchase}

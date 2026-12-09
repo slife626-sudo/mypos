@@ -1,3 +1,4 @@
+import { payMethods } from "@/lib/pay-methods";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
@@ -46,7 +47,7 @@ export default async function EditPurchase({ params }: { params: Promise<{ id: s
       <h1 className="text-xl font-bold">
         {bn ? "ক্রয় পরিবর্তন" : "Modify purchase"} — <Link href={`/purchases/${id}`} className="text-brand hover:underline">{no}</Link>
       </h1>
-      <DocEditor
+      <DocEditor methods={await payMethods(lang)}
         mode="purchase"
         lang={lang}
         action={updatePurchase.bind(null, id)}

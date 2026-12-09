@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useActionState, useMemo, useState } from "react";
 import { SearchSelect } from "@/components/SearchSelect";
+import { defaultPayMethods, type PayMethod } from "@/lib/pay-methods";
 import type { ActionState } from "@/components/DocEditor";
 
 export type CrLine = { lineId: number; saleId: number; no: string; date: string; itemId: number; sku: string; name: string; qty: number; returned: number; unit: number };
@@ -13,13 +14,6 @@ const n = (s: string | undefined) => {
 };
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
 const fmt = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const METHODS = [
-  { v: "cash", bn: "নগদ", en: "Cash" },
-  { v: "bkash", bn: "বিকাশ", en: "bKash" },
-  { v: "nagad", bn: "নগদ (মোবাইল)", en: "Nagad" },
-  { v: "bank", bn: "ব্যাংক", en: "Bank" },
-  { v: "card", bn: "কার্ড", en: "Card" },
-];
 
 /**
  * কাস্টমার ধরে ফেরত: প্রতিটা বইয়ের মোট ফেরত পরিমাণ দিলে সবচেয়ে পুরনো ইনভয়েস থেকে ভাগ হয়;
@@ -28,6 +22,7 @@ const METHODS = [
 export function PartyReturnEditor({
   kind = "customer",
   lang,
+  methods,
   customers,
   customer,
   lines,
@@ -38,6 +33,7 @@ export function PartyReturnEditor({
 }: {
   kind?: "customer" | "supplier";
   lang: "bn" | "en";
+  methods?: PayMethod[];
   customers: { id: number; name: string; phone: string | null }[];
   customer: { id: number; name: string; phone: string | null } | null;
   lines: CrLine[];
@@ -267,8 +263,8 @@ export function PartyReturnEditor({
               <div className="flex items-center justify-between gap-3">
                 <span>{cust ? (bn ? "নগদ ফেরতের মাধ্যম" : "Refund via") : bn ? "টাকা যেভাবে পেলাম" : "Received via"}</span>
                 <select value={method} onChange={(e) => setMethod(e.target.value)} className="input w-36">
-                  {METHODS.map((m) => (
-                    <option key={m.v} value={m.v}>{m[lang]}</option>
+                  {(methods ?? defaultPayMethods(lang)).map((m) => (
+                    <option key={m.v} value={m.v}>{m.label}</option>
                   ))}
                 </select>
               </div>
