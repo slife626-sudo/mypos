@@ -143,8 +143,8 @@ export function BannerEditor({ initial, cats, action }: { initial: BannerValues;
             <input type="color" value={v.bgColor || "#134621"} onChange={(e) => set({ bgColor: e.target.value })} className="h-8 w-12 rounded border" />
           </div>
         </div>
-        <Img k="imageUrl" r={deskRef} label="ছবি — কম্পিউটারের জন্য" hint="চওড়া ছবি, যেমন ১৬০০×৪৬০। আপলোডের আগে নিজে থেকেই ছোট হয়।" />
-        <Img k="mobileImageUrl" r={mobRef} label="ছবি — মোবাইলের জন্য (ঐচ্ছিক)" hint="না দিলে মোবাইলেও উপরেরটা। যেমন ৮০০×৫০০।" />
+        {Img({ k: "imageUrl", r: deskRef, label: "ছবি — কম্পিউটারের জন্য", hint: "চওড়া ছবি, যেমন ১৬০০×৪৬০। আপলোডের আগে নিজে থেকেই ছোট হয়।" })}
+        {Img({ k: "mobileImageUrl", r: mobRef, label: "ছবি — মোবাইলের জন্য (ঐচ্ছিক)", hint: "না দিলে মোবাইলেও উপরেরটা। যেমন ৮০০×৫০০।" })}
       </div>
 
       <div className="card grid gap-3 md:grid-cols-2">

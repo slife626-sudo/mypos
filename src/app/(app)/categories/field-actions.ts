@@ -1,7 +1,7 @@
 "use server";
 
 import { and, eq, notInArray, sql } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { db } from "@/db";
 import { categoryFields, itemCategories } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
@@ -91,5 +91,6 @@ export async function saveCategoryFields(categoryId: number, _prev: State, fd: F
   ]);
   revalidatePath(`/categories/${categoryId}`);
   revalidatePath("/categories/fields");
+  revalidateTag("shop-catalog");
   return { ok: "ফিল্ড সেটআপ সেভ হয়েছে" };
 }

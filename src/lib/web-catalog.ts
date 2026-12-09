@@ -8,14 +8,23 @@ export type WebItem = {
   sku: string;
   name: string;
   nameBn: string | null;
+  /** অনলাইনে বিক্রির দাম (ছাড় বাদে) */
   price: number;
+  /** আসল দাম (কাটা দাগে দেখায়) */
+  mrp: number;
+  /** ছাড় % — আইটেমের "ecomm" দামের স্তর থেকে */
+  discount: number;
   image: string | null;
   author: string | null;
+  authorSlug: string | null;
   publisher: string | null;
+  publisherSlug: string | null;
   category: string | null;
   categorySlug: string | null;
   inStock: boolean;
   preorder: boolean;
+  /** সংস্করণ / ভ্যারিয়েন্ট কয়টা (২+ হলে কার্টে দেওয়ার সময় বাছতে হয়) */
+  variantCount: number;
   attributes: Record<string, unknown>;
 };
 
@@ -27,12 +36,18 @@ const STOCK = sql`coalesce((select sum(m.qty) from stock_movements m where m.ite
 const SOLD90 = sql`coalesce((select sum(sl.qty) from sale_lines sl join sales s on s.id = sl.sale_id
                              where sl.item_id = i.id and s.status = 'posted' and s.doc_date >= current_date - 90), 0)`;
 const PRE = sql`exists (select 1 from item_variants v where v.item_id = i.id and v.status = 'PRE-ORDER')`;
+/** অনলাইন ছাড় %: আইটেমের দামের স্তর "ecomm" (০–৯০) */
+export const DISC = sql`least(90, greatest(0, coalesce(case when (i.price_tiers ->> 'ecomm') ~ '^[0-9]+(\\.[0-9]+)?$' then (i.price_tiers ->> 'ecomm')::numeric end, 0)))`;
+export const ONLINE_PRICE = sql`round(i.sale_price - i.sale_price * ${DISC} / 100)`;
 
 const ORDER: Record<string, SQL> = {
   newest: sql`i.pin_new desc, i.pinned_at desc nulls last, i.created_at desc, i.id desc`,
   bestseller: sql`${SOLD90} desc, i.is_bestseller desc, i.id desc`,
-  price_asc: sql`i.sale_price asc, i.id`,
-  price_desc: sql`i.sale_price desc, i.id`,
+  popularity: sql`${SOLD90} desc, i.is_bestseller desc, i.id desc`,
+  price_asc: sql`${ONLINE_PRICE} asc, i.id`,
+  price_desc: sql`${ONLINE_PRICE} desc, i.id`,
+  price_low: sql`${ONLINE_PRICE} asc, i.id`,
+  price_high: sql`${ONLINE_PRICE} desc, i.id`,
   name: sql`coalesce(i.name_bn, i.name)`,
   random: sql`random()`,
 };
@@ -46,24 +61,34 @@ export type ItemQuery = {
   offset?: number;
   inStockOnly?: boolean;
   sectionId?: number;
-  /** ওয়েবসাইটের ফিল্টার: {"size":"XL"} — attributes-এর সাথে মিলবে */
-  attrs?: Record<string, string>;
+  /** ওয়েবসাইটের ফিল্টার: {"size":"XL"} বা {"size":["XL","L"]} — attributes-এর সাথে মিলবে */
+  attrs?: Record<string, string | string[]>;
   q?: string;
   /** লেখক / প্রকাশনীর পাতা */
   authorId?: number | null;
   publicationId?: number | null;
-  /** একাধিক ক্যাটাগরি (লেখকের পাতায় বিষয় দিয়ে ছাঁকা) — প্রতিটার সাবসহ */
+  /** একাধিক লেখক / প্রকাশনী (ফিল্টারের টিক) */
+  authorIds?: number[];
+  publicationIds?: number[];
+  /** একাধিক ক্যাটাগরি (বিষয় দিয়ে ছাঁকা) — প্রতিটার সাবসহ */
   categoryIds?: number[];
+  minPrice?: number;
+  maxPrice?: number;
+  /** এই আইটেমগুলো বাদ (যেমন বইয়ের পাতার "সম্পর্কিত বই"-এ বইটা নিজে) */
+  excludeIds?: number[];
 };
 
-/** ওয়েবসাইটে দেখানোর মতো বই (অনলাইনে দেখাবে টিক + সক্রিয়) */
-export async function webItems(o: ItemQuery): Promise<{ items: WebItem[]; total: number }> {
+const ids = (l?: number[]) => (l ?? []).filter((x) => Number.isInteger(x) && x > 0).slice(0, 50);
+const inList = (l: number[]) => sql`(${sql.join(l.map((x) => sql`${x}`), sql`, `)})`;
+
+/** ফিল্টার থেকে FROM / WHERE / ORDER — তালিকা আর ফিল্টারের সংখ্যা দুই জায়গাতেই লাগে */
+export function itemFilter(o: ItemQuery): { from: SQL; where: SQL; order: SQL } {
   const conds: SQL[] = [sql`i.active`, sql`i.is_ecommerce`];
   let order = ORDER[o.sortBy ?? "newest"] ?? ORDER.newest;
   let from = sql`items i`;
   if (o.source === "category" && o.categoryId) {
-    const ids = o.includeSub === false ? sql`(select ${o.categoryId}::int)` : subtreeSql(o.categoryId);
-    conds.push(sql`(i.category_id in ${ids} or exists (select 1 from item_extra_categories e where e.item_id = i.id and e.category_id in ${ids}))`);
+    const sub = o.includeSub === false ? sql`(select ${o.categoryId}::int)` : subtreeSql(o.categoryId);
+    conds.push(sql`(i.category_id in ${sub} or exists (select 1 from item_extra_categories e where e.item_id = i.id and e.category_id in ${sub}))`);
   } else if (o.source === "featured") conds.push(sql`i.is_featured`);
   else if (o.source === "preorder") conds.push(PRE);
   else if (o.source === "bestseller") {
@@ -76,7 +101,11 @@ export async function webItems(o: ItemQuery): Promise<{ items: WebItem[]; total:
   if (o.sortBy === "manual" && o.source !== "manual") order = ORDER.newest;
   if (o.authorId) conds.push(sql`(i.author_id = ${o.authorId} or i.translator_id = ${o.authorId} or i.editor_id = ${o.authorId})`);
   if (o.publicationId) conds.push(sql`i.publication_id = ${o.publicationId}`);
-  const cids = (o.categoryIds ?? []).filter((x) => Number.isInteger(x) && x > 0).slice(0, 20);
+  const aIds = ids(o.authorIds);
+  if (aIds.length) conds.push(sql`i.author_id in ${inList(aIds)}`);
+  const pIds = ids(o.publicationIds);
+  if (pIds.length) conds.push(sql`i.publication_id in ${inList(pIds)}`);
+  const cids = ids(o.categoryIds).slice(0, 20);
   if (cids.length)
     conds.push(
       sql`(${sql.join(
@@ -84,63 +113,169 @@ export async function webItems(o: ItemQuery): Promise<{ items: WebItem[]; total:
         sql` or `,
       )})`,
     );
+  if (o.minPrice && o.minPrice > 0) conds.push(sql`${ONLINE_PRICE} >= ${o.minPrice}`);
+  if (o.maxPrice && o.maxPrice > 0) conds.push(sql`${ONLINE_PRICE} <= ${o.maxPrice}`);
+  const ex = ids(o.excludeIds);
+  if (ex.length) conds.push(sql`i.id not in ${inList(ex)}`);
   if (o.inStockOnly) conds.push(sql`(${STOCK} > 0 or ${PRE})`);
-  for (const [k, v] of Object.entries(o.attrs ?? {}).slice(0, 10)) {
-    if (!/^[a-z0-9_]{1,50}$/.test(k) || !v) continue;
-    conds.push(sql`(i.attributes ->> ${k} = ${v} or (i.attributes -> ${k}) @> to_jsonb(${v}::text))`);
+  for (const [k, raw] of Object.entries(o.attrs ?? {}).slice(0, 10)) {
+    const vals = (Array.isArray(raw) ? raw : [raw]).map((x) => String(x).slice(0, 100)).filter(Boolean).slice(0, 20);
+    if (!/^[a-z0-9_]{1,50}$/.test(k) || !vals.length) continue;
+    conds.push(sql`(${sql.join(vals.map((v) => sql`(i.attributes ->> ${k} = ${v} or (i.attributes -> ${k}) @> to_jsonb(${v}::text))`), sql` or `)})`);
   }
   if (o.q?.trim()) {
     const like = `%${o.q.trim().replace(/[\\%_]/g, (c) => "\\" + c)}%`;
-    conds.push(sql`(i.name ilike ${like} or i.name_bn ilike ${like} or exists (select 1 from authors a where a.id = i.author_id and (a.name ilike ${like} or a.name_bn ilike ${like})))`);
+    conds.push(sql`(i.name ilike ${like} or i.name_bn ilike ${like} or i.sku ilike ${like} or i.isbn ilike ${like} or i.keywords ilike ${like}
+      or exists (select 1 from authors a where a.id = i.author_id and (a.name ilike ${like} or a.name_bn ilike ${like}))
+      or exists (select 1 from publications p2 where p2.id = i.publication_id and (p2.name ilike ${like} or p2.name_bn ilike ${like})))`);
   }
-  const where = sql.join(conds, sql` and `);
+  return { from, where: sql.join(conds, sql` and `), order };
+}
+
+const SELECT = sql`
+  i.id, i.sku, i.name, i.name_bn, i.sale_price::float as mrp, ${DISC}::float as discount, ${ONLINE_PRICE}::float as price, i.image_url as image,
+  coalesce(a.name_bn, a.name) as author, coalesce(nullif(a.slug, ''), a.id::text) as author_slug,
+  coalesce(p.name_bn, p.name) as publisher, coalesce(nullif(p.slug, ''), p.id::text) as publisher_slug,
+  coalesce(c.name_bn, c.name) as category, c.slug as category_slug,
+  (${STOCK} > 0) as in_stock, ${PRE} as preorder,
+  (select count(*) from item_variants v where v.item_id = i.id and v.status <> 'CLOSED')::int as variant_count,
+  i.attributes`;
+const JOINS = sql`
+  left join authors a on a.id = i.author_id
+  left join publications p on p.id = i.publication_id
+  left join item_categories c on c.id = i.category_id`;
+
+type Row = {
+  id: number;
+  sku: string;
+  name: string;
+  name_bn: string | null;
+  mrp: number;
+  discount: number;
+  price: number;
+  image: string | null;
+  author: string | null;
+  author_slug: string | null;
+  publisher: string | null;
+  publisher_slug: string | null;
+  category: string | null;
+  category_slug: string | null;
+  in_stock: boolean;
+  preorder: boolean;
+  variant_count: number;
+  attributes: Record<string, unknown> | null;
+};
+export const toWebItem = (r: Row): WebItem => ({
+  id: Number(r.id),
+  sku: r.sku,
+  name: r.name,
+  nameBn: r.name_bn,
+  price: Number(r.price),
+  mrp: Number(r.mrp),
+  discount: Math.round(Number(r.discount) || 0),
+  image: r.image,
+  author: r.author,
+  authorSlug: r.author ? r.author_slug : null,
+  publisher: r.publisher,
+  publisherSlug: r.publisher ? r.publisher_slug : null,
+  category: r.category,
+  categorySlug: r.category_slug,
+  inStock: r.in_stock,
+  preorder: r.preorder,
+  variantCount: Number(r.variant_count) || 0,
+  attributes: r.attributes ?? {},
+});
+
+/** ওয়েবসাইটে দেখানোর মতো বই (অনলাইনে দেখাবে টিক + সক্রিয়) */
+export async function webItems(o: ItemQuery): Promise<{ items: WebItem[]; total: number }> {
+  const { from, where, order } = itemFilter(o);
   const limit = Math.max(1, Math.min(100, o.limit ?? 12));
   const [rows, cnt] = await Promise.all([
-    db.execute(sql`
-      select i.id, i.sku, i.name, i.name_bn, i.sale_price::float as price, i.image_url as image,
-             coalesce(a.name_bn, a.name) as author, coalesce(p.name_bn, p.name) as publisher,
-             coalesce(c.name_bn, c.name) as category, c.slug as category_slug,
-             (${STOCK} > 0) as in_stock, ${PRE} as preorder, i.attributes
-      from ${from}
-      left join authors a on a.id = i.author_id
-      left join publications p on p.id = i.publication_id
-      left join item_categories c on c.id = i.category_id
-      where ${where}
-      order by ${order}
-      limit ${limit} offset ${Math.max(0, o.offset ?? 0)}`),
+    db.execute(sql`select ${SELECT} from ${from} ${JOINS} where ${where} order by ${order} limit ${limit} offset ${Math.max(0, o.offset ?? 0)}`),
     db.execute(sql`select count(*)::int as n from ${from} where ${where}`),
   ]);
-  type R = {
-    id: number;
-    sku: string;
-    name: string;
-    name_bn: string | null;
-    price: number;
-    image: string | null;
-    author: string | null;
-    publisher: string | null;
-    category: string | null;
-    category_slug: string | null;
-    in_stock: boolean;
-    preorder: boolean;
-    attributes: Record<string, unknown> | null;
-  };
-  return {
-    total: Number((cnt.rows[0] as { n: number }).n),
-    items: (rows.rows as R[]).map((r) => ({
-      id: Number(r.id),
-      sku: r.sku,
-      name: r.name,
-      nameBn: r.name_bn,
-      price: Number(r.price),
-      image: r.image,
-      author: r.author,
-      publisher: r.publisher,
-      category: r.category,
-      categorySlug: r.category_slug,
-      inStock: r.in_stock,
-      preorder: r.preorder,
-      attributes: r.attributes ?? {},
-    })),
-  };
+  return { total: Number((cnt.rows[0] as { n: number }).n), items: (rows.rows as Row[]).map(toWebItem) };
+}
+
+export type FacetOpt = { value: string; label: string; count: number };
+
+/**
+ * ফিল্টারের সংখ্যা: প্রতিটা ঘরের জন্য বাকি সব ফিল্টার রেখে নিজেরটা বাদ দিয়ে গোনা
+ * (তাই একটা লেখক টিক দিলেও অন্য লেখকেরা তালিকায় থাকে)।
+ * subOf: এই ক্যাটাগরির সরাসরি সাব-ক্যাটাগরি অনুযায়ী গোনা; না দিলে বইয়ের মূল ক্যাটাগরি অনুযায়ী।
+ */
+export async function webFacets(
+  o: ItemQuery,
+  opts: { subOf?: number | null; authors?: boolean; publishers?: boolean; categories?: boolean; attrKeys?: string[] },
+): Promise<{ categories: FacetOpt[]; authors: FacetOpt[]; publishers: FacetOpt[]; attrs: Record<string, FacetOpt[]>; minPrice: number; maxPrice: number }> {
+  const out = { categories: [] as FacetOpt[], authors: [] as FacetOpt[], publishers: [] as FacetOpt[], attrs: {} as Record<string, FacetOpt[]>, minPrice: 0, maxPrice: 0 };
+  type F = { value: string; label: string; count: number };
+  const conv = (r: { rows: unknown[] }) => (r.rows as F[]).map((x) => ({ value: String(x.value), label: String(x.label ?? x.value), count: Number(x.count) }));
+  const jobs: Promise<void>[] = [];
+  if (opts.categories) {
+    const f = itemFilter({ ...o, categoryIds: [] });
+    const catExpr = opts.subOf
+      ? sql`(select t.id from item_categories t where t.parent_id = ${opts.subOf} and (i.category_id in ${sql`(with recursive s(id) as (select t.id union all select c.id from item_categories c join s on c.parent_id = s.id) select id from s)`}) limit 1)`
+      : sql`i.category_id`;
+    jobs.push(
+      db
+        .execute(
+          sql`select x.cid::text as value, coalesce(c.name_bn, c.name) as label, x.n as count
+              from (select ${catExpr} as cid, count(*)::int as n from ${f.from} where ${f.where} group by 1) x
+              join item_categories c on c.id = x.cid where c.active and c.show_on_web order by x.n desc, label limit 60`,
+        )
+        .then((r) => void (out.categories = conv(r))),
+    );
+  }
+  if (opts.authors) {
+    const f = itemFilter({ ...o, authorIds: [] });
+    jobs.push(
+      db
+        .execute(
+          sql`select a.id::text as value, coalesce(a.name_bn, a.name) as label, count(*)::int as count
+              from ${f.from} join authors a on a.id = i.author_id where ${f.where} group by a.id, a.name_bn, a.name order by count desc, label limit 300`,
+        )
+        .then((r) => void (out.authors = conv(r))),
+    );
+  }
+  if (opts.publishers) {
+    const f = itemFilter({ ...o, publicationIds: [] });
+    jobs.push(
+      db
+        .execute(
+          sql`select p.id::text as value, coalesce(p.name_bn, p.name) as label, count(*)::int as count
+              from ${f.from} join publications p on p.id = i.publication_id where ${f.where} group by p.id, p.name_bn, p.name order by count desc, label limit 300`,
+        )
+        .then((r) => void (out.publishers = conv(r))),
+    );
+  }
+  for (const k of (opts.attrKeys ?? []).filter((x) => /^[a-z0-9_]{1,50}$/.test(x)).slice(0, 8)) {
+    const rest = { ...(o.attrs ?? {}) };
+    delete rest[k];
+    const f = itemFilter({ ...o, attrs: rest });
+    jobs.push(
+      db
+        .execute(
+          sql`select v as value, v as label, count(*)::int as count from (
+                select jsonb_array_elements_text(case jsonb_typeof(i.attributes -> ${k}) when 'array' then i.attributes -> ${k} else jsonb_build_array(i.attributes ->> ${k}) end) as v
+                from ${f.from} where ${f.where} and i.attributes ? ${k}) z
+              where v is not null and v <> '' group by v order by count desc, v limit 60`,
+        )
+        .then((r) => void (out.attrs[k] = conv(r))),
+    );
+  }
+  {
+    const f = itemFilter({ ...o, minPrice: 0, maxPrice: 0 });
+    jobs.push(
+      db
+        .execute(sql`select coalesce(min(${ONLINE_PRICE}), 0)::float as lo, coalesce(max(${ONLINE_PRICE}), 0)::float as hi from ${f.from} where ${f.where}`)
+        .then((r) => {
+          const x = r.rows[0] as { lo: number; hi: number } | undefined;
+          out.minPrice = Number(x?.lo ?? 0);
+          out.maxPrice = Number(x?.hi ?? 0);
+        }),
+    );
+  }
+  await Promise.all(jobs);
+  return out;
 }

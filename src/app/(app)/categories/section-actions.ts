@@ -1,7 +1,7 @@
 "use server";
 
 import { eq, sql } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { webSectionItems, webSections } from "@/db/schema";
@@ -92,6 +92,7 @@ export async function saveSection(id: number | null, _prev: State, fd: FormData)
     );
   }
   revalidatePath("/categories/sections");
+  revalidateTag("shop-home");
   redirect(`/categories/sections?ok=saved`);
 }
 
@@ -99,6 +100,7 @@ export async function deleteSection(id: number) {
   await requirePerm("item-categories.edit");
   await db.delete(webSections).where(eq(webSections.id, id));
   revalidatePath("/categories/sections");
+  revalidateTag("shop-home");
   redirect("/categories/sections?ok=deleted");
 }
 
@@ -114,10 +116,12 @@ export async function moveSection(id: number, dir: "up" | "down") {
   [sibs[i], sibs[j]] = [sibs[j], sibs[i]];
   await db.batch(asBatch(sibs.map((x, k) => db.update(webSections).set({ sortOrder: (k + 1) * 10 }).where(eq(webSections.id, x.id)))));
   revalidatePath("/categories/sections");
+  revalidateTag("shop-home");
 }
 
 export async function toggleSection(id: number, active: boolean) {
   await requirePerm("item-categories.edit");
   await db.update(webSections).set({ active, updatedAt: new Date() }).where(eq(webSections.id, id));
   revalidatePath("/categories/sections");
+  revalidateTag("shop-home");
 }

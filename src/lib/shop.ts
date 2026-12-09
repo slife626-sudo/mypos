@@ -1,0 +1,311 @@
+import { unstable_cache } from "next/cache";
+import { headers } from "next/headers";
+import { sql } from "drizzle-orm";
+import { db } from "@/db";
+import { ALL_BUILTIN, loadAllFields, type BuiltinKey, type FieldDef } from "./category-fields";
+import { DISC, ONLINE_PRICE, isItemSource } from "./web-catalog";
+import { sectionData, type SectionData, type SectionRow } from "./web-home";
+
+/** পাবলিক ওয়েবসাইটের (দোকানের) ডাটা — সব জায়গায় শুধু "অনলাইনে দেখাবে" টিক দেওয়া সক্রিয় জিনিস */
+
+/** দোকানের লিংকের শুরু: নিজের ডোমেইনে "" , ERP-র ভেতরে দেখলে "/shop" (middleware বলে দেয়) */
+export async function shopBase(): Promise<string> {
+  const h = await headers();
+  const b = h.get("x-shop-base");
+  return b === null ? "/shop" : b;
+}
+
+// ───────────────────────── সাইট সেটিং ─────────────────────────
+export type SiteSettings = {
+  name: string;
+  shortName: string;
+  tagline: string;
+  hotline: string;
+  whatsapp: string;
+  email: string;
+  address: string;
+  logoUrl: string;
+  facebook: string;
+  youtube: string;
+  footerAbout: string;
+  primaryColor: string;
+  accentColor: string;
+  freeShipNote: string;
+  /** ফুটারের লিংক: [{label, url}] */
+  footerLinks: { label: string; url: string }[];
+};
+export const DEFAULT_SITE: SiteSettings = {
+  name: "ওয়াহীদিয়া ইসলামিয়া লাইব্রেরী",
+  shortName: "ওয়াহীদিয়া",
+  tagline: "নির্ভরযোগ্য ইসলামী বইয়ের একমাত্র ঠিকানা",
+  hotline: "",
+  whatsapp: "",
+  email: "",
+  address: "",
+  logoUrl: "",
+  facebook: "",
+  youtube: "",
+  footerAbout: "",
+  primaryColor: "#134621",
+  accentColor: "#F26A30",
+  freeShipNote: "",
+  footerLinks: [
+    { label: "গোপনীয়তা নীতি", url: "/page/privacy-policy" },
+    { label: "সেবার শর্তাবলী", url: "/page/terms" },
+    { label: "যোগাযোগ", url: "/page/contact" },
+  ],
+};
+
+export const getSite = unstable_cache(
+  async (): Promise<SiteSettings> => {
+    try {
+      const r = await db.execute(sql`select value from site_settings where key = 'site' limit 1`);
+      const v = (r.rows[0] as { value: Partial<SiteSettings> } | undefined)?.value ?? {};
+      return { ...DEFAULT_SITE, ...v, footerLinks: Array.isArray(v.footerLinks) ? v.footerLinks : DEFAULT_SITE.footerLinks };
+    } catch {
+      return DEFAULT_SITE; // টেবিল এখনো না থাকলে
+    }
+  },
+  ["shop-site"],
+  { revalidate: 300, tags: ["shop-site"] },
+);
+
+// ───────────────────────── ক্যাটাগরি ─────────────────────────
+export type ShopCat = {
+  id: number;
+  parentId: number | null;
+  name: string;
+  slug: string;
+  image: string | null;
+  description: string | null;
+  seoTitle: string | null;
+  seoDescription: string | null;
+  featured: boolean;
+  inMenu: boolean;
+  builtin: BuiltinKey[] | null;
+};
+
+/** দেখানোর মতো সব ক্যাটাগরি (উপরের ধাপ লুকানো থাকলে নিচেরটাও লুকানো) + বাড়তি ফিল্ড — ৫ মিনিট ক্যাশ */
+export const shopCatalog = unstable_cache(
+  async (): Promise<{ cats: ShopCat[]; fields: FieldDef[] }> => {
+    const [r, fields] = await Promise.all([
+      db.execute(sql`
+        select id, parent_id, coalesce(nullif(name_bn, ''), name) as name, coalesce(nullif(slug, ''), id::text) as slug, image_url, description,
+               seo_title, seo_description, is_featured, show_in_menu, builtin_fields, active, show_on_web
+        from item_categories order by sort_order, coalesce(nullif(name_bn, ''), name)`),
+      loadAllFields(),
+    ]);
+    type R = {
+      id: number;
+      parent_id: number | null;
+      name: string;
+      slug: string;
+      image_url: string | null;
+      description: string | null;
+      seo_title: string | null;
+      seo_description: string | null;
+      is_featured: boolean;
+      show_in_menu: boolean;
+      builtin_fields: string[] | null;
+      active: boolean;
+      show_on_web: boolean;
+    };
+    const rows = r.rows as R[];
+    const byId = new Map(rows.map((x) => [Number(x.id), x]));
+    const ok = new Map<number, boolean>();
+    const vis = (id: number, depth = 0): boolean => {
+      if (ok.has(id)) return ok.get(id)!;
+      const x = byId.get(id);
+      const v = Boolean(x && x.active && x.show_on_web && depth < 30 && (x.parent_id === null || vis(Number(x.parent_id), depth + 1)));
+      ok.set(id, v);
+      return v;
+    };
+    const cats = rows
+      .filter((x) => vis(Number(x.id)))
+      .map((x) => ({
+        id: Number(x.id),
+        parentId: x.parent_id === null ? null : Number(x.parent_id),
+        name: x.name,
+        slug: x.slug,
+        image: x.image_url,
+        description: x.description,
+        seoTitle: x.seo_title,
+        seoDescription: x.seo_description,
+        featured: x.is_featured,
+        inMenu: x.show_in_menu,
+        builtin: Array.isArray(x.builtin_fields) ? (x.builtin_fields.filter((k) => (ALL_BUILTIN as string[]).includes(k)) as BuiltinKey[]) : null,
+      }));
+    return { cats, fields: fields.filter((f) => f.active) };
+  },
+  ["shop-catalog"],
+  { revalidate: 300, tags: ["shop-catalog"] },
+);
+
+export type CatIndex = {
+  cats: ShopCat[];
+  byId: Map<number, ShopCat>;
+  bySlug: Map<string, ShopCat>;
+  kids: (id: number | null) => ShopCat[];
+  chain: (id: number) => ShopCat[];
+  /** একটা ক্যাটাগরির কার্যকর সেটআপ: কোন বিল্ট-ইন ঘর, কোন বাড়তি ঘর (উপর থেকে উত্তরাধিকার) */
+  config: (id: number | null) => { builtin: BuiltinKey[]; fields: FieldDef[] };
+};
+
+export async function catIndex(): Promise<CatIndex> {
+  const { cats, fields } = await shopCatalog();
+  const byId = new Map(cats.map((c) => [c.id, c]));
+  const bySlug = new Map(cats.map((c) => [c.slug.toLowerCase(), c]));
+  const chain = (id: number) => {
+    const out: ShopCat[] = [];
+    for (let x = byId.get(id); x && out.length < 30; x = x.parentId === null ? undefined : byId.get(x.parentId)) out.unshift(x);
+    return out;
+  };
+  return {
+    cats,
+    byId,
+    bySlug,
+    kids: (id) => cats.filter((c) => c.parentId === id),
+    chain,
+    config: (id) => {
+      let builtin: BuiltinKey[] = ALL_BUILTIN;
+      const f = new Map<string, FieldDef>();
+      for (const c of id ? chain(id) : []) {
+        if (c.builtin) builtin = c.builtin;
+        for (const d of fields.filter((x) => x.categoryId === c.id)) f.set(d.key, d);
+      }
+      return { builtin, fields: [...f.values()].filter((d) => d.showOnWeb) };
+    },
+  };
+}
+
+// ───────────────────────── বইয়ের পাতা ─────────────────────────
+export type ProductVariant = { id: number; label: string; mrp: number; price: number; discount: number; status: string; inStock: boolean };
+export type Product = {
+  id: number;
+  sku: string;
+  name: string;
+  image: string | null;
+  mrp: number;
+  price: number;
+  discount: number;
+  inStock: boolean;
+  preorder: boolean;
+  description: string | null;
+  samplePdf: string | null;
+  categoryId: number | null;
+  author: { name: string; slug: string; bio: string | null; image: string | null } | null;
+  translator: { name: string; slug: string } | null;
+  editor: { name: string; slug: string } | null;
+  publisher: { id: number; name: string; slug: string; bio: string | null; image: string | null } | null;
+  specs: { language: string | null; binding: string | null; pageCount: number | null; country: string | null; pubYear: number | null; weightGm: number | null; isbn: string | null };
+  attributes: Record<string, unknown>;
+  variants: ProductVariant[];
+};
+
+export async function getProduct(id: number): Promise<Product | null> {
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const r = await db.execute(sql`
+    select i.id, i.sku, coalesce(nullif(i.name_bn, ''), i.name) as name, i.image_url, i.sale_price::float as mrp, ${DISC}::float as discount, ${ONLINE_PRICE}::float as price,
+           i.description, i.sample_pdf_url, i.category_id, i.publication_id, i.language, i.binding, i.page_count, i.country, i.pub_year, i.weight_gm, i.isbn, i.attributes,
+           coalesce((select sum(m.qty) from stock_movements m where m.item_id = i.id), 0) > 0 as in_stock,
+           exists (select 1 from item_variants v where v.item_id = i.id and v.status = 'PRE-ORDER') as preorder,
+           coalesce(a.name_bn, a.name) as a_name, coalesce(nullif(a.slug, ''), a.id::text) as a_slug, a.bio as a_bio, a.photo_url as a_img,
+           coalesce(t.name_bn, t.name) as t_name, coalesce(nullif(t.slug, ''), t.id::text) as t_slug,
+           coalesce(e.name_bn, e.name) as e_name, coalesce(nullif(e.slug, ''), e.id::text) as e_slug,
+           coalesce(p.name_bn, p.name) as p_name, coalesce(nullif(p.slug, ''), p.id::text) as p_slug, p.bio as p_bio, p.logo_url as p_img
+    from items i
+    left join authors a on a.id = i.author_id
+    left join authors t on t.id = i.translator_id
+    left join authors e on e.id = i.editor_id
+    left join publications p on p.id = i.publication_id
+    where i.id = ${id} and i.active and i.is_ecommerce`);
+  type R = Record<string, unknown>;
+  const x = r.rows[0] as R | undefined;
+  if (!x) return null;
+  const vr = await db.execute(sql`
+    select v.id, coalesce(nullif(v.description, ''), v.barcode) as label, v.price::float as mrp, v.status,
+           case when (v.tiers ->> 'ecomm') ~ '^[0-9]+(\\.[0-9]+)?$' then least(90, (v.tiers ->> 'ecomm')::numeric) end::float as disc,
+           coalesce((select sum(m.qty) from stock_movements m where m.item_id = v.item_id and m.barcode = v.barcode), 0) > 0 as in_stock
+    from item_variants v where v.item_id = ${id} and v.status <> 'CLOSED' order by v.id`);
+  type V = { id: number; label: string; mrp: number; status: string; disc: number | null; in_stock: boolean };
+  const itemDisc = Number(x.discount) || 0;
+  const variants = (vr.rows as V[]).map((v) => {
+    const d = v.disc === null ? itemDisc : Number(v.disc);
+    const mrp = Number(v.mrp) || Number(x.mrp);
+    return { id: Number(v.id), label: v.label, mrp, discount: Math.round(d), price: Math.round(mrp - (mrp * d) / 100), status: v.status, inStock: v.in_stock || v.status === "PRE-ORDER" };
+  });
+  const s = (k: string) => (x[k] === null || x[k] === undefined || x[k] === "" ? null : String(x[k]));
+  const n = (k: string) => (x[k] === null || x[k] === undefined ? null : Number(x[k]) || null);
+  return {
+    id: Number(x.id),
+    sku: String(x.sku),
+    name: String(x.name),
+    image: s("image_url"),
+    mrp: Number(x.mrp),
+    price: Number(x.price),
+    discount: Math.round(itemDisc),
+    inStock: Boolean(x.in_stock) || variants.some((v) => v.inStock),
+    preorder: Boolean(x.preorder),
+    description: s("description"),
+    samplePdf: s("sample_pdf_url"),
+    categoryId: n("category_id"),
+    author: x.a_name ? { name: String(x.a_name), slug: String(x.a_slug), bio: s("a_bio"), image: s("a_img") } : null,
+    translator: x.t_name ? { name: String(x.t_name), slug: String(x.t_slug) } : null,
+    editor: x.e_name ? { name: String(x.e_name), slug: String(x.e_slug) } : null,
+    publisher: x.p_name ? { id: Number(x.publication_id), name: String(x.p_name), slug: String(x.p_slug), bio: s("p_bio"), image: s("p_img") } : null,
+    specs: { language: s("language"), binding: s("binding"), pageCount: n("page_count"), country: s("country"), pubYear: n("pub_year"), weightGm: n("weight_gm"), isbn: s("isbn") },
+    attributes: (x.attributes as Record<string, unknown>) ?? {},
+    variants,
+  };
+}
+
+/** দাম লেখা: ৳ ১২০ নয়, ৳ 120 — আপনার এখনকার সাইটের মতো ইংরেজি অঙ্ক */
+export const tk = (n: number) => `৳ ${Math.round(n).toLocaleString("en-US")}`;
+
+// ───────────────────────── হোম / ক্যাটাগরি পাতার সেকশন ─────────────────────────
+export type ShopSection = { id: number; title: string; slug: string; source: string; moreUrl: string | null; data: SectionData };
+
+/** চালু সেকশনগুলো ডাটাসহ (হোমপেইজ বা একটা ক্যাটাগরি পাতার) — ৫ মিনিট ক্যাশ */
+export const shopSections = unstable_cache(
+  async (placement: string, categoryId: number | null): Promise<ShopSection[]> => {
+    const r = await db.execute(sql`
+      select s.*, c.slug as category_slug from web_sections s left join item_categories c on c.id = s.category_id
+      where s.active and s.placement = ${placement}
+        and (s.starts_on is null or s.starts_on <= (now() at time zone 'Asia/Dhaka')::date)
+        and (s.ends_on is null or s.ends_on >= (now() at time zone 'Asia/Dhaka')::date)
+        ${placement === "category" ? sql`and s.category_id = ${categoryId ?? 0}` : sql``}
+      order by s.sort_order, s.id`);
+    type S = SectionRow & { title_bn: string; slug: string; link_url: string | null; category_slug: string | null };
+    const MORE: Record<string, string> = { authors: "/authors", publishers: "/publishers", new: "/search?sort=newest", bestseller: "/search?sort=popularity" };
+    return Promise.all(
+      (r.rows as S[]).map(async (s) => ({
+        id: Number(s.id),
+        title: s.title_bn,
+        slug: s.slug,
+        source: s.source,
+        moreUrl:
+          s.link_url ||
+          (s.source === "category" && s.category_slug ? `/category/${s.category_slug}` : MORE[s.source] ?? (isItemSource(s.source) ? `/section/${s.slug}` : null)),
+        data: await sectionData(s),
+      })),
+    );
+  },
+  ["shop-sections"],
+  { revalidate: 300, tags: ["shop-home"] },
+);
+
+// ───────────────────────── আলাদা পাতা (গোপনীয়তা নীতি, শর্তাবলী…) ─────────────────────────
+export type SitePage = { slug: string; title: string; body: string };
+export const getPages = unstable_cache(
+  async (): Promise<SitePage[]> => {
+    try {
+      const r = await db.execute(sql`select value from site_settings where key = 'pages' limit 1`);
+      const v = (r.rows[0] as { value: SitePage[] } | undefined)?.value;
+      return Array.isArray(v) ? v.filter((p) => p && p.slug && p.title) : [];
+    } catch {
+      return [];
+    }
+  },
+  ["shop-pages"],
+  { revalidate: 300, tags: ["shop-site"] },
+);

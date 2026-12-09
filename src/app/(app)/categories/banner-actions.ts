@@ -1,7 +1,7 @@
 "use server";
 
 import { eq } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { webBanners } from "@/db/schema";
@@ -58,6 +58,7 @@ export async function saveBanner(id: number | null, _prev: State, fd: FormData):
     await db.insert(webBanners).values({ ...v, sortOrder: Math.max(0, ...all.map((x) => x.o)) + 10 });
   }
   revalidatePath("/categories/banners");
+  revalidateTag("shop-home");
   redirect("/categories/banners?ok=saved");
 }
 
@@ -65,6 +66,7 @@ export async function deleteBanner(id: number) {
   await requirePerm("item-categories.edit");
   await db.delete(webBanners).where(eq(webBanners.id, id));
   revalidatePath("/categories/banners");
+  revalidateTag("shop-home");
   redirect("/categories/banners?ok=deleted");
 }
 
@@ -84,10 +86,12 @@ export async function moveBanner(id: number, dir: "up" | "down") {
   [sibs[i], sibs[j]] = [sibs[j], sibs[i]];
   await db.batch(asBatch(sibs.map((x, k) => db.update(webBanners).set({ sortOrder: (k + 1) * 10 }).where(eq(webBanners.id, x.id)))));
   revalidatePath("/categories/banners");
+  revalidateTag("shop-home");
 }
 
 export async function toggleBanner(id: number, active: boolean) {
   await requirePerm("item-categories.edit");
   await db.update(webBanners).set({ active, updatedAt: new Date() }).where(eq(webBanners.id, id));
   revalidatePath("/categories/banners");
+  revalidateTag("shop-home");
 }

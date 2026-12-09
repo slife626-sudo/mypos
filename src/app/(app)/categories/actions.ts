@@ -1,7 +1,7 @@
 "use server";
 
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { itemCategories, itemExtraCategories, items } from "@/db/schema";
@@ -76,6 +76,7 @@ export async function saveCategory(id: number | null, _prev: State, fd: FormData
     return { error: "সেভ করা যায়নি" };
   }
   revalidatePath("/categories");
+  revalidateTag("shop-catalog"); revalidateTag("shop-home");
   redirect(p.again ? `/categories/new?parent=${parentId ?? ""}&ok=added` : `/categories/${newId}?ok=saved`);
 }
 
@@ -94,6 +95,7 @@ export async function deleteCategory(id: number) {
     redirect(`/categories/${id}?err=inUse`);
   }
   revalidatePath("/categories");
+  revalidateTag("shop-catalog"); revalidateTag("shop-home");
   redirect("/categories?ok=deleted");
 }
 
@@ -121,6 +123,7 @@ export async function mergeCategory(id: number, fd: FormData) {
     db.delete(itemCategories).where(eq(itemCategories.id, id)),
   ]);
   revalidatePath("/categories");
+  revalidateTag("shop-catalog"); revalidateTag("shop-home");
   redirect(`/categories/${target}?ok=merged`);
 }
 
@@ -138,6 +141,7 @@ export async function moveCategory(id: number, dir: "up" | "down") {
   // ১০, ২০, ৩০… নতুন করে
   await db.batch(asBatch(sibs.map((c, k) => db.update(itemCategories).set({ sortOrder: (k + 1) * 10 }).where(eq(itemCategories.id, c.id)))));
   revalidatePath("/categories");
+  revalidateTag("shop-catalog"); revalidateTag("shop-home");
 }
 
 /** সক্রিয় / নিষ্ক্রিয় এক ক্লিকে (সাব-ক্যাটাগরিগুলো সহ চাইলে) */
@@ -150,4 +154,5 @@ export async function toggleCategory(id: number, active: boolean, withChildren: 
   }
   await db.update(itemCategories).set({ active, updatedAt: new Date() }).where(inArray(itemCategories.id, ids));
   revalidatePath("/categories");
+  revalidateTag("shop-catalog"); revalidateTag("shop-home");
 }

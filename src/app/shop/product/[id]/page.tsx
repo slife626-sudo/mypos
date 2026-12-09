@@ -1,0 +1,239 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { webItems, type WebItem } from "@/lib/web-catalog";
+import { catIndex, getProduct, shopBase, tk } from "@/lib/shop";
+import { BookCard, Cover, SecHead } from "../../_c/BookCard";
+import { Crumb } from "../../_c/Header";
+import { InfoTabs, ProductBuy } from "../../_c/ProductBuy";
+import { Slider } from "../../_c/Slider";
+
+type P = { params: Promise<{ id: string }> };
+
+/** লেখা থেকে নিরাপদ HTML: আইটেমের বিবরণ সাধারণ লেখা হলে লাইন ভাঙা রাখি; HTML হলে স্ক্রিপ্ট/ইভেন্ট বাদ দিই */
+function safeHtml(s: string | null): string {
+  if (!s) return "";
+  const t = s.trim();
+  if (!/<[a-z][\s\S]*>/i.test(t))
+    return t
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .split(/\n{2,}/)
+      .map((p) => `<p>${p.replace(/\n/g, "<br>")}</p>`)
+      .join("");
+  return t
+    .replace(/<\s*(script|style|iframe|object|embed|form)[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
+    .replace(/<\s*(script|style|iframe|object|embed|form|input|button)[^>]*>/gi, "")
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/(href|src)\s*=\s*("|')\s*javascript:[^"']*\2/gi, "$1=\"#\"");
+}
+
+export async function generateMetadata({ params }: P): Promise<Metadata> {
+  const p = await getProduct(Number((await params).id));
+  if (!p) return {};
+  const desc = [p.author?.name, p.publisher?.name, tk(p.price)].filter(Boolean).join(" · ");
+  return { title: p.name, description: desc, openGraph: { title: p.name, description: desc, images: p.image ? [p.image] : undefined } };
+}
+
+const LBL: Record<string, [string, string]> = {
+  translator: ["translate", "অনুবাদক"],
+  editor: ["pencil", "সম্পাদক"],
+  pageCount: ["file-text", "পৃষ্ঠা সংখ্যা"],
+  language: ["translate", "ভাষা"],
+  binding: ["book", "বাইন্ডিং"],
+  country: ["globe", "দেশ"],
+  pubYear: ["calendar3", "প্রকাশকাল"],
+  weightGm: ["box", "ওজন"],
+};
+
+/** বইয়ের পাতা — কোন তথ্য দেখাবে তা ক্যাটাগরির ফিল্ড সেটআপ অনুযায়ী (বই, স্টেশনারী, কাগজ আলাদা) */
+export default async function ProductPage({ params }: P) {
+  const [{ id }, base, idx] = await Promise.all([params, shopBase(), catIndex()]);
+  const p = await getProduct(Number(id));
+  if (!p) notFound();
+  const cat = p.categoryId ? idx.byId.get(p.categoryId) ?? null : null;
+  const cfg = idx.config(cat?.id ?? null);
+  const on = (k: string) => (cfg.builtin as string[]).includes(k);
+  const isBook = on("author") || on("publisher");
+  const chain = cat ? idx.chain(cat.id) : [];
+  const none = Promise.resolve({ items: [] as WebItem[], total: 0 });
+  const [rel, more] = await Promise.all([
+    cat ? webItems({ source: "category", categoryId: cat.id, excludeIds: [p.id], limit: 3, sortBy: "popularity" }) : none,
+    p.publisher ? webItems({ source: "all", publicationId: p.publisher.id, excludeIds: [p.id], limit: 12 }) : none,
+  ]);
+
+  const specs: [string, string, string][] = [];
+  if (on("translator") && p.translator) specs.push(["translator", p.translator.name, `/author/${p.translator.slug}`]);
+  if (on("editor") && p.editor) specs.push(["editor", p.editor.name, `/author/${p.editor.slug}`]);
+  const sv: Record<string, string | null> = {
+    pageCount: p.specs.pageCount ? `${p.specs.pageCount} পৃষ্ঠা` : null,
+    language: p.specs.language,
+    binding: p.specs.binding,
+    country: p.specs.country,
+    pubYear: p.specs.pubYear ? String(p.specs.pubYear) : null,
+    weightGm: p.specs.weightGm ? `${p.specs.weightGm} গ্রাম` : null,
+  };
+  for (const k of ["pageCount", "language", "binding", "country", "pubYear", "weightGm"]) if (on(k) && sv[k]) specs.push([k, sv[k]!, ""]);
+  const extra = cfg.fields
+    .map((f) => {
+      const v = p.attributes[f.key];
+      const txt = Array.isArray(v) ? v.join(", ") : typeof v === "boolean" ? (v ? "হ্যাঁ" : "না") : v === null || v === undefined ? "" : String(v);
+      return txt ? { label: f.labelBn, value: f.unit ? `${txt} ${f.unit}` : txt } : null;
+    })
+    .filter((x): x is { label: string; value: string } => x !== null);
+
+  const tabs = [
+    { key: "intro", label: isBook ? "বইয়ের পরিচিতি" : "পণ্যের বিবরণ", html: safeHtml(p.description) || "<p>বিবরণ শীঘ্রই যোগ হবে।</p>" },
+    ...(p.author?.bio ? [{ key: "au", label: "লেখক", html: `<p><b>${esc(p.author.name)}</b></p>${safeHtml(p.author.bio)}` }] : []),
+    ...(p.publisher?.bio && on("publisher") ? [{ key: "pu", label: "প্রকাশনী", html: `<p><b>${esc(p.publisher.name)}</b></p>${safeHtml(p.publisher.bio)}` }] : []),
+  ];
+  const ld = {
+    "@context": "https://schema.org",
+    "@type": isBook ? "Book" : "Product",
+    name: p.name,
+    image: p.image ?? undefined,
+    ...(isBook && p.author ? { author: { "@type": "Person", name: p.author.name } } : {}),
+    ...(p.specs.isbn ? { isbn: p.specs.isbn } : {}),
+    offers: { "@type": "Offer", price: p.price, priceCurrency: "BDT", availability: p.inStock ? "https://schema.org/InStock" : "https://schema.org/OutOfStock" },
+  };
+
+  return (
+    <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, "\\u003c") }} />
+      <Crumb base={base} items={[["বইসমূহ", ""], ...(cat ? [[cat.name, `/category/${cat.slug}`] as [string, string]] : []), [p.name, null]]} />
+      <div className="sc">
+        <div className="pd">
+          <div className="pdi">
+            {p.samplePdf && (
+              <a className="peek" href={p.samplePdf} target="_blank" rel="noopener">
+                একটু পড়ে দেখুন <i className="bi bi-arrow-down-right" />
+              </a>
+            )}
+            <div className="pdc">
+              {p.discount > 0 && <span className="dbad">{p.discount}% ছাড়</span>}
+              <Cover id={p.id} name={p.name} image={p.image} />
+            </div>
+          </div>
+          <div className="pdx">
+            <h1>{p.name}</h1>
+            {on("author") && p.author && (
+              <div className="r1">
+                <span className="k">
+                  <i className="bi bi-person" />
+                  লেখক:
+                </span>
+                <Link className="v" href={`${base}/author/${p.author.slug}`}>
+                  {p.author.name}
+                </Link>
+              </div>
+            )}
+            {on("publisher") && p.publisher && (
+              <div className="r1">
+                <span className="k">
+                  <i className="bi bi-building" />
+                  প্রকাশনী:
+                </span>
+                <Link className="v" href={`${base}/publisher/${p.publisher.slug}`}>
+                  {p.publisher.name}
+                </Link>
+              </div>
+            )}
+            {cat && (
+              <div className="r1">
+                <span className="k">
+                  <i className="bi bi-bookmark" />
+                  বিষয়:
+                </span>
+                <span className="v">
+                  {chain.slice(-2).map((k, i) => (
+                    <span key={k.id}>
+                      {i > 0 && " › "}
+                      <Link href={`${base}/category/${k.slug}`}>{k.name}</Link>
+                    </span>
+                  ))}
+                </span>
+              </div>
+            )}
+            {specs.map(([k, v, href]) => (
+              <div className="r1" key={k}>
+                <span className="k">
+                  <i className={`bi bi-${LBL[k][0]}`} />
+                  {LBL[k][1]}:
+                </span>
+                {href ? (
+                  <Link className="v" href={base + href}>
+                    {v}
+                  </Link>
+                ) : (
+                  <span className="v">{v}</span>
+                )}
+              </div>
+            ))}
+            {extra.map((x) => (
+              <div className="r1" key={x.label}>
+                <span className="k">
+                  <i className="bi bi-tag" />
+                  {x.label}:
+                </span>
+                <span className="v">{x.value}</span>
+              </div>
+            ))}
+            <ProductBuy
+              base={base}
+              variantLabel={isBook ? "সংস্করণ / বাঁধাই" : "ধরন / সাইজ"}
+              p={{ id: p.id, name: p.name, image: p.image, mrp: p.mrp, price: p.price, discount: p.discount, inStock: p.inStock, preorder: p.preorder, variants: p.variants }}
+            />
+          </div>
+          <div className="rel">
+            {rel.items.length > 0 && (
+              <>
+                <h6>
+                  <span>
+                    <i className="bi bi-collection" /> সম্পর্কিত {isBook ? "বই" : "পণ্য"}
+                  </span>
+                  {cat && <Link href={`${base}/category/${cat.slug}`}>সব দেখুন</Link>}
+                </h6>
+                {rel.items.map((x) => (
+                  <div className="rit" key={x.id}>
+                    <Link href={`${base}/product/${x.id}`} className="ritc">
+                      <Cover id={x.id} name={x.nameBn || x.name} image={x.image} />
+                    </Link>
+                    <div>
+                      <Link href={`${base}/product/${x.id}`}>
+                        <b>{x.nameBn || x.name}</b>
+                      </Link>
+                      {x.author && <small>{x.author}</small>}
+                      {x.discount > 0 && (
+                        <small>
+                          <s>{tk(x.mrp)}</s>
+                        </small>
+                      )}
+                      <span className="pr2">{tk(x.price)}</span>
+                    </div>
+                  </div>
+                ))}
+              </>
+            )}
+          </div>
+        </div>
+        <InfoTabs tabs={tabs} />
+      </div>
+      {more.items.length > 0 && (
+        <div className="sec alt">
+          <div className="sc">
+            <SecHead title={isBook ? "একই প্রকাশনীর আরও বই" : "আরও পণ্য"} href={p.publisher ? `${base}/publisher/${p.publisher.slug}` : null} />
+            <Slider>
+              {more.items.map((b) => (
+                <BookCard key={b.id} b={b} base={base} />
+              ))}
+            </Slider>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+

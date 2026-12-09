@@ -96,7 +96,7 @@ export async function popularPeople(kind: PersonKind, limit: number, popularOnly
       where p.active ${popularOnly ? sql`and p.is_popular` : sql``}
     ) x where books > 0
     order by is_popular desc, books desc, name
-    limit ${Math.max(1, Math.min(100, limit))}`);
+    limit ${Math.max(1, Math.min(3000, limit))}`);
   type R = { id: number; name: string; slug: string; image: string | null; is_popular: boolean; books: number };
   return (r.rows as R[]).map((p) => ({ id: Number(p.id), name: p.name, slug: p.slug, image: p.image, books: Number(p.books), popular: p.is_popular }));
 }
