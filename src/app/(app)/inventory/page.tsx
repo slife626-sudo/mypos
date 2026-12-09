@@ -80,8 +80,8 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
     )
     select i.id, i.sku, i.name, i.unit, i.sale_price, i.purchase_price,
            coalesce(p.name_bn, p.name) as pub, coalesce(au.name_bn, au.name) as author,
-           nullif(concat_ws(', ', nullif(i.barcode, ''),
-             (select string_agg(v.barcode, ', ' order by v.id) from item_variants v where v.item_id = i.id and v.barcode is distinct from i.barcode)), '') as codes,
+           (select string_agg(distinct btrim(v.description), ' · ') from item_variants v
+             where v.item_id = i.id and btrim(coalesce(v.description, '')) <> '') as codes,
            mv.warehouse_id as wh_id, w.name as wh,
            coalesce(mv.init, 0)::text as init, coalesce(mv.inq, 0)::text as inq, coalesce(mv.outq, 0)::text as outq, coalesce(mv.qty, 0)::text as qty,
            coalesce(r.level, i.reorder_level) as reorder_level,
@@ -220,7 +220,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
               <th>{bn ? "প্রকাশনী" : "Publisher"}</th>
               <th>{bn ? "লেখক" : "Author"}</th>
               <th className="text-right">{bn ? "মুদ্রিত মূল্য" : "Printed price"}</th>
-              <th>{bn ? "SKU / বারকোড" : "SKU / barcode"}</th>
+              <th>{bn ? "বিবরণ" : "Description"}</th>
               <th className="text-right">{bn ? "প্রারম্ভিক" : "Init. qty"}</th>
               <th className="text-right">{bn ? "এসেছে" : "In"}</th>
               <th className="text-right">{bn ? "গেছে" : "Out"}</th>
@@ -252,7 +252,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
                   <td className="text-gray-600">{r.pub}</td>
                   <td className="text-gray-600">{r.author}</td>
                   <td className="text-right tabular-nums">{money(r.sale_price, lang)}</td>
-                  <td className="max-w-[14rem] font-mono text-xs break-all text-gray-600">{r.codes}</td>
+                  <td className="max-w-[14rem] text-xs text-gray-600">{r.codes}</td>
                   <td className="text-right text-gray-600 tabular-nums">{n0(r.init)}</td>
                   <td className="text-right text-green-700 tabular-nums">{n0(r.inq)}</td>
                   <td className="text-right text-red-700 tabular-nums">{n0(r.outq)}</td>
