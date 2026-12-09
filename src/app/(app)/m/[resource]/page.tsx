@@ -1,3 +1,5 @@
+import { ConfirmButton } from "@/components/ConfirmButton";
+import { deleteResource } from "./actions";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { desc, ilike, or } from "drizzle-orm";
@@ -108,10 +110,15 @@ export default async function ResourceList({ params, searchParams }: Props) {
                   </td>
                 ))}
                 {canEdit && (
-                  <td className="text-right">
+                  <td className="text-right whitespace-nowrap">
                     <Link href={`/m/${res.key}/${r.id}`} className="text-brand hover:underline">
-                      {t("edit")}
+                      ✏️ {t("edit")}
                     </Link>
+                    <form action={deleteResource.bind(null, res.key, Number(r.id))} className="ml-3 inline">
+                      <ConfirmButton message={t("confirmDelete")} className="text-red-600 hover:underline">
+                        🗑 {t("delete")}
+                      </ConfirmButton>
+                    </form>
                   </td>
                 )}
               </tr>
