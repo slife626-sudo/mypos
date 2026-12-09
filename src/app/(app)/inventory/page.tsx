@@ -47,11 +47,15 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
   const selected = whs.some((w) => w.id === whParam) ? [whParam] : whs.map((w) => w.id);
   const q = (sp.q ?? "").trim().slice(0, 100);
   // অবস্থা ফিল্টার: low = কম স্টক (স্টক আউটসহ), out = স্টক আউট, ok = ঠিক আছে
-  const status = sp.status === "out" || sp.status === "ok" || sp.status === "low" ? sp.status : sp.low === "1" ? "low" : "";
+  // low=1 = "কম স্টক / রিঅর্ডার" মেনু — রিঅর্ডার লেভেল শুধু এখানেই বদলানো যায়; status না দিলে লো স্টক দেখায়
+  const rlMode = sp.low === "1";
+  const status =
+    sp.status === "out" || sp.status === "ok" || sp.status === "low" ? sp.status : rlMode && sp.status === undefined ? "low" : "";
   const page = Math.max(1, Math.floor(Number(sp.page)) || 1);
 
   const single = selected.length === 1 ? selected[0] : null;
-  const canEditRl = user.perms.has("items.edit") || user.perms.has("inventory.adjust");
+  // রিঅর্ডার লেভেল লেখা/সেভ শুধু "কম স্টক / রিঅর্ডার" মেনুতে; স্টক পেইজে শুধু দেখায়
+  const canEditRl = (user.perms.has("items.edit") || user.perms.has("inventory.adjust")) && rlMode;
   const whList = sql.join(selected.map((id) => sql`${id}`), sql`, `);
   const like = `%${likeEscape(q)}%`;
   const search = q
@@ -127,8 +131,8 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
   const shortWh = (n: string) => n.replace(/^(WIL|ওয়াহীদিয়া)\s*/i, "").slice(0, 14);
 
   const params = (p: number) =>
-    `/inventory?${new URLSearchParams({ ...(sp.wh ? { wh: sp.wh } : {}), ...(q ? { q } : {}), ...(status ? { status } : {}), page: String(p) })}`;
-  const stHref = (st: string) => `/inventory?${new URLSearchParams({ ...(sp.wh ? { wh: sp.wh } : {}), ...(q ? { q } : {}), ...(st && st !== status ? { status: st } : {}) })}`;
+    `/inventory?${new URLSearchParams({ ...(sp.wh ? { wh: sp.wh } : {}), ...(q ? { q } : {}), ...(rlMode ? { low: "1", status } : status ? { status } : {}), page: String(p) })}`;
+  const stHref = (st: string) => `/inventory?${new URLSearchParams({ ...(sp.wh ? { wh: sp.wh } : {}), ...(q ? { q } : {}), ...(rlMode ? { low: "1", status: st && st !== status ? st : "" } : st && st !== status ? { status: st } : {}) })}`;
   const n0 = (v: string) => (Number(v) ? prettyQty(v) : "");
 
   const transitRes = await db.execute(sql`
@@ -144,11 +148,12 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
         .rl-dirty{background:#fef3c7!important;border-color:#f59e0b!important;font-weight:700}`}</style>
       <div className="flex flex-wrap items-end gap-3">
         <h1 className="text-xl font-bold">
-          {status === "low" ? (bn ? "লো স্টক / রিঅর্ডার" : "Low stock / reorder") : status === "out" ? (bn ? "স্টক আউট" : "Out of stock") : bn ? "স্টক" : "Stock"}
+          {rlMode ? (bn ? "কম স্টক / রিঅর্ডার" : "Low stock / reorder") : status === "low" ? (bn ? "লো স্টক" : "Low stock") : status === "out" ? (bn ? "স্টক আউট" : "Out of stock") : bn ? "স্টক" : "Stock"}
         </h1>
         <div className="ml-auto" />
         {canEditRl && <ReorderSaveButton formId="reorder-form" lang={lang} />}
         <form className="flex flex-wrap items-center gap-2" action="/inventory">
+          {rlMode && <input type="hidden" name="low" value="1" />}
           <select name="wh" defaultValue={selected.length === 1 ? String(selected[0]) : ""} className="input w-48">
             <option value="">{bn ? "সব ওয়্যারহাউস" : "All warehouses"}</option>
             {whs.map((w) => (
@@ -200,7 +205,7 @@ export default async function Inventory({ searchParams }: { searchParams: Promis
       {canEditRl && (
         <p className="text-xs text-gray-500">
           {bn
-            ? "✏️ রিঅর্ডার লেভেলের ঘরে সংখ্যা লিখে উপরের \"পরিবর্তন সেভ করুন\" চাপুন। প্রতিটা শাখার লেভেল আলাদা। ঘর খালি রাখলে আইটেমের সাধারণ লেভেল (ধূসর লেখা) প্রযোজ্য।"
+            ? "✏️ রিঅর্ডার লেভেলের ঘরে সংখ্যা লিখে উপরের \"পরিবর্তন সেভ করুন\" চাপুন। প্রতিটা শাখার লেভেল আলাদা। ঘর খালি রাখলে আইটেমের সাধারণ লেভেল (ধূসর লেখা) প্রযোজ্য। নতুন আইটেমের লেভেল বসাতে অবস্থা \"সব অবস্থা\" বেছে নিন।"
             : "✏️ Type reorder levels and press \"Save changes\". Each warehouse has its own level; blank = item default (grey)."}
         </p>
       )}
