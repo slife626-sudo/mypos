@@ -227,7 +227,11 @@ export function DocEditor({
       const i = ls.findIndex((l) => l.itemId === it.id && (l.barcode ?? "") === (it.barcode ?? ""));
       if (i >= 0) {
         const copy = [...ls];
-        copy[i] = { ...copy[i], qty: String(n(copy[i].qty) + 1), stock: it.stock };
+        const m = { ...copy[i], qty: String(n(copy[i].qty) + 1), stock: it.stock };
+        // ছাড় % থাকলে নতুন পরিমাণে ছাড়ের টাকা আবার হিসাব (না হলে রেট কমে যেত)
+        if (m.tier && m.discAuto) m.discount = r2((n(m.qty) * n(m.price) * tierPct(m, m.tier)) / 100);
+        else if (m.pct !== undefined && m.pct.trim() !== "") m.discount = r2((n(m.qty) * n(m.price) * n(m.pct)) / 100);
+        copy[i] = m;
         return copy;
       }
       if (mode === "sale") {
@@ -235,10 +239,7 @@ export function DocEditor({
         const line: EditorLine = { itemId: it.id, sku: it.sku, name: it.name, unit: it.unit, qty: "1", price: String(base), discount: "0", stock: it.stock, base, tiers: it.tiers ?? null, ...details(it) };
         return [...ls, withTier(line, tier)];
       }
-      return [
-        ...ls,
-        { itemId: it.id, sku: it.sku, name: it.name, unit: it.unit, qty: "1", price: String(Number(it.purchasePrice)), discount: "0", stock: it.stock, ...details(it) },
-      ];
+      return [...ls, { itemId: it.id, sku: it.sku, name: it.name, unit: it.unit, qty: "1", stock: it.stock, ...details(it), ...costAsDiscount(Number(it.salePrice), Number(it.purchasePrice)) }];
     });
     setQ("");
     setHits([]);
@@ -1120,6 +1121,16 @@ function details(it: ItemHit): Pick<EditorLine, "barcode" | "variants" | "mrp" |
     meta: hitMeta(it),
     remarks: "",
   };
+}
+
+/**
+ * ক্রয়ের নতুন লাইন: দাম = মুদ্রিত মূল্য, আর শেষ কেনা দাম পর্যন্ত বাকিটা ছাড় (%)।
+ * যেমন মুদ্রিত ৯৫০, শেষ ক্রয় ৪৫০ → দাম ৯৫০, ছাড় ৫২.৬৩%, রেট ৪৫০।
+ * মুদ্রিত মূল্য না থাকলে বা ক্রয়মূল্যের চেয়ে কম হলে আগের মতো দাম = ক্রয়মূল্য, ছাড় ০।
+ */
+function costAsDiscount(mrp: number, cost: number): { price: string; discount: string; pct: string } {
+  if (!(mrp > 0) || !(cost >= 0) || cost >= mrp) return { price: String(cost > 0 ? cost : mrp > 0 ? mrp : 0), discount: "0", pct: "0" };
+  return { price: String(mrp), discount: r2(mrp - cost), pct: String(Math.round((1 - cost / mrp) * 1e6) / 1e4) };
 }
 
 const pctOf = (l: EditorLine) => {

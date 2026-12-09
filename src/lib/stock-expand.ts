@@ -16,19 +16,23 @@ export type StockLine = { itemId: number; qtyMilli: bigint; unitCost: string; ba
 export async function expandStock(lines: StockLine[]): Promise<StockLine[]> {
   const ids = [...new Set(lines.map((l) => l.itemId))];
   if (!ids.length) return [];
-  const info = await db
-    .select({ id: items.id, isPackage: items.isPackage, itemType: items.itemType, barcode: items.barcode })
-    .from(items)
-    .where(inArray(items.id, ids));
-  const byId = new Map(info.map((i) => [i.id, i]));
-  const pkgIds = info.filter((i) => i.isPackage).map((i) => i.id);
-
-  const comps = new Map<number, { componentId: number; qtyMilli: bigint; cost: string; barcode: string | null }[]>();
-  if (pkgIds.length) {
-    const res = await db.execute(sql`
+  const idList = sql.join(ids.map((id) => sql`${id}`), sql`, `);
+  // আইটেম, প্যাকেজের উপাদান আর বারকোড — তিনটা খোঁজ একসাথে (দ্রুত সেভ)
+  const [info, res, vres] = await Promise.all([
+    db
+      .select({ id: items.id, isPackage: items.isPackage, itemType: items.itemType, barcode: items.barcode })
+      .from(items)
+      .where(inArray(items.id, ids)),
+    db.execute(sql`
       select pc.package_id, pc.component_id, pc.qty::text as qty, c.purchase_price::text as cost, c.item_type, nullif(c.barcode, '') as barcode
       from package_components pc join items c on c.id = pc.component_id
-      where pc.package_id in (${sql.join(pkgIds.map((id) => sql`${id}`), sql`, `)})`);
+      where pc.package_id in (${idList})`),
+    db.execute(sql`select item_id, barcode from item_variants where item_id in (${idList})`),
+  ]);
+  const byId = new Map(info.map((i) => [i.id, i]));
+
+  const comps = new Map<number, { componentId: number; qtyMilli: bigint; cost: string; barcode: string | null }[]>();
+  {
     for (const r of res.rows as { package_id: number; component_id: number; qty: string; cost: string; item_type: string; barcode: string | null }[]) {
       if (r.item_type === "service") continue;
       const [int, frac = ""] = r.qty.split(".");
@@ -41,7 +45,6 @@ export async function expandStock(lines: StockLine[]): Promise<StockLine[]> {
 
   // প্রতিটা আইটেমের নিজের বারকোডগুলো (ভেরিয়েন্ট)
   const own = new Map<number, Set<string>>();
-  const vres = await db.execute(sql`select item_id, barcode from item_variants where item_id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`);
   for (const r of vres.rows as { item_id: number; barcode: string }[]) {
     const set = own.get(Number(r.item_id)) ?? new Set<string>();
     set.add(r.barcode);

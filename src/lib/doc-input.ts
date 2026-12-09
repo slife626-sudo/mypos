@@ -120,15 +120,19 @@ export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): 
 
   // আইটেম আছে ও সক্রিয় কিনা, আর বর্তমান ক্রয়মূল্য
   const ids = [...new Set(lines.map((l) => l.itemId))];
-  const found = await db
-    .select({ id: items.id, cost: items.purchasePrice })
-    .from(items)
-    .where(and(inArray(items.id, ids), eq(items.active, true)));
+  // দ্রুত সেভের জন্য তিনটা খোঁজ একসাথে (একটার পর একটা নয়)
+  const [found, bcOf, payMethod] = await Promise.all([
+    db
+      .select({ id: items.id, cost: items.purchasePrice })
+      .from(items)
+      .where(and(inArray(items.id, ids), eq(items.active, true))),
+    normBarcodes(lines),
+    hasMoney ? checkPayMethod(p.paymentMethod ?? "cash") : Promise.resolve("cash" as string | null),
+  ]);
   if (found.length !== ids.length) return { error: docMsg("item", lang) };
   const cost = new Map(found.map((f) => [f.id, f.cost]));
   for (const l of lines) l.itemCost = String(cost.get(l.itemId) ?? "0");
   // বারকোড আইটেমের নিজের কিনা — না হলে মূল বারকোড
-  const bcOf = await normBarcodes(lines);
   lines.forEach((l, i) => (l.barcode = bcOf[i]));
 
   const subtotal = lines.reduce((s, l) => s + l.lineTotalPaisa, 0n);
@@ -148,7 +152,6 @@ export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): 
   };
 
   // মাধ্যম = Account list-এর সক্রিয় নগদ/ব্যাংক খাত (টাকা নেওয়া/দেওয়া থাকলে)
-  const payMethod = hasMoney ? await checkPayMethod(p.paymentMethod ?? "cash") : "cash";
   if (!payMethod) return { error: lang === "bn" ? "পেমেন্ট মাধ্যমটি (নগদ/ব্যাংক খাত) আর সক্রিয় নেই — অন্যটা বাছুন" : "Payment account is no longer active — choose another" };
   return {
     doc: {
