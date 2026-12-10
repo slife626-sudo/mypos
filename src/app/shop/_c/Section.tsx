@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import Link from "next/link";
 import type { ShopSection } from "@/lib/shop";
 import { Avatar, BookCard, SecHead } from "./BookCard";
+import { BoxCols, CampStrip, RankCols } from "./CampSections";
 import { Hero } from "./Hero";
 import { Slider } from "./Slider";
 
@@ -83,8 +84,14 @@ export function Section({ s, base, alt }: { s: ShopSection; base: string; alt: b
       </div>
     );
   }
+  if (d.kind === "catcols") {
+    const cols = d.cols ?? [];
+    if (!cols.length) return null;
+    return s.source === "catbox" ? <BoxCols title={s.title} cols={cols} base={base} /> : <RankCols title={s.title} cols={cols} base={base} alt={alt} />;
+  }
   const items = d.items ?? [];
   if (!items.length) return null;
+  if (d.camp) return <CampStrip c={d.camp} items={items} base={base} />;
   return (
     <div className={`sec ${alt ? "alt" : ""}`}>
       <div className="sc">

@@ -6,7 +6,7 @@ import { items, webSectionItems, webSections } from "@/db/schema";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { requirePerm } from "@/lib/auth";
 import { loadCategoryTree } from "@/lib/categories";
-import { sectionData } from "@/lib/web-home";
+import { campaignOptions, sectionData } from "@/lib/web-home";
 import { DEFAULT_TRUST, trustToText, type TrustItem } from "@/lib/web-sections-shared";
 import { deleteSection, saveSection } from "../../section-actions";
 import { SectionEditor } from "../SectionEditor";
@@ -23,10 +23,11 @@ export default async function EditSection({ params }: { params: Promise<{ id: st
   const user = await requirePerm("item-categories.view");
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) notFound();
-  const [[s], tree, codes] = await Promise.all([
+  const [[s], tree, codes, camps] = await Promise.all([
     db.select().from(webSections).where(eq(webSections.id, id)),
     loadCategoryTree(),
     db.select({ sku: items.sku }).from(webSectionItems).innerJoin(items, eq(items.id, webSectionItems.itemId)).where(eq(webSectionItems.sectionId, id)).orderBy(asc(webSectionItems.sortOrder)),
+    campaignOptions(),
   ]);
   if (!s) notFound();
   const preview = await sectionData({
@@ -53,6 +54,7 @@ export default async function EditSection({ params }: { params: Promise<{ id: st
         {canEdit ? (
           <SectionEditor
             cats={tree.list.filter((x) => x.active).map((x) => ({ id: x.id, name: x.path }))}
+            camps={camps}
             action={saveSection.bind(null, id)}
             initial={{
               titleBn: s.titleBn,
@@ -73,7 +75,8 @@ export default async function EditSection({ params }: { params: Promise<{ id: st
               active: s.active,
               manualCodes: codes.map((c) => c.sku).join("\n"),
               trustText: s.source === "trust" ? trustToText(trustOf(s.settings)) : "",
-              gridChildren: String((s.settings as { children?: number } | null)?.children ?? 4),
+              gridChildren: String((s.settings as { children?: number; perCat?: number } | null)?.children ?? (s.settings as { perCat?: number } | null)?.perCat ?? 4),
+              campaignId: String((s.settings as { campaignId?: number } | null)?.campaignId ?? ""),
             }}
           />
         ) : (
@@ -129,6 +132,16 @@ export default async function EditSection({ params }: { params: Promise<{ id: st
                   🖼 ব্যানার ট্যাব খুলুন
                 </Link>
               </>
+            )}
+            {preview.kind === "catcols" && (
+              <ul className="space-y-1 text-sm">
+                {(preview.cols ?? []).length === 0 && <li className="text-xs text-amber-700">কোনো সাব-ক্যাটাগরিতে অনলাইনের বই নেই।</li>}
+                {(preview.cols ?? []).map((c) => (
+                  <li key={c.id}>
+                    <b>{c.name}</b> <span className="text-xs text-gray-500">— {c.items.map((x) => x.nameBn || x.name).join(", ")}</span>
+                  </li>
+                ))}
+              </ul>
             )}
             {preview.kind === "trust" && (
               <div className="grid grid-cols-2 gap-2 text-center text-sm">

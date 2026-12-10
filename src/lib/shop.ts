@@ -33,6 +33,14 @@ export type SiteSettings = {
   freeShipNote: string;
   /** ফুটারের লিংক: [{label, url}] */
   footerLinks: { label: string; url: string }[];
+  /** অর্ডার: ডেলিভারি এলাকা ও চার্জ */
+  shipZones: { name: string; charge: number }[];
+  /** এত টাকার বেশি অর্ডারে ডেলিভারি ফ্রি (0 = বন্ধ) */
+  freeShipOver: number;
+  /** বিকাশ/নগদ নম্বর — খালি থাকলে শুধু ক্যাশ অন ডেলিভারি */
+  bkash: string;
+  /** অর্ডার হওয়ার পর কাস্টমারকে দেখানো লেখা */
+  orderNote: string;
 };
 export const DEFAULT_SITE: SiteSettings = {
   name: "ওয়াহীদিয়া ইসলামিয়া লাইব্রেরী",
@@ -54,6 +62,13 @@ export const DEFAULT_SITE: SiteSettings = {
     { label: "সেবার শর্তাবলী", url: "/page/terms" },
     { label: "যোগাযোগ", url: "/page/contact" },
   ],
+  shipZones: [
+    { name: "রাজশাহী সিটির ভেতরে", charge: 60 },
+    { name: "রাজশাহীর বাইরে (সারাদেশ)", charge: 120 },
+  ],
+  freeShipOver: 0,
+  bkash: "",
+  orderNote: "আমাদের প্রতিনিধি শীঘ্রই ফোন করে অর্ডার নিশ্চিত করবেন।",
 };
 
 export const getSite = unstable_cache(
@@ -61,7 +76,13 @@ export const getSite = unstable_cache(
     try {
       const r = await db.execute(sql`select value from site_settings where key = 'site' limit 1`);
       const v = (r.rows[0] as { value: Partial<SiteSettings> } | undefined)?.value ?? {};
-      return { ...DEFAULT_SITE, ...v, footerLinks: Array.isArray(v.footerLinks) ? v.footerLinks : DEFAULT_SITE.footerLinks };
+      return {
+        ...DEFAULT_SITE,
+        ...v,
+        footerLinks: Array.isArray(v.footerLinks) ? v.footerLinks : DEFAULT_SITE.footerLinks,
+        shipZones: Array.isArray(v.shipZones) && v.shipZones.length ? v.shipZones : DEFAULT_SITE.shipZones,
+        freeShipOver: Number(v.freeShipOver) || 0,
+      };
     } catch {
       return DEFAULT_SITE; // টেবিল এখনো না থাকলে
     }
@@ -200,6 +221,8 @@ export type Product = {
   specs: { language: string | null; binding: string | null; pageCount: number | null; country: string | null; pubYear: number | null; weightGm: number | null; isbn: string | null };
   attributes: Record<string, unknown>;
   variants: ProductVariant[];
+  /** চলতি ক্যাম্পেইন (সবচেয়ে বড় ছাড়ের) — বইয়ের পাতায় অফারের লেবেল আর কাউন্টডাউন */
+  camp: { title: string; slug: string; badge: string; color: string; kind: string; endsAt: string | null } | null;
 };
 
 export async function getProduct(id: number): Promise<Product | null> {
@@ -212,7 +235,11 @@ export async function getProduct(id: number): Promise<Product | null> {
            coalesce(a.name_bn, a.name) as a_name, coalesce(nullif(a.slug, ''), a.id::text) as a_slug, a.bio as a_bio, a.photo_url as a_img,
            coalesce(t.name_bn, t.name) as t_name, coalesce(nullif(t.slug, ''), t.id::text) as t_slug,
            coalesce(e.name_bn, e.name) as e_name, coalesce(nullif(e.slug, ''), e.id::text) as e_slug,
-           coalesce(p.name_bn, p.name) as p_name, coalesce(nullif(p.slug, ''), p.id::text) as p_slug, p.bio as p_bio, p.logo_url as p_img
+           coalesce(p.name_bn, p.name) as p_name, coalesce(nullif(p.slug, ''), p.id::text) as p_slug, p.bio as p_bio, p.logo_url as p_img,
+           web_camp_disc(i.id)::float as camp_disc,
+           (select jsonb_build_object('title', wc.title, 'slug', wc.slug, 'badge', coalesce(nullif(wc.badge, ''), case wc.kind when 'flash' then 'ফ্ল্যাশ সেল' when 'freeship' then 'ফ্রি শিপিং' else 'অফার' end),
+                                      'color', wc.color, 'kind', wc.kind, 'endsAt', wc.ends_at)
+              from web_item_camps(i.id) x join web_campaigns wc on wc.id = x.id order by x.disc desc, x.id limit 1) as camp
     from items i
     left join authors a on a.id = i.author_id
     left join authors t on t.id = i.translator_id
@@ -229,8 +256,10 @@ export async function getProduct(id: number): Promise<Product | null> {
     from item_variants v where v.item_id = ${id} and v.status <> 'CLOSED' order by v.id`);
   type V = { id: number; label: string; mrp: number; status: string; disc: number | null; in_stock: boolean };
   const itemDisc = Number(x.discount) || 0;
+  const campDisc = Number(x.camp_disc) || 0;
   const variants = (vr.rows as V[]).map((v) => {
-    const d = v.disc === null ? itemDisc : Number(v.disc);
+    // সংস্করণের নিজের ছাড় থাকলে সেটা, না থাকলে বইয়ের; ক্যাম্পেইনের ছাড় বেশি হলে সেটা
+    const d = v.disc === null ? itemDisc : Math.max(Number(v.disc), campDisc);
     const mrp = Number(v.mrp) || Number(x.mrp);
     return { id: Number(v.id), label: v.label, mrp, discount: Math.round(d), price: Math.round(mrp - (mrp * d) / 100), status: v.status, inStock: v.in_stock || v.status === "PRE-ORDER" };
   });
@@ -256,6 +285,7 @@ export async function getProduct(id: number): Promise<Product | null> {
     specs: { language: s("language"), binding: s("binding"), pageCount: n("page_count"), country: s("country"), pubYear: n("pub_year"), weightGm: n("weight_gm"), isbn: s("isbn") },
     attributes: (x.attributes as Record<string, unknown>) ?? {},
     variants,
+    camp: (x.camp as Product["camp"]) ?? null,
   };
 }
 

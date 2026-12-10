@@ -20,7 +20,7 @@ export function Cover({ id, name, image, className = "pcv" }: { id: number; name
 }
 
 /** বইয়ের কার্ড — হোমের সারি, ক্যাটাগরি পাতা, খোঁজ সব জায়গায় একই */
-export function BookCard({ b, base }: { b: WebItem; base: string }) {
+export function BookCard({ b, base, flash = false }: { b: WebItem; base: string; flash?: boolean }) {
   const name = b.nameBn || b.name;
   const href = `${base}/product/${b.id}`;
   const who = [b.author ?? (typeof b.attributes.brand === "string" ? b.attributes.brand : null), b.publisher].filter(Boolean).join(" · ");
@@ -33,7 +33,15 @@ export function BookCard({ b, base }: { b: WebItem; base: string }) {
           ছাড়
         </span>
       )}
-      {!b.inStock && <span className="so">{b.preorder ? "প্রি-অর্ডার" : "স্টক নেই"}</span>}
+      {!b.inStock ? (
+        <span className="so">{b.preorder ? "প্রি-অর্ডার" : "স্টক নেই"}</span>
+      ) : (
+        b.badge && (
+          <span className="cbadge" style={{ background: b.badge.color }}>
+            <i className={`bi bi-${b.badge.kind === "flash" ? "lightning-charge-fill" : b.badge.kind === "freeship" ? "truck" : "tag-fill"}`} /> {b.badge.text}
+          </span>
+        )
+      )}
       <Link href={href} className="pcvl">
         <Cover id={b.id} name={name} image={b.image} />
       </Link>
@@ -46,6 +54,12 @@ export function BookCard({ b, base }: { b: WebItem; base: string }) {
           {b.discount > 0 && <s>{tk(b.mrp)}</s>}
           <b>{tk(b.price)}</b>
         </div>
+        {flash && b.inStock && b.stock > 0 && b.stock <= 20 && (
+          <div className="fstk">
+            <span style={{ width: `${Math.max(8, Math.min(100, (b.stock / 20) * 100))}%` }} />
+            <small>আর মাত্র {b.stock}টি বাকি</small>
+          </div>
+        )}
         <AddButtons base={base} b={{ id: b.id, name, price: b.price, mrp: b.mrp, image: b.image, variantCount: b.variantCount, inStock: b.inStock, preorder: b.preorder }} />
       </div>
     </div>

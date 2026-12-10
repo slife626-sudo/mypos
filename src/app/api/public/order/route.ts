@@ -25,7 +25,7 @@ function normPhone(v: unknown) {
 }
 
 type InLine = { id: number; variantId: number | null; qty: number };
-type ItemRow = { id: number; sku: string; name: string; unit: string; mrp: number; disc: number };
+type ItemRow = { id: number; sku: string; name: string; unit: string; mrp: number; disc: number; camp: number; freeship: boolean };
 type VarRow = { id: number; item_id: number; barcode: string; label: string; mrp: number | null; disc: number | null };
 
 export async function POST(req: Request) {
@@ -38,21 +38,24 @@ export async function POST(req: Request) {
   // স্প্যাম-বট: লুকানো ঘর পূরণ করলে চুপচাপ বাতিল
   if (s(b.website, 50)) return no("অর্ডার নেওয়া যায়নি");
 
+  // quote = শুধু দাম/ডেলিভারি হিসাব (চেকআউট পাতা খোলার সময়), অর্ডার জমা হয় না
+  const quote = b.quote === true;
   const name = s(b.name, 100);
   const phone = normPhone(b.phone);
   const address = s(b.address, 500);
   const note = s(b.note, 500);
   const pay = b.pay === "bkash" ? "bkash" : "cod";
   const trx = s(b.trx, 40).toUpperCase();
-  if (name.length < 2) return no("আপনার নাম লিখুন");
-  if (!phone) return no("সঠিক মোবাইল নম্বর লিখুন (01XXXXXXXXX)");
-  if (address.length < 6) return no("পূর্ণ ঠিকানা লিখুন");
-
   const site = await getSite();
   const zone = site.shipZones[Number(b.zone)];
-  if (!zone) return no("ডেলিভারি এলাকা বেছে নিন");
-  if (pay === "bkash" && !site.bkash) return no("এখন শুধু ক্যাশ অন ডেলিভারি চালু আছে");
-  if (pay === "bkash" && trx.length < 6) return no("বিকাশের TrxID লিখুন");
+  if (!quote) {
+    if (name.length < 2) return no("আপনার নাম লিখুন");
+    if (!phone) return no("সঠিক মোবাইল নম্বর লিখুন (01XXXXXXXXX)");
+    if (address.length < 6) return no("পূর্ণ ঠিকানা লিখুন");
+    if (!zone) return no("ডেলিভারি এলাকা বেছে নিন");
+    if (pay === "bkash" && !site.bkash) return no("এখন শুধু ক্যাশ অন ডেলিভারি চালু আছে");
+    if (pay === "bkash" && trx.length < 6) return no("বিকাশের TrxID লিখুন");
+  }
 
   // কার্টের লাইন — একই বই/কপি দুইবার থাকলে যোগ করে এক লাইন
   const raw = Array.isArray(b.lines) ? (b.lines as Record<string, unknown>[]).slice(0, 60) : [];
@@ -74,7 +77,8 @@ export async function POST(req: Request) {
     sql.raw(`least(90, greatest(0, case when (${col} ->> 'ecomm') ~ '^[0-9]+(\\.[0-9]+)?$' then (${col} ->> 'ecomm')::numeric end))`);
   const [ir, vr, recent, cust] = await Promise.all([
     db.execute(sql`
-      select i.id, i.sku, coalesce(nullif(i.name_bn, ''), i.name) as name, i.unit, i.sale_price::float as mrp, coalesce(${pct("i.price_tiers")}, 0)::float as disc
+      select i.id, i.sku, coalesce(nullif(i.name_bn, ''), i.name) as name, i.unit, i.sale_price::float as mrp, coalesce(${pct("i.price_tiers")}, 0)::float as disc,
+             web_camp_disc(i.id)::float as camp, exists (select 1 from web_item_camps(i.id) x where x.kind = 'freeship') as freeship
       from items i where i.id in ${sql`(${sql.join(ids.map((x) => sql`${x}`), sql`, `)})`} and i.active and i.is_ecommerce`),
     vids.length
       ? db.execute(sql`
@@ -82,14 +86,19 @@ export async function POST(req: Request) {
           from item_variants v where v.id in ${sql`(${sql.join(vids.map((x) => sql`${x}`), sql`, `)})`} and v.status <> 'CLOSED'`)
       : Promise.resolve({ rows: [] as unknown[] }),
     // একই নম্বর থেকে ঘণ্টায় ৫টার বেশি অর্ডার নয়
-    db.execute(sql`select count(*)::int as n from sale_drafts where source = 'ecommerce' and contact like ${"%" + phone + "%"} and created_at > now() - interval '1 hour'`),
-    db.execute(sql`select id from customers where right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 11) = ${phone} order by id limit 1`),
+    quote
+      ? Promise.resolve({ rows: [{ n: 0 }] as unknown[] })
+      : db.execute(sql`select count(*)::int as n from sale_drafts where source = 'ecommerce' and contact like ${"%" + phone + "%"} and created_at > now() - interval '1 hour'`),
+    quote
+      ? Promise.resolve({ rows: [] as unknown[] })
+      : db.execute(sql`select id from customers where right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 11) = ${phone} order by id limit 1`),
   ]);
   if (Number((recent.rows[0] as { n: number }).n) >= 5) return no("এই নম্বর থেকে অনেকগুলো অর্ডার হয়েছে — একটু পরে চেষ্টা করুন বা ফোন করুন", 429);
 
   const items = new Map((ir.rows as ItemRow[]).map((r) => [Number(r.id), r]));
   const vars = new Map((vr.rows as VarRow[]).map((r) => [Number(r.id), r]));
   const out: Record<string, unknown>[] = [];
+  const prices: { id: number; variantId: number | null; price: number; mrp: number }[] = [];
   let subtotal = 0;
   let mrpTotal = 0;
   for (const l of lines) {
@@ -97,9 +106,11 @@ export async function POST(req: Request) {
     const v = l.variantId ? vars.get(l.variantId) : undefined;
     if (!it || (l.variantId && (!v || Number(v.item_id) !== l.id))) return no("কার্টের একটা বই এখন আর পাওয়া যাচ্ছে না — কার্ট থেকে মুছে আবার চেষ্টা করুন", 409);
     const mrp = Number(v?.mrp) || Number(it.mrp) || 0;
-    const d = v && v.disc !== null ? Number(v.disc) : Number(it.disc) || 0;
+    // বইয়ের/সংস্করণের অনলাইন ছাড় আর চলতি ক্যাম্পেইনের ছাড় — যেটা বেশি
+    const d = Math.max(v && v.disc !== null ? Number(v.disc) : Number(it.disc) || 0, Number(it.camp) || 0);
     const price = Math.round(mrp - (mrp * d) / 100);
     subtotal += price * l.qty;
+    prices.push({ id: l.id, variantId: l.variantId, price, mrp });
     mrpTotal += mrp * l.qty;
     out.push({
       itemId: it.id,
@@ -118,10 +129,14 @@ export async function POST(req: Request) {
       meta: v ? v.label : "",
     });
   }
-  const charge = site.freeShipOver > 0 && subtotal >= site.freeShipOver ? 0 : zone.charge;
+  // ফ্রি শিপিং ক্যাম্পেইনের যেকোনো একটা বই থাকলেই পুরো অর্ডারে ডেলিভারি ফ্রি
+  const campFree = lines.some((l) => items.get(l.id)?.freeship);
+  const freeAll = campFree || (site.freeShipOver > 0 && subtotal >= site.freeShipOver);
+  if (quote) return NextResponse.json({ ok: true, subtotal, freeship: freeAll, campFree, prices }, { headers: { "Cache-Control": "no-store" } });
+  const charge = freeAll ? 0 : zone!.charge;
   const total = subtotal + charge;
   const payText = pay === "bkash" ? `বিকাশ/নগদ — TrxID: ${trx}` : "ক্যাশ অন ডেলিভারি";
-  const fullNote = [`🌐 ওয়েবসাইট অর্ডার · ${zone.name} · ডেলিভারি ৳${charge} · ${payText}`, note && `কাস্টমারের নোট: ${note}`].filter(Boolean).join("\n");
+  const fullNote = [`🌐 ওয়েবসাইট অর্ডার · ${zone!.name} · ডেলিভারি ৳${charge}${campFree ? " (ফ্রি শিপিং অফার)" : ""} · ${payText}`, note && `কাস্টমারের নোট: ${note}`].filter(Boolean).join("\n");
   const contact = `${name}, ${phone}, ${address}`.slice(0, 200);
   const partyId = Number((cust.rows[0] as { id?: number } | undefined)?.id) || null;
 
@@ -133,7 +148,7 @@ export async function POST(req: Request) {
     paymentMethod: "cash",
     note: fullNote,
     priceTier: "",
-    ship: { on: true, name, phone, address, date: "", note: zone.name, fromName: "", fromPhone: "", fromAddress: "" },
+    ship: { on: true, name, phone, address, date: "", note: zone!.name, fromName: "", fromPhone: "", fromAddress: "" },
     lines: out,
     total,
     source: "ecommerce",

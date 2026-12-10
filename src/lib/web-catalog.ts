@@ -26,6 +26,10 @@ export type WebItem = {
   /** সংস্করণ / ভ্যারিয়েন্ট কয়টা (২+ হলে কার্টে দেওয়ার সময় বাছতে হয়) */
   variantCount: number;
   attributes: Record<string, unknown>;
+  /** স্টকের পরিমাণ (ফ্ল্যাশ সেলে "আর মাত্র Nটি বাকি") */
+  stock: number;
+  /** চলতি ক্যাম্পেইনের লেবেল (কার্ডের কোণে) */
+  badge: { text: string; color: string; kind: string } | null;
 };
 
 /** একটা ক্যাটাগরি আর তার সব সাব-ক্যাটাগরির id (SQL সাবকোয়েরি) */
@@ -36,8 +40,10 @@ const STOCK = sql`coalesce((select sum(m.qty) from stock_movements m where m.ite
 const SOLD90 = sql`coalesce((select sum(sl.qty) from sale_lines sl join sales s on s.id = sl.sale_id
                              where sl.item_id = i.id and s.status = 'posted' and s.doc_date >= current_date - 90), 0)`;
 const PRE = sql`exists (select 1 from item_variants v where v.item_id = i.id and v.status = 'PRE-ORDER')`;
-/** অনলাইন ছাড় %: আইটেমের দামের স্তর "ecomm" (০–৯০) */
-export const DISC = sql`least(90, greatest(0, coalesce(case when (i.price_tiers ->> 'ecomm') ~ '^[0-9]+(\\.[0-9]+)?$' then (i.price_tiers ->> 'ecomm')::numeric end, 0)))`;
+/** আইটেমের নিজের অনলাইন ছাড় %: দামের স্তর "ecomm" (০–৯০) */
+export const BASE_DISC = sql`least(90, greatest(0, coalesce(case when (i.price_tiers ->> 'ecomm') ~ '^[0-9]+(\\.[0-9]+)?$' then (i.price_tiers ->> 'ecomm')::numeric end, 0)))`;
+/** অনলাইন ছাড় %: আইটেমের ছাড় আর চলতি ক্যাম্পেইনের ছাড় — যেটা বেশি (sql/campaigns.sql) */
+export const DISC = sql`greatest(${BASE_DISC}, web_camp_disc(i.id))`;
 export const ONLINE_PRICE = sql`round(i.sale_price - i.sale_price * ${DISC} / 100)`;
 
 const ORDER: Record<string, SQL> = {
@@ -76,6 +82,8 @@ export type ItemQuery = {
   maxPrice?: number;
   /** এই আইটেমগুলো বাদ (যেমন বইয়ের পাতার "সম্পর্কিত বই"-এ বইটা নিজে) */
   excludeIds?: number[];
+  /** শুধু এই চলতি ক্যাম্পেইনের বই */
+  campaignId?: number | null;
 };
 
 const ids = (l?: number[]) => (l ?? []).filter((x) => Number.isInteger(x) && x > 0).slice(0, 50);
@@ -98,7 +106,12 @@ export function itemFilter(o: ItemQuery): { from: SQL; where: SQL; order: SQL } 
     from = sql`items i join web_section_items wsi on wsi.item_id = i.id and wsi.section_id = ${o.sectionId}`;
     if (!o.sortBy || o.sortBy === "manual") order = sql`wsi.sort_order, i.id`;
   }
-  if (o.sortBy === "manual" && o.source !== "manual") order = ORDER.newest;
+  if (o.campaignId) {
+    conds.push(sql`exists (select 1 from web_item_camps(i.id) x where x.id = ${o.campaignId})`);
+    if (o.source === "campaign" && (!o.sortBy || o.sortBy === "manual"))
+      order = sql`(select ci.sort_order from web_campaign_items ci where ci.campaign_id = ${o.campaignId} and ci.item_id = i.id) nulls last, ${ORDER.bestseller}`;
+  } else if (o.source === "campaign") conds.push(sql`false`);
+  if (o.sortBy === "manual" && o.source !== "manual" && o.source !== "campaign") order = ORDER.newest;
   if (o.authorId) conds.push(sql`(i.author_id = ${o.authorId} or i.translator_id = ${o.authorId} or i.editor_id = ${o.authorId})`);
   if (o.publicationId) conds.push(sql`i.publication_id = ${o.publicationId}`);
   const aIds = ids(o.authorIds);
@@ -137,9 +150,11 @@ const SELECT = sql`
   coalesce(a.name_bn, a.name) as author, coalesce(nullif(a.slug, ''), a.id::text) as author_slug,
   coalesce(p.name_bn, p.name) as publisher, coalesce(nullif(p.slug, ''), p.id::text) as publisher_slug,
   coalesce(c.name_bn, c.name) as category, c.slug as category_slug,
-  (${STOCK} > 0) as in_stock, ${PRE} as preorder,
+  ${STOCK}::float as stock_n, ${PRE} as preorder,
   (select count(*) from item_variants v where v.item_id = i.id and v.status <> 'CLOSED')::int as variant_count,
-  i.attributes`;
+  i.attributes,
+  (select jsonb_build_object('text', coalesce(nullif(x.badge, ''), case x.kind when 'flash' then 'ফ্ল্যাশ সেল' when 'freeship' then 'ফ্রি শিপিং' else 'অফার' end), 'color', x.color, 'kind', x.kind)
+     from web_item_camps(i.id) x order by x.disc desc, x.id limit 1) as badge`;
 const JOINS = sql`
   left join authors a on a.id = i.author_id
   left join publications p on p.id = i.publication_id
@@ -160,10 +175,11 @@ type Row = {
   publisher_slug: string | null;
   category: string | null;
   category_slug: string | null;
-  in_stock: boolean;
+  stock_n: number;
   preorder: boolean;
   variant_count: number;
   attributes: Record<string, unknown> | null;
+  badge: { text: string; color: string; kind: string } | null;
 };
 export const toWebItem = (r: Row): WebItem => ({
   id: Number(r.id),
@@ -180,10 +196,12 @@ export const toWebItem = (r: Row): WebItem => ({
   publisherSlug: r.publisher ? r.publisher_slug : null,
   category: r.category,
   categorySlug: r.category_slug,
-  inStock: r.in_stock,
+  inStock: Number(r.stock_n) > 0,
   preorder: r.preorder,
   variantCount: Number(r.variant_count) || 0,
   attributes: r.attributes ?? {},
+  stock: Math.max(0, Math.floor(Number(r.stock_n) || 0)),
+  badge: r.badge ?? null,
 });
 
 /** ওয়েবসাইটে দেখানোর মতো বই (অনলাইনে দেখাবে টিক + সক্রিয়) */

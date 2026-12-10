@@ -6,6 +6,9 @@ export const SECTION_SOURCES = [
   { v: "featured", bn: "ফিচার্ড (আইটেমে ফিচার্ড টিক)" },
   { v: "preorder", bn: "প্রি-অর্ডার" },
   { v: "manual", bn: "হাতে বাছাই করা বই" },
+  { v: "campaign", bn: "🏷 ক্যাম্পেইন / অফারের বই (রঙিন হেডারসহ)" },
+  { v: "catrank", bn: "🏆 ক্যাটাগরিভিত্তিক সেরা বই (নম্বর দেওয়া কলাম)" },
+  { v: "catbox", bn: "▦ ক্যাটাগরিভিত্তিক বই-বাক্স (প্রতি বাক্সে ৪টা বই)" },
   { v: "hero", bn: "🖼 ব্যানার স্লাইডার (ব্যানার ট্যাব থেকে)" },
   { v: "trust", bn: "✔ ভরসার স্ট্রিপ (ডেলিভারি, পেমেন্ট…)" },
   { v: "catgrid", bn: "▦ ক্যাটাগরি গ্রিড (ফিচার্ড ক্যাটাগরি + সাব)" },
@@ -13,7 +16,9 @@ export const SECTION_SOURCES = [
   { v: "publishers", bn: "🏢 জনপ্রিয় প্রকাশনী" },
 ] as const;
 /** যেসব সেকশনে বই আসে (বাকিগুলোতে ব্যানার / লেখক / ক্যাটাগরি) */
-export const ITEM_SOURCES = ["category", "new", "bestseller", "featured", "preorder", "manual"];
+export const ITEM_SOURCES = ["category", "new", "bestseller", "featured", "preorder", "manual", "campaign"];
+/** ক্যাটাগরি ধরে কয়েকটা দলে বই (কলাম / বাক্স) */
+export const isCatColSource = (s: string) => s === "catrank" || s === "catbox";
 export const isItemSource = (s: string) => ITEM_SOURCES.includes(s);
 export type TrustItem = { icon: string; title: string; sub: string };
 export const DEFAULT_TRUST: TrustItem[] = [

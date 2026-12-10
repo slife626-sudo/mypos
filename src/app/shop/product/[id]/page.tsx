@@ -7,6 +7,8 @@ import { BookCard, Cover, SecHead } from "../../_c/BookCard";
 import { Crumb } from "../../_c/Header";
 import { InfoTabs, ProductBuy, type InfoTab } from "../../_c/ProductBuy";
 import { Slider } from "../../_c/Slider";
+import { Countdown } from "../../_c/Countdown";
+import { KIND_ICON } from "../../_c/CampSections";
 
 type P = { params: Promise<{ id: string }> };
 
@@ -198,6 +200,15 @@ export default async function ProductPage({ params }: P) {
                 <span className="v">{x.value}</span>
               </div>
             ))}
+            {p.camp && (
+              <Link href={`${base}/offer/${p.camp.slug}`} className="pcamp" style={{ background: p.camp.color }}>
+                <span>
+                  <i className={`bi bi-${KIND_ICON[p.camp.kind] ?? "tag-fill"}`} /> {p.camp.badge}
+                  {p.camp.kind === "freeship" && " — এই বই থাকলে পুরো অর্ডারে ডেলিভারি ফ্রি"}
+                </span>
+                {p.camp.endsAt && <Countdown endsAt={p.camp.endsAt} prefix="শেষ হতে বাকি " />}
+              </Link>
+            )}
             <ProductBuy
               base={base}
               variantLabel={isBook ? "সংস্করণ / বাঁধাই" : "ধরন / সাইজ"}

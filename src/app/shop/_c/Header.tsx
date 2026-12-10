@@ -67,7 +67,11 @@ export function Header({ site, base, menu, q = "" }: { site: SiteSettings; base:
             <i className="bi bi-building" />
             প্রকাশক
           </Link>
-          <Link className="nl" href={H("/section/pre-order")}>
+          <Link className="nl hot2" href={H("/offers")}>
+            <i className="bi bi-fire" />
+            আজকের অফার
+          </Link>
+          <Link className="nl" href={H("/preorder")}>
             <i className="bi bi-calendar-event-fill" />
             প্রি-অর্ডার
           </Link>

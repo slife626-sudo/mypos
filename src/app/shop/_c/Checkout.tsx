@@ -18,9 +18,34 @@ export function Checkout({ base, cfg }: { base: string; cfg: Cfg }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [done, setDone] = useState<Done | null>(null);
+  const [campFree, setCampFree] = useState(false);
 
   useEffect(() => {
-    setL(readCart());
+    const cart = readCart();
+    setL(cart);
+    // সার্ভার থেকে আজকের দাম (ক্যাম্পেইনের ছাড়সহ) ও ফ্রি শিপিং মিলিয়ে নেওয়া
+    if (cart.length)
+      fetch("/api/public/order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ quote: true, lines: cart.map((x) => ({ id: x.id, variantId: x.variantId, qty: x.qty })) }),
+      })
+        .then((r) => r.json())
+        .then((j) => {
+          if (!j.ok) return setErr(j.error || "");
+          setCampFree(Boolean(j.campFree));
+          type Pr = { id: number; variantId: number | null; price: number; mrp: number };
+          const pr = (j.prices ?? []) as Pr[];
+          const next = cart.map((x) => {
+            const m = pr.find((y) => y.id === x.id && (y.variantId ?? null) === (x.variantId ?? null));
+            return m ? { ...x, price: m.price, mrp: m.mrp } : x;
+          });
+          if (next.some((x, i) => x.price !== cart[i].price || x.mrp !== cart[i].mrp)) {
+            setL(next);
+            writeCart(next);
+          }
+        })
+        .catch(() => {});
     // আগের বার দেওয়া নাম/নম্বর/ঠিকানা মনে রাখা (এই ব্রাউজারেই)
     try {
       const v = JSON.parse(localStorage.getItem(FORM_KEY) || "{}");
@@ -71,7 +96,7 @@ export function Checkout({ base, cfg }: { base: string; cfg: Cfg }) {
 
   const sub = l.reduce((a, x) => a + x.price * x.qty, 0);
   const z = f.zone === "" ? null : cfg.zones[Number(f.zone)];
-  const free = cfg.freeOver > 0 && sub >= cfg.freeOver;
+  const free = campFree || (cfg.freeOver > 0 && sub >= cfg.freeOver);
   const charge = z ? (free ? 0 : z.charge) : 0;
 
   const submit = async (e: FormEvent) => {
@@ -143,6 +168,7 @@ export function Checkout({ base, cfg }: { base: string; cfg: Cfg }) {
               </label>
             ))}
           </div>
+          {campFree && <p className="ckfree"><i className="bi bi-truck" /> ফ্রি শিপিং অফারের বই আছে — পুরো অর্ডারে ডেলিভারি চার্জ ফ্রি!</p>}
           {cfg.shipNote && <p className="muted">{cfg.shipNote}</p>}
         </section>
 

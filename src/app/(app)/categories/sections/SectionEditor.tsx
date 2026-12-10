@@ -26,8 +26,10 @@ export type SectionValues = {
   manualCodes: string;
   /** ভরসার স্ট্রিপ: "আইকন | শিরোনাম | নিচের লেখা" প্রতি লাইনে */
   trustText: string;
-  /** ক্যাটাগরি গ্রিড: প্রতিটা বক্সে কয়টা সাব-ক্যাটাগরি */
+  /** ক্যাটাগরি গ্রিড: প্রতিটা বক্সে কয়টা সাব-ক্যাটাগরি; কলাম/বাক্স: প্রতিটায় কয়টা বই */
   gridChildren: string;
+  /** উৎস = ক্যাম্পেইন */
+  campaignId: string;
 };
 const slugOf = (s: string) =>
   s
@@ -37,7 +39,17 @@ const slugOf = (s: string) =>
     .slice(0, 110);
 
 /** ওয়েবসাইট সেকশনের ফর্ম: কোথায় দেখাবে, কোন বই, কীভাবে সাজানো, কত দিন */
-export function SectionEditor({ initial, cats, action }: { initial: SectionValues; cats: SelOpt[]; action: (p: State, fd: FormData) => Promise<State> }) {
+export function SectionEditor({
+  initial,
+  cats,
+  camps = [],
+  action,
+}: {
+  initial: SectionValues;
+  cats: SelOpt[];
+  camps?: SelOpt[];
+  action: (p: State, fd: FormData) => Promise<State>;
+}) {
   const [v, setV] = useState(initial);
   const [slugTouched, setSlugTouched] = useState(Boolean(initial.slug));
   const [state, formAction, pending] = useActionState(action, null);
@@ -121,6 +133,31 @@ export function SectionEditor({ initial, cats, action }: { initial: SectionValue
             </div>
           </>
         )}
+        {(v.source === "catrank" || v.source === "catbox") && (
+          <>
+            <div>
+              <label className="label">কোন ক্যাটাগরির সাব-ক্যাটাগরিগুলো</label>
+              <SearchSelect name="_cat" placeholder="খালি = ফিচার্ড টিক দেওয়া ক্যাটাগরি" options={cats} value={v.categoryId} onChange={(x) => set({ categoryId: x })} />
+              <p className="mt-1 text-xs text-gray-500">প্রতিটা সাব-ক্যাটাগরি একটা {v.source === "catrank" ? "কলাম (১, ২, ৩… নম্বরসহ)" : "বাক্স"} হবে; ভেতরে নিচের &quot;সাজানো&quot; অনুযায়ী বই।</p>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="label">কয়টা {v.source === "catrank" ? "কলাম" : "বাক্স"}</label>
+                <input type="number" min={1} max={20} value={v.itemLimit} onChange={(e) => set({ itemLimit: e.target.value })} className="input w-full" />
+              </div>
+              <div>
+                <label className="label">প্রতিটায় বই</label>
+                <input type="number" min={2} max={8} value={v.gridChildren} onChange={(e) => set({ gridChildren: e.target.value })} className="input w-full" />
+              </div>
+            </div>
+            <div>
+              <label className="label">সাজানো</label>
+              <select value={v.sortBy} onChange={(e) => set({ sortBy: e.target.value })} className="input w-full">
+                <Opt list={SECTION_SORTS.filter((x) => x.v !== "manual")} />
+              </select>
+            </div>
+          </>
+        )}
         {(v.source === "authors" || v.source === "publishers") && (
           <div>
             <label className="label">কয়জন</label>
@@ -142,6 +179,18 @@ export function SectionEditor({ initial, cats, action }: { initial: SectionValue
               <label className="mt-1 flex items-center gap-2 text-xs">
                 <input type="checkbox" checked={v.includeSub} onChange={(e) => set({ includeSub: e.target.checked })} /> সব সাব-ক্যাটাগরির বইসহ
               </label>
+            </div>
+          )}
+          {v.source === "campaign" && (
+            <div>
+              <label className="label">ক্যাম্পেইন *</label>
+              <SearchSelect name="_camp" placeholder={camps.length ? "বাছুন…" : "আগে ক্যাম্পেইন ট্যাবে বানান"} options={camps} value={v.campaignId} onChange={(x) => set({ campaignId: x })} />
+              <p className="mt-1 text-xs text-gray-500">
+                হেডারের রং, লেবেল, কাউন্টডাউন আসবে ক্যাম্পেইন থেকে।{" "}
+                <Link href="/categories/campaigns" className="text-brand underline">
+                  ক্যাম্পেইন ট্যাব
+                </Link>
+              </p>
             </div>
           )}
           {v.source === "manual" && (

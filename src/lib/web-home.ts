@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { webItems, type WebItem } from "./web-catalog";
-import { DEFAULT_TRUST, isItemSource, type TrustItem } from "./web-sections-shared";
+import { DEFAULT_TRUST, isCatColSource, isItemSource, type TrustItem } from "./web-sections-shared";
 
 /** ওয়েবসাইটের হোমপেইজের অংশগুলো: ব্যানার, ক্যাটাগরি গ্রিড, জনপ্রিয় লেখক/প্রকাশনী, সেকশনের ডাটা */
 
@@ -150,14 +150,126 @@ export type SectionRow = {
   settings: Record<string, unknown> | null;
 };
 
+// ───────────────────────── ক্যাম্পেইন / অফার ─────────────────────────
+export type Campaign = {
+  id: number;
+  title: string;
+  slug: string;
+  kind: string;
+  subtitle: string | null;
+  description: string | null;
+  image: string | null;
+  banner: string | null;
+  color: string;
+  badge: string;
+  discount: number;
+  startsAt: string | null;
+  endsAt: string | null;
+  /** এখন চলছে (শুরু হয়েছে, শেষ হয়নি) */
+  live: boolean;
+};
+const CAMP_COLS = sql`id, title, slug, kind, subtitle, description, image_url, banner_url, color, badge, discount_pct::float as discount_pct,
+  starts_at, ends_at, (active and (starts_at is null or starts_at <= now()) and (ends_at is null or ends_at > now())) as live`;
+type CampRow = {
+  id: number;
+  title: string;
+  slug: string;
+  kind: string;
+  subtitle: string | null;
+  description: string | null;
+  image_url: string | null;
+  banner_url: string | null;
+  color: string;
+  badge: string | null;
+  discount_pct: number;
+  starts_at: string | Date | null;
+  ends_at: string | Date | null;
+  live: boolean;
+};
+const iso = (v: string | Date | null) => (v ? new Date(v).toISOString() : null);
+export const KIND_LABEL: Record<string, string> = { flash: "ফ্ল্যাশ সেল", freeship: "ফ্রি শিপিং", discount: "অফার" };
+const toCamp = (r: CampRow): Campaign => ({
+  id: Number(r.id),
+  title: r.title,
+  slug: r.slug,
+  kind: r.kind,
+  subtitle: r.subtitle,
+  description: r.description,
+  image: r.image_url,
+  banner: r.banner_url,
+  color: r.color || "#dc3545",
+  badge: r.badge || KIND_LABEL[r.kind] || "অফার",
+  discount: Number(r.discount_pct) || 0,
+  startsAt: iso(r.starts_at),
+  endsAt: iso(r.ends_at),
+  live: Boolean(r.live),
+});
+
+/** চলতি ক্যাম্পেইনগুলো ("আজকের অফার" পাতা) — টেবিল না থাকলে খালি */
+export async function liveCampaigns(): Promise<Campaign[]> {
+  try {
+    const r = await db.execute(sql`select ${CAMP_COLS} from web_campaigns
+      where active and (starts_at is null or starts_at <= now()) and (ends_at is null or ends_at > now())
+      order by sort_order, id`);
+    return (r.rows as CampRow[]).map(toCamp);
+  } catch {
+    return [];
+  }
+}
+
+export async function campaignBy(where: { id?: number; slug?: string }): Promise<Campaign | null> {
+  try {
+    const r = await db.execute(sql`select ${CAMP_COLS} from web_campaigns where ${where.id ? sql`id = ${where.id}` : sql`slug = ${where.slug ?? ""}`} limit 1`);
+    const x = r.rows[0] as CampRow | undefined;
+    return x ? toCamp(x) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** ERP-র সেকশন ফর্মের ড্রপডাউন */
+export async function campaignOptions(): Promise<{ id: number; name: string }[]> {
+  try {
+    const r = await db.execute(sql`select id, title, active, ends_at < now() as over from web_campaigns order by sort_order, id`);
+    return (r.rows as { id: number; title: string; active: boolean; over: boolean | null }[]).map((x) => ({
+      id: Number(x.id),
+      name: `${x.title}${!x.active ? " (বন্ধ)" : x.over ? " (শেষ)" : ""}`,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export type CatCol = { id: number; name: string; slug: string | null; items: WebItem[] };
+
+/** ক্যাটাগরি ধরে কলাম/বাক্স: প্রতিটা সাব-ক্যাটাগরিতে প্রথম কয়েকটা বই (খালিগুলো বাদ) */
+export async function catCols(rootId: number | null, limit: number, perCat: number, sortBy: string, inStockOnly: boolean): Promise<CatCol[]> {
+  const pr = await db.execute(sql`
+    select id, coalesce(name_bn, name) as name, slug from item_categories
+    where active and show_on_web and ${rootId ? sql`parent_id = ${rootId}` : sql`is_featured`}
+    order by sort_order, coalesce(name_bn, name)
+    limit ${Math.max(1, Math.min(20, limit)) + 6}`);
+  const cats = pr.rows as { id: number; name: string; slug: string | null }[];
+  const out = await Promise.all(
+    cats.map(async (c) => {
+      const r = await webItems({ source: "category", categoryId: Number(c.id), includeSub: true, sortBy: sortBy || "bestseller", limit: perCat, inStockOnly });
+      return { id: Number(c.id), name: c.name, slug: c.slug, items: r.items };
+    }),
+  );
+  return out.filter((x) => x.items.length).slice(0, Math.max(1, Math.min(20, limit)));
+}
+
 export type SectionData = {
-  kind: "items" | "banners" | "trust" | "categories" | "people";
+  kind: "items" | "banners" | "trust" | "categories" | "people" | "catcols";
   total: number;
   items?: WebItem[];
   banners?: WebBanner[];
   trust?: TrustItem[];
   categories?: GridCat[];
   people?: WebPerson[];
+  /** উৎস = ক্যাম্পেইন হলে তার রং, লেবেল, সময় */
+  camp?: Campaign | null;
+  cols?: CatCol[];
 };
 
 /** একটা সেকশনের ভেতরের জিনিস — উৎস অনুযায়ী বই, ব্যানার, ক্যাটাগরি বা লেখক */
@@ -180,7 +292,17 @@ export async function sectionData(s: SectionRow, offset = 0): Promise<SectionDat
     const people = await popularPeople(s.source, lim);
     return { kind: "people", total: people.length, people };
   }
+  if (isCatColSource(s.source)) {
+    const cols = await catCols(s.category_id, lim, Number(set.perCat ?? 4) || 4, s.sort_by === "manual" ? "bestseller" : s.sort_by, s.in_stock_only);
+    return { kind: "catcols", total: cols.length, cols };
+  }
   if (!isItemSource(s.source)) return { kind: "items", total: 0, items: [] };
+  let camp: Campaign | null = null;
+  if (s.source === "campaign") {
+    camp = await campaignBy({ id: Number(set.campaignId) || -1 });
+    // শেষ হয়ে গেলে / বন্ধ থাকলে সেকশনও দেখায় না
+    if (!camp || !camp.live) return { kind: "items", total: 0, items: [], camp };
+  }
   const r = await webItems({
     source: s.source,
     categoryId: s.category_id,
@@ -190,6 +312,7 @@ export async function sectionData(s: SectionRow, offset = 0): Promise<SectionDat
     offset,
     inStockOnly: s.in_stock_only,
     sectionId: s.id,
+    campaignId: camp?.id ?? null,
   });
-  return { kind: "items", total: r.total, items: r.items };
+  return { kind: "items", total: r.total, items: r.items, camp };
 }

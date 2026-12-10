@@ -28,6 +28,8 @@ export async function saveSection(id: number | null, _prev: State, fd: FormData)
   const source = pick(SECTION_SOURCES, p.source, "category");
   const categoryId = Number(p.categoryId) || null;
   if (source === "category" && !categoryId) return { error: "কোন ক্যাটাগরির বই দেখাবে, বাছুন" };
+  const campaignId = Number(p.campaignId) || null;
+  if (source === "campaign" && !campaignId) return { error: "কোন ক্যাম্পেইনের বই দেখাবে, বাছুন (আগে ক্যাম্পেইন ট্যাবে বানিয়ে নিন)" };
   const slug = catSlug(String(p.slug || p.titleEn || "")) || `section-${Date.now().toString(36)}`;
   const dup = await db.execute(sql`select 1 from web_sections where slug = ${slug} ${id ? sql`and id <> ${id}` : sql``} limit 1`);
   if (dup.rows.length) return { error: `"${slug}" স্লাগটা অন্য সেকশনে আছে` };
@@ -55,7 +57,7 @@ export async function saveSection(id: number | null, _prev: State, fd: FormData)
     slug,
     placement: pick(SECTION_PLACEMENTS, p.placement, "home"),
     source,
-    categoryId: source === "category" || source === "catgrid" ? categoryId : null,
+    categoryId: ["category", "catgrid", "catrank", "catbox"].includes(source) ? categoryId : null,
     includeSub: p.includeSub !== false,
     sortBy: pick(SECTION_SORTS, p.sortBy, "newest"),
     itemLimit: Math.max(1, Math.min(60, Math.round(Number(p.itemLimit) || 12))),
@@ -64,7 +66,11 @@ export async function saveSection(id: number | null, _prev: State, fd: FormData)
         ? { items: textToTrust(String(p.trustText ?? "")) }
         : source === "catgrid"
           ? { children: Math.max(0, Math.min(12, Math.round(Number(p.gridChildren ?? 4)))) }
-          : null,
+          : source === "campaign"
+            ? { campaignId }
+            : source === "catrank" || source === "catbox"
+              ? { perCat: Math.max(2, Math.min(8, Math.round(Number(p.gridChildren ?? 4)) || 4)) }
+              : null,
     layout: pick(SECTION_LAYOUTS, p.layout, "carousel"),
     inStockOnly: Boolean(p.inStockOnly),
     bannerUrl: s(p.bannerUrl, 1000),

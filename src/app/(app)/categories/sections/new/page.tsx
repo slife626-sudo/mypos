@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requirePerm } from "@/lib/auth";
 import { loadCategoryTree } from "@/lib/categories";
+import { campaignOptions } from "@/lib/web-home";
 import { saveSection } from "../../section-actions";
 import { SectionEditor } from "../SectionEditor";
 
@@ -9,7 +10,7 @@ export const metadata = { title: "New section" };
 export default async function NewSection({ searchParams }: { searchParams: Promise<{ category?: string }> }) {
   await requirePerm("item-categories.edit");
   const sp = await searchParams;
-  const { list, byId } = await loadCategoryTree();
+  const [{ list, byId }, camps] = await Promise.all([loadCategoryTree(), campaignOptions()]);
   const cat = byId.has(Number(sp.category)) ? String(Number(sp.category)) : "";
   const c = cat ? byId.get(Number(cat))! : null;
   return (
@@ -20,6 +21,7 @@ export default async function NewSection({ searchParams }: { searchParams: Promi
       <h1 className="text-xl font-bold">নতুন ওয়েবসাইট সেকশন</h1>
       <SectionEditor
         cats={list.filter((x) => x.active).map((x) => ({ id: x.id, name: x.path }))}
+        camps={camps}
         action={saveSection.bind(null, null)}
         initial={{
           titleBn: c ? c.nameBn || c.name : "",
@@ -41,6 +43,7 @@ export default async function NewSection({ searchParams }: { searchParams: Promi
           manualCodes: "",
           trustText: "",
           gridChildren: "4",
+          campaignId: "",
         }}
       />
     </div>

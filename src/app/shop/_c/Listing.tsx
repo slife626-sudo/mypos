@@ -41,7 +41,7 @@ export async function Listing({
   before?: ReactNode;
 }) {
   const page = Math.max(1, Math.min(500, Number(one(sp, "page")) || 1));
-  const sort = SORTS.includes(one(sp, "sort")) ? one(sp, "sort") : query.sortBy && SORTS.includes(query.sortBy) ? query.sortBy : "newest";
+  const sort = SORTS.includes(one(sp, "sort")) ? one(sp, "sort") : query.sortBy && (SORTS.includes(query.sortBy) || query.sortBy === "manual") ? query.sortBy : "newest";
   const attrs: Record<string, string[]> = {};
   for (const k of fo.attrKeys ?? []) {
     const v = all(sp, `f.${k}`);
