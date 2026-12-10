@@ -5,9 +5,9 @@ import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { purchaseLines, purchaseReturns, purchases, suppliers, users, warehouses } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
-import { prettyQty } from "@/lib/amount";
-import { docNo, fmtDate, itemInfo } from "@/lib/docs";
+import { barcodeDescs, docNo, fmtDate, itemInfo } from "@/lib/docs";
 import { getT, money } from "@/lib/i18n";
+import { DocLinesTable } from "@/components/DocLinesTable";
 import { Flash } from "@/components/Flash";
 import { PurchasePrintActions } from "@/components/print/PurchasePrintActions";
 
@@ -40,7 +40,7 @@ export default async function PurchaseView({
   if (!row) notFound();
   const p = row.p;
 
-  const [info, share] = await Promise.all([itemInfo(lines.map((l) => l.itemId)), purchaseShare(id, lang)]);
+  const [info, share, bdesc] = await Promise.all([itemInfo(lines.map((l) => l.itemId)), purchaseShare(id, lang), barcodeDescs(lines)]);
   const due = Number(p.total) - Number(p.paid);
   const ok = { saved: bn ? "সেভ হয়েছে" : "Saved", returned: bn ? "ফেরত সেভ হয়েছে" : "Return saved" }[sp.ok ?? ""];
 
@@ -83,39 +83,7 @@ export default async function PurchaseView({
           </div>
         </div>
 
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>#</th>
-              <th>{bn ? "আইটেম" : "Item"}</th>
-              <th className="text-right">{bn ? "পরিমাণ" : "Qty"}</th>
-              <th className="text-right">{bn ? "দাম" : "Cost"}</th>
-              <th className="text-right">{bn ? "ছাড়" : "Disc."}</th>
-              <th className="text-right">{bn ? "মোট" : "Total"}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((l, i) => {
-              const it = info.get(l.itemId);
-              return (
-                <tr key={l.id}>
-                  <td>{i + 1}</td>
-                  <td>
-                    {it?.name}
-                    {l.remarks && <div className="text-xs text-amber-700">✎ {l.remarks}</div>}
-                    <span className="ml-2 font-mono text-xs text-gray-500">{it?.sku}</span>
-                  </td>
-                  <td className="text-right tabular-nums">
-                    {prettyQty(l.qty)} {it?.unit}
-                  </td>
-                  <td className="text-right tabular-nums">{money(l.unitPrice, lang)}</td>
-                  <td className="text-right tabular-nums">{Number(l.discount) ? money(l.discount, lang) : ""}</td>
-                  <td className="text-right tabular-nums">{money(l.lineTotal, lang)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <DocLinesTable lines={lines} info={info} bdesc={bdesc} subtotal={p.subtotal} lang={lang} />
 
         <div className="ml-auto w-full max-w-xs space-y-1 text-sm">
           <Line label={bn ? "সাবটোটাল" : "Subtotal"} value={money(p.subtotal, lang)} />
