@@ -66,7 +66,22 @@ export function BookCard({ b, base, flash = false }: { b: WebItem; base: string;
   );
 }
 
-export function SecHead({ title, href, more, bar }: { title: string; href?: string | null; more?: string; bar?: string }) {
+export function SecHead({ title, href, more, bar, logo }: { title: string; href?: string | null; more?: string; bar?: string; logo?: string | null }) {
+  // লোগো/ছবি দেওয়া থাকলে মাঝখানে: [ছবি] | শিরোনাম
+  if (logo)
+    return (
+      <div className="shc">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={logo} alt="" loading="lazy" />
+        <span className="d" />
+        <h2>{title}</h2>
+        {href && (
+          <Link className="more" href={href}>
+            {more ?? "সব দেখুন"} <i className="bi bi-arrow-right" />
+          </Link>
+        )}
+      </div>
+    );
   return (
     <div className="shd">
       <div>

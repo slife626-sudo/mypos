@@ -66,7 +66,7 @@ export function Section({ s, base, alt }: { s: ShopSection; base: string; alt: b
     return (
       <div className={`sec ${alt ? "alt" : ""}`}>
         <div className="sc">
-          <SecHead title={s.title} href={more} more={pub ? "সকল প্রকাশনী" : "সকল লেখক"} bar={BAR[s.source]} />
+          <SecHead title={s.title} href={more} more={pub ? "সকল প্রকাশনী" : "সকল লেখক"} bar={BAR[s.source]} logo={s.logo} />
           <Slider>
             {ppl.map((p) => (
               <div className="au" key={p.id}>
@@ -87,7 +87,7 @@ export function Section({ s, base, alt }: { s: ShopSection; base: string; alt: b
   if (d.kind === "catcols") {
     const cols = d.cols ?? [];
     if (!cols.length) return null;
-    return s.source === "catbox" ? <BoxCols title={s.title} cols={cols} base={base} /> : <RankCols title={s.title} cols={cols} base={base} alt={alt} />;
+    return s.source === "catbox" ? <BoxCols title={s.title} cols={cols} base={base} logo={s.logo} /> : <RankCols title={s.title} cols={cols} base={base} alt={alt} logo={s.logo} />;
   }
   const items = d.items ?? [];
   if (!items.length) return null;
@@ -95,7 +95,7 @@ export function Section({ s, base, alt }: { s: ShopSection; base: string; alt: b
   return (
     <div className={`sec ${alt ? "alt" : ""}`}>
       <div className="sc">
-        <SecHead title={s.title} href={more} more={`সকল ${s.title}`} bar={BAR[s.source]} />
+        <SecHead title={s.title} href={more} more={`সকল ${s.title}`} bar={BAR[s.source]} logo={s.logo} />
         <Slider>
           {items.map((b) => (
             <BookCard key={b.id} b={b} base={base} />

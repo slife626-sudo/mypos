@@ -462,3 +462,10 @@
  .shop .sl.rkw .it{width:84vw}.shop .sl.bxw .it{width:80vw}
  .shop .offg{grid-template-columns:1fr 1fr;gap:10px}.shop .offb b{font-size:13.5px}
 }
+/* সেকশনের মাঝখানের শিরোনাম: [লোগো] | শিরোনাম */
+.shop .shc{display:flex;align-items:center;justify-content:center;gap:18px;margin:4px auto 18px;flex-wrap:wrap;text-align:center}
+.shop .shc img{height:110px;width:auto;max-width:240px;object-fit:contain;background:#fff;border-radius:6px;padding:6px 10px}
+.shop .shc .d{width:1.5px;height:44px;background:#dc2626;opacity:.8}
+.shop .shc h2{margin:0;font-size:24px;font-weight:700;color:#1f2937}
+.shop .shc .more{flex-basis:100%;font-size:13.5px;color:var(--pr)!important;margin-top:-6px}
+@media (max-width:640px){.shop .shc{gap:10px}.shop .shc img{height:70px;max-width:150px}.shop .shc .d{height:30px}.shop .shc h2{font-size:18px}}

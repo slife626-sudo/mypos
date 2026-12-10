@@ -293,7 +293,7 @@ export async function getProduct(id: number): Promise<Product | null> {
 export const tk = (n: number) => `৳ ${Math.round(n).toLocaleString("en-US")}`;
 
 // ───────────────────────── হোম / ক্যাটাগরি পাতার সেকশন ─────────────────────────
-export type ShopSection = { id: number; title: string; slug: string; source: string; moreUrl: string | null; data: SectionData };
+export type ShopSection = { id: number; title: string; slug: string; source: string; moreUrl: string | null; logo: string | null; data: SectionData };
 
 /** চালু সেকশনগুলো ডাটাসহ (হোমপেইজ বা একটা ক্যাটাগরি পাতার) — ৫ মিনিট ক্যাশ */
 export const shopSections = unstable_cache(
@@ -305,7 +305,7 @@ export const shopSections = unstable_cache(
         and (s.ends_on is null or s.ends_on >= (now() at time zone 'Asia/Dhaka')::date)
         ${placement === "category" ? sql`and s.category_id = ${categoryId ?? 0}` : sql``}
       order by s.sort_order, s.id`);
-    type S = SectionRow & { title_bn: string; slug: string; link_url: string | null; category_slug: string | null };
+    type S = SectionRow & { title_bn: string; slug: string; link_url: string | null; banner_url: string | null; category_slug: string | null };
     const MORE: Record<string, string> = { authors: "/authors", publishers: "/publishers", new: "/search?sort=newest", bestseller: "/search?sort=popularity" };
     return Promise.all(
       (r.rows as S[]).map(async (s) => ({
@@ -313,6 +313,7 @@ export const shopSections = unstable_cache(
         title: s.title_bn,
         slug: s.slug,
         source: s.source,
+        logo: s.banner_url || null,
         moreUrl:
           s.link_url ||
           (s.source === "category" && s.category_slug ? `/category/${s.category_slug}` : MORE[s.source] ?? (isItemSource(s.source) ? `/section/${s.slug}` : null)),

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
+import { upload } from "@vercel/blob/client";
 import { SearchSelect, type SelOpt } from "@/components/SearchSelect";
 import { DEFAULT_TRUST, SECTION_LAYOUTS, SECTION_PLACEMENTS, SECTION_SORTS, SECTION_SOURCES, isItemSource, trustToText } from "@/lib/web-sections-shared";
 
@@ -55,6 +56,23 @@ export function SectionEditor({
   const [state, formAction, pending] = useActionState(action, null);
   const set = (p: Partial<SectionValues>) => setV((x) => ({ ...x, ...p }));
   const items = isItemSource(v.source);
+  const logoRef = useRef<HTMLInputElement>(null);
+  const [upBusy, setUpBusy] = useState(false);
+  const [upErr, setUpErr] = useState("");
+  const onLogo = async (f: File | undefined) => {
+    if (!f) return;
+    setUpErr("");
+    setUpBusy(true);
+    try {
+      const r = await upload(`banners/sec-${f.name.replace(/[^\w.\-]+/g, "_").slice(-60)}`, f, { access: "public", handleUploadUrl: "/api/blob/upload" });
+      set({ bannerUrl: r.url });
+    } catch (e) {
+      setUpErr(`ছবি আপলোড হয়নি: ${(e as Error).message}`);
+    } finally {
+      setUpBusy(false);
+      if (logoRef.current) logoRef.current.value = "";
+    }
+  };
   const Opt = ({ list }: { list: readonly { v: string; bn: string }[] }) => (
     <>
       {list.map((o) => (
@@ -233,9 +251,25 @@ export function SectionEditor({
             <Opt list={SECTION_LAYOUTS} />
           </select>
         </div>
-        <div className={items ? "" : "hidden"}>
-          <label className="label">ব্যানার ছবির লিংক (ঐচ্ছিক)</label>
-          <input value={v.bannerUrl} onChange={(e) => set({ bannerUrl: e.target.value })} className="input w-full" placeholder="https://…" />
+        <div className={["hero", "trust", "catgrid", "campaign"].includes(v.source) ? "hidden" : ""}>
+          <label className="label">শিরোনামের লোগো/ছবি (ঐচ্ছিক)</label>
+          <input ref={logoRef} type="file" accept="image/*" className="hidden" onChange={(e) => onLogo(e.target.files?.[0])} />
+          <div className="flex items-center gap-2">
+            {v.bannerUrl && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={v.bannerUrl} alt="" className="h-10 w-auto rounded border bg-white p-0.5" />
+            )}
+            <button type="button" onClick={() => logoRef.current?.click()} disabled={upBusy} className="btn-outline text-sm">
+              {upBusy ? "আপলোড হচ্ছে…" : v.bannerUrl ? "বদলান" : "📷 ছবি দিন"}
+            </button>
+            {v.bannerUrl && (
+              <button type="button" onClick={() => set({ bannerUrl: "" })} className="btn-outline text-sm text-red-600">
+                ✕
+              </button>
+            )}
+          </div>
+          <p className="mt-1 text-xs text-gray-500">দিলে শিরোনাম মাঝখানে আসবে: [ছবি] | শিরোনাম — যেমন বইমেলার লোগো।</p>
+          {upErr && <p className="mt-1 text-xs text-red-600">{upErr}</p>}
         </div>
         <div>
           <label className="label">&quot;সব দেখুন&quot; লিংক (ঐচ্ছিক)</label>

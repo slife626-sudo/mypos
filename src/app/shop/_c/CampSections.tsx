@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { Campaign, CatCol } from "@/lib/web-home";
 import type { WebItem } from "@/lib/web-catalog";
 import { tk } from "@/lib/shop";
-import { BookCard, Cover } from "./BookCard";
+import { BookCard, Cover, SecHead } from "./BookCard";
 import { Countdown } from "./Countdown";
 import { Slider } from "./Slider";
 
@@ -64,18 +64,11 @@ export function CampStrip({ c, items, base }: { c: Campaign; items: WebItem[]; b
 const COL_INK = ["#8b1a33", "#0f5132", "#1e3a8a", "#7c2d12", "#4c1d95", "#134e4a"];
 
 /** ক্যাটাগরিভিত্তিক সেরা বই — প্রতিটা কলামে ১, ২, ৩… নম্বর দেওয়া তালিকা */
-export function RankCols({ title, cols, base, alt }: { title: string; cols: CatCol[]; base: string; alt: boolean }) {
+export function RankCols({ title, cols, base, alt, logo }: { title: string; cols: CatCol[]; base: string; alt: boolean; logo?: string | null }) {
   return (
     <div className={`sec ${alt ? "alt" : ""}`}>
       <div className="sc">
-        {title && (
-          <div className="shd">
-            <div>
-              <span className="bar" />
-              <h2>{title}</h2>
-            </div>
-          </div>
-        )}
+        {title && <SecHead title={title} logo={logo} />}
         <Slider cls="rkw">
           {cols.map((c, k) => (
             <div className="rk" key={c.id} style={{ "--rk": COL_INK[k % COL_INK.length] } as CSSProperties}>
@@ -121,18 +114,11 @@ export function RankCols({ title, cols, base, alt }: { title: string; cols: CatC
 }
 
 /** ক্যাটাগরিভিত্তিক বই-বাক্স — প্রতিটা বাক্সে ২×২ বই */
-export function BoxCols({ title, cols, base }: { title: string; cols: CatCol[]; base: string }) {
+export function BoxCols({ title, cols, base, logo }: { title: string; cols: CatCol[]; base: string; logo?: string | null }) {
   return (
     <div className="sec alt bxs">
       <div className="sc">
-        {title && (
-          <div className="shd">
-            <div>
-              <span className="bar" />
-              <h2>{title}</h2>
-            </div>
-          </div>
-        )}
+        {title && <SecHead title={title} logo={logo} />}
         <Slider cls="bxw">
           {cols.map((c) => (
             <div className="bx" key={c.id}>
