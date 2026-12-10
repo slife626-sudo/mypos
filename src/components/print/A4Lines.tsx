@@ -88,6 +88,7 @@ export function A4Summary({
   lang,
   rows,
   extraDisc = 0,
+  roundOff = 0,
   charge = 0,
   paid,
   paidLabel,
@@ -99,6 +100,8 @@ export function A4Summary({
   lang: "bn" | "en";
   rows: A4Row[];
   extraDisc?: number;
+  /** ভাংতি ছাড় (বিক্রয়ে সর্বমোট পূর্ণ টাকা করতে) */
+  roundOff?: number;
   charge?: number;
   paid?: number;
   paidLabel?: string;
@@ -111,7 +114,7 @@ export function A4Summary({
   const f = mk(bn);
   const gross = rows.reduce((a, r) => a + r.qty * r.price, 0);
   const lineDisc = rows.reduce((a, r) => a + r.disc, 0);
-  const total = Math.max(0, gross - lineDisc - extraDisc + charge);
+  const total = Math.max(0, gross - lineDisc - extraDisc - roundOff + charge);
   const due = paid === undefined ? 0 : total - paid;
   return (
     <table className="s4">
@@ -136,6 +139,12 @@ export function A4Summary({
           <tr>
             <td>{bn ? "সার্ভিস / ডেলিভারি চার্জ" : "Service / delivery charge"}</td>
             <td className="r">+{f.tk(charge)}</td>
+          </tr>
+        )}
+        {roundOff > 0.004 && (
+          <tr>
+            <td>{bn ? "ভাংতি ছাড়" : "Rounding"}</td>
+            <td className="r">−{f.tk(roundOff)}</td>
           </tr>
         )}
         <tr className="big">

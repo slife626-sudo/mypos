@@ -42,6 +42,8 @@ export type ParsedDoc = {
   discount: string;
   serviceCharge: string;
   total: string;
+  /** বিক্রয়ে ভাংতি ছাড় (মোটের দশমিক অংশ) — discount-এর ভেতরেই ধরা, আলাদা দেখানোর জন্য রাখা */
+  roundOff: string;
   paid: string;
 };
 
@@ -140,7 +142,15 @@ export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): 
   if (discount === null || discount < 0n || discount > subtotal) return { error: docMsg("disc", lang) };
   const charge = hasMoney ? parseMoney(p.serviceCharge ?? "0") : 0n;
   if (charge === null || charge < 0n) return { error: docMsg("charge", lang) };
-  const total = subtotal - discount + charge;
+  let total = subtotal - discount + charge;
+  // বিক্রয়ে সর্বমোট সবসময় পূর্ণ টাকা — দশমিক অংশ ভাংতি ছাড় (কমিয়ে)
+  let roundOff = 0n;
+  let discountAll = discount;
+  if (mode === "sale" && total > 0n && total % 100n !== 0n) {
+    roundOff = total % 100n;
+    total -= roundOff;
+    discountAll = discount + roundOff;
+  }
   const paidIn = hasMoney ? parseMoney(p.paid) : 0n;
   if (paidIn === null || paidIn < 0n) return { error: docMsg("paid", lang) };
   // বেশি দিলে বাকিটা ফেরত (change) — রেকর্ডে মোটের বেশি পরিশোধ রাখা হয় না
@@ -165,9 +175,10 @@ export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): 
       adjustKind: p.adjustKind === "opening" ? "opening" : "adjust",
       lines,
       subtotal: moneyStr(subtotal),
-      discount: moneyStr(discount),
+      discount: moneyStr(discountAll),
       serviceCharge: moneyStr(charge),
       total: moneyStr(total),
+      roundOff: moneyStr(roundOff),
       paid: moneyStr(paid),
     },
   };

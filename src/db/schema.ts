@@ -477,6 +477,8 @@ export const sales = pgTable(
     paid: money("paid"),
     /** ভাউচারে অতিরিক্ত সার্ভিস চার্জ (মোটের সাথে যোগ হয়) */
     serviceCharge: money("service_charge"),
+    /** ভাংতি ছাড় — discount-এর ভেতরে ধরা আছে; বিলে আলাদা লাইনে দেখাতে (sql/sale-round.sql) */
+    roundOff: money("round_off"),
     paymentMethod: varchar("payment_method", { length: 20 }).default("cash").notNull(),
     /** posted | void */
     status: varchar("status", { length: 10 }).default("posted").notNull(),

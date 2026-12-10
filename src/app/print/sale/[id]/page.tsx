@@ -179,8 +179,9 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
           <table>
             <tbody>
               <tr><td>{bn ? `সাবটোটাল (${dig(String(+qtySum.toFixed(2)))} কপি)` : `Subtotal (${+qtySum.toFixed(2)} pcs)`}</td><td className="r">{tk(s.subtotal)}</td></tr>
-              {Number(s.discount) > 0 && <tr><td>{bn ? "ছাড়" : "Discount"}</td><td className="r">− {tk(s.discount)}</td></tr>}
+              {Number(s.discount) - Number(s.roundOff) > 0.004 && <tr><td>{bn ? "ছাড়" : "Discount"}</td><td className="r">− {tk(Number(s.discount) - Number(s.roundOff))}</td></tr>}
               {Number(s.serviceCharge) > 0 && <tr><td>{bn ? "সার্ভিস চার্জ" : "Service charge"}</td><td className="r">+ {tk(s.serviceCharge)}</td></tr>}
+              {Number(s.roundOff) > 0 && <tr><td>{bn ? "ভাংতি ছাড়" : "Rounding"}</td><td className="r">− {tk(s.roundOff)}</td></tr>}
               <tr className="b" style={{ fontSize: 14 }}><td>{bn ? "সর্বমোট" : "TOTAL"}</td><td className="r">৳ {tk(total)}</td></tr>
               <tr><td>{bn ? "পরিশোধ" : "Paid"} ({method})</td><td className="r">{tk(paid)}</td></tr>
               {due > 0.004 && <tr className="b"><td>{bn ? "বাকি" : "Due"}</td><td className="r">{tk(due)}</td></tr>}
@@ -340,7 +341,7 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
 
         <A4Lines lang={lang} rows={a4rows} netLabel={bn ? "বিক্রয় মূল্য" : "Net price"} />
         <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
-          <A4Summary lang={lang} rows={a4rows} extraDisc={Number(s.discount)} charge={Number(s.serviceCharge)} paid={paid} returned={retTotal} />
+          <A4Summary lang={lang} rows={a4rows} extraDisc={Number(s.discount) - Number(s.roundOff)} roundOff={Number(s.roundOff)} charge={Number(s.serviceCharge)} paid={paid} returned={retTotal} />
         </div>
 
         {s.note && <p style={{ marginTop: 12 }}>{bn ? "নোট: " : "Note: "}{s.note}</p>}

@@ -65,7 +65,7 @@ export default async function EditSale({ params }: { params: Promise<{ id: strin
           docDate: s.docDate,
           warehouseId: s.warehouseId,
           partyId: s.customerId,
-          discount: String(Number(s.discount)),
+          discount: String(Math.round((Number(s.discount) - Number(s.roundOff)) * 100) / 100),
           serviceCharge: String(Number(s.serviceCharge)),
           paid: String(Number(s.paid)),
           paymentMethod: s.paymentMethod,
