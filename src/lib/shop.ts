@@ -33,14 +33,6 @@ export type SiteSettings = {
   freeShipNote: string;
   /** ফুটারের লিংক: [{label, url}] */
   footerLinks: { label: string; url: string }[];
-  /** অর্ডার: ডেলিভারি এলাকা ও চার্জ */
-  shipZones: { name: string; charge: number }[];
-  /** এত টাকার বেশি অর্ডারে ডেলিভারি ফ্রি (0 = বন্ধ) */
-  freeShipOver: number;
-  /** বিকাশ/নগদ নম্বর — খালি থাকলে শুধু ক্যাশ অন ডেলিভারি */
-  bkash: string;
-  /** অর্ডার হওয়ার পর কাস্টমারকে দেখানো লেখা */
-  orderNote: string;
 };
 export const DEFAULT_SITE: SiteSettings = {
   name: "ওয়াহীদিয়া ইসলামিয়া লাইব্রেরী",
@@ -62,13 +54,6 @@ export const DEFAULT_SITE: SiteSettings = {
     { label: "সেবার শর্তাবলী", url: "/page/terms" },
     { label: "যোগাযোগ", url: "/page/contact" },
   ],
-  shipZones: [
-    { name: "রাজশাহী সিটির ভেতরে", charge: 60 },
-    { name: "রাজশাহীর বাইরে (সারাদেশ)", charge: 120 },
-  ],
-  freeShipOver: 0,
-  bkash: "",
-  orderNote: "আমাদের প্রতিনিধি শীঘ্রই ফোন করে অর্ডার নিশ্চিত করবেন।",
 };
 
 export const getSite = unstable_cache(
@@ -76,13 +61,7 @@ export const getSite = unstable_cache(
     try {
       const r = await db.execute(sql`select value from site_settings where key = 'site' limit 1`);
       const v = (r.rows[0] as { value: Partial<SiteSettings> } | undefined)?.value ?? {};
-      return {
-        ...DEFAULT_SITE,
-        ...v,
-        footerLinks: Array.isArray(v.footerLinks) ? v.footerLinks : DEFAULT_SITE.footerLinks,
-        shipZones: Array.isArray(v.shipZones) && v.shipZones.length ? v.shipZones : DEFAULT_SITE.shipZones,
-        freeShipOver: Number(v.freeShipOver) || 0,
-      };
+      return { ...DEFAULT_SITE, ...v, footerLinks: Array.isArray(v.footerLinks) ? v.footerLinks : DEFAULT_SITE.footerLinks };
     } catch {
       return DEFAULT_SITE; // টেবিল এখনো না থাকলে
     }
