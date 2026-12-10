@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { saleDrafts } from "@/db/schema";
+import { customers, saleDrafts } from "@/db/schema";
 import { getSite } from "@/lib/shop";
 
 export const dynamic = "force-dynamic";
@@ -91,7 +91,7 @@ export async function POST(req: Request) {
       : db.execute(sql`select count(*)::int as n from sale_drafts where source = 'ecommerce' and contact like ${"%" + phone + "%"} and created_at > now() - interval '1 hour'`),
     quote
       ? Promise.resolve({ rows: [] as unknown[] })
-      : db.execute(sql`select id from customers where right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 11) = ${phone} order by id limit 1`),
+      : db.execute(sql`select id, address from customers where right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 11) = ${phone} order by id limit 1`),
   ]);
   if (Number((recent.rows[0] as { n: number }).n) >= 5) return no("এই নম্বর থেকে অনেকগুলো অর্ডার হয়েছে — একটু পরে চেষ্টা করুন বা ফোন করুন", 429);
 
@@ -138,7 +138,20 @@ export async function POST(req: Request) {
   const payText = pay === "bkash" ? `বিকাশ/নগদ — TrxID: ${trx}` : "ক্যাশ অন ডেলিভারি";
   const fullNote = [`🌐 ওয়েবসাইট অর্ডার · ${zone!.name} · ডেলিভারি ৳${charge}${campFree ? " (ফ্রি শিপিং অফার)" : ""} · ${payText}`, note && `কাস্টমারের নোট: ${note}`].filter(Boolean).join("\n");
   const contact = `${name}, ${phone}, ${address}`.slice(0, 200);
-  const partyId = Number((cust.rows[0] as { id?: number } | undefined)?.id) || null;
+  // কাস্টমার: একই মোবাইলে আগে থেকে থাকলে সেটা (ঠিকানা খালি থাকলে ভরে দিই); না থাকলে নতুন কাস্টমার
+  const found = cust.rows[0] as { id: number; address: string | null } | undefined;
+  let partyId = Number(found?.id) || null;
+  let sameAddr = false;
+  if (found) {
+    if (!found.address?.trim()) {
+      await db.execute(sql`update customers set address = ${address}, updated_at = now() where id = ${found.id}`);
+      sameAddr = true;
+    } else sameAddr = found.address.trim() === address;
+  } else {
+    const [nc] = await db.insert(customers).values({ name, phone, address }).returning({ id: customers.id });
+    partyId = nc.id;
+    sameAddr = true;
+  }
 
   const data = {
     partyId,
@@ -148,7 +161,8 @@ export async function POST(req: Request) {
     paymentMethod: "cash",
     note: fullNote,
     priceTier: "",
-    ship: { on: true, name, phone, address, date: "", note: zone!.name, fromName: "", fromPhone: "", fromAddress: "" },
+    // কাস্টমারের ঠিকানাতেই পাঠাতে হলে শিপিং আলাদা লাগে না; পুরনো কাস্টমার অন্য ঠিকানা দিলে শিপিংয়ে
+    ship: { on: !sameAddr, name, phone, address, date: "", note: zone!.name, fromName: "", fromPhone: "", fromAddress: "" },
     lines: out,
     total,
     source: "ecommerce",
