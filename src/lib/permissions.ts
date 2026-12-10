@@ -146,6 +146,7 @@ export const MENU: MenuGroup[] = [
     key: "report",
     label: MODULE_LABELS.report,
     items: [
+      { href: "/reports/summary", perm: "reports.view", label: { en: "Business summary (monthly / yearly)", bn: "ব্যবসার সারসংক্ষেপ (মাসিক / বার্ষিক)" } },
       { href: "/reports/ledger", perm: "reports.view", label: { en: "Ledger", bn: "লেজার" } },
       { href: "/challans", perm: "sales.view", label: { en: "Challans", bn: "চালান (ইনভয়েস · ডেলিভারি চালান · ৮০ মিমি)" } },
       { href: "/reports/dues", perm: "reports.view", label: { en: "Dues (receivable / payable)", bn: "বাকি / দেনার তালিকা" } },
