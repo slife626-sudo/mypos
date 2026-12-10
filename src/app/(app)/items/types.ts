@@ -34,6 +34,7 @@ export type ItemFormData = {
   pubYear: string;
   weightGm: string;
   samplePdfUrl: string | null;
+  sampleDriveUrl: string;
   description: string;
   ebook: string;
   freeEbook: string;

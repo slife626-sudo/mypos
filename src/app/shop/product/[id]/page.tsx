@@ -8,6 +8,7 @@ import { Crumb } from "../../_c/Header";
 import { InfoTabs, ProductBuy, type InfoTab } from "../../_c/ProductBuy";
 import { Slider } from "../../_c/Slider";
 import { Countdown } from "../../_c/Countdown";
+import { LookInside } from "../../_c/LookInside";
 import { KIND_ICON } from "../../_c/CampSections";
 
 type P = { params: Promise<{ id: string }> };
@@ -126,11 +127,7 @@ export default async function ProductPage({ params }: P) {
       <div className="sc">
         <div className="pd">
           <div className="pdi">
-            {p.samplePdf && (
-              <a className="peek" href={p.samplePdf} target="_blank" rel="noopener">
-                একটু পড়ে দেখুন <i className="bi bi-arrow-down-right" />
-              </a>
-            )}
+            {p.look && <LookInside look={p.look} title={p.name} image={p.image} />}
             <div className="pdc">
               {p.discount > 0 && <span className="dbad">{p.discount}% ছাড়</span>}
               <Cover id={p.id} name={p.name} image={p.image} />

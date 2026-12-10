@@ -41,7 +41,7 @@ export const STAT_SQL: Record<(typeof STATS)[number], SQL> = {
   ebook: sql`i.ebook = 'YES'`,
   zero_price: sql`coalesce(i.sale_price, 0) = 0`,
   no_description: sql`(i.description is null or trim(i.description) = '' or i.description = '<p><br></p>')`,
-  no_look_inside: sql`(i.sample_pdf_url is null or i.sample_pdf_url = '')`,
+  no_look_inside: sql`(coalesce(i.sample_pdf_url, '') = '' and coalesce(i.sample_drive_url, '') = '')`,
   no_image: sql`(i.image_url is null or i.image_url = '')`,
   no_category: sql`i.category_id is null`,
 };
@@ -82,8 +82,8 @@ export function itemWhere(p: ItemListParams, withStat = true): SQL {
   }
   if (p.ecommerce === "1") conds.push(sql`i.is_ecommerce`);
   if (p.ecommerce === "0") conds.push(sql`not i.is_ecommerce`);
-  if (p.look_inside === "1") conds.push(sql`coalesce(i.sample_pdf_url, '') <> ''`);
-  if (p.look_inside === "0") conds.push(sql`coalesce(i.sample_pdf_url, '') = ''`);
+  if (p.look_inside === "1") conds.push(sql`(coalesce(i.sample_pdf_url, '') <> '' or coalesce(i.sample_drive_url, '') <> '')`);
+  if (p.look_inside === "0") conds.push(sql`(coalesce(i.sample_pdf_url, '') = '' and coalesce(i.sample_drive_url, '') = '')`);
   const min = price(p.min_price);
   if (min) conds.push(sql`i.sale_price >= ${min}`);
   const max = price(p.max_price);

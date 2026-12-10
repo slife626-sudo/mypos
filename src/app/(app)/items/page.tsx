@@ -67,7 +67,7 @@ export default async function ItemsManagement({ searchParams }: { searchParams: 
     db.execute(sql`select count(*)::int as n ${ITEM_FROM} where ${where}`),
     db.execute(sql`
       select i.id, i.sku, i.name, a.name as author, p.name as publisher, c.name as category, i.sale_price,
-             coalesce(i.sample_pdf_url, '') <> '' as look_inside, i.is_ecommerce
+             (coalesce(i.sample_pdf_url, '') <> '' or coalesce(i.sample_drive_url, '') <> '') as look_inside, i.is_ecommerce
       ${ITEM_FROM} where ${where}
       order by i.sku
       limit ${PER_PAGE} offset ${(page - 1) * PER_PAGE}`),

@@ -346,6 +346,8 @@ export const items = pgTable(
     weightGm: integer("weight_gm"),
     description: text("description"),
     samplePdfUrl: text("sample_pdf_url"),
+    /** Look inside-এর Google Drive লিংক (sql/look-inside-drive.sql) */
+    sampleDriveUrl: varchar("sample_drive_url", { length: 1000 }),
     ebook: varchar("ebook", { length: 3 }),
     freeEbook: varchar("free_ebook", { length: 3 }),
     ebookFormat: varchar("ebook_format", { length: 10 }),

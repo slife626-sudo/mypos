@@ -1,5 +1,6 @@
 "use server";
 
+import { driveFileId } from "@/lib/look-inside";
 import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -115,6 +116,8 @@ export async function saveItem(_prev: SaveResult, fd: FormData): Promise<SaveRes
   // নতুন আইটেমের কোড সার্ভারে অটোমেটিক তৈরি হয়; পুরনো আইটেমের কোড এডিট করা যায়
   let sku = id ? str(p.sku, 64) : await nextItemCode();
   if (!name) return { error: "Item name দিন" };
+  const driveRaw = String(p.sampleDriveUrl ?? "").trim();
+  if (driveRaw && !driveFileId(driveRaw)) return { error: "Look inside: Google Drive-এর একটা PDF ফাইলের লিংক দিন (ফোল্ডারের লিংক নয়) — যেমন https://drive.google.com/file/d/…/view" };
   if (!sku) return { error: "Item code দিন" };
   const salePrice = parseMoney(p.salePrice || "0");
   if (salePrice === null || salePrice < 0n) return { error: "Sale price সঠিক নয়" };
@@ -234,6 +237,7 @@ export async function saveItem(_prev: SaveResult, fd: FormData): Promise<SaveRes
     weightGm,
     description: cleanHtml(p.description),
     samplePdfUrl: url(p.samplePdfUrl),
+    sampleDriveUrl: driveRaw ? driveRaw.slice(0, 1000) : null,
     ebook,
     freeEbook: ebook === "YES" ? oneOf(p.freeEbook, ["YES", "NO"] as const) : null,
     ebookFormat: ebook === "YES" ? oneOf(p.ebookFormat, ["PDF", "EPUB"] as const) : null,

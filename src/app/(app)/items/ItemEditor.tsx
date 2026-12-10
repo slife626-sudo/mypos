@@ -548,6 +548,16 @@ export function ItemEditor({
                       </button>
                     </div>
                   )}
+                  <div className="mt-3 mb-[.3rem] text-[.9rem] text-[#495057] italic">অথবা Google Drive লিংক</div>
+                  <input
+                    value={f.sampleDriveUrl}
+                    onChange={(e) => up({ sampleDriveUrl: e.target.value })}
+                    placeholder="https://drive.google.com/file/d/…/view"
+                    className={`${bs.input} text-sm`}
+                  />
+                  <p className="mt-1 text-xs text-[#6c757d]">
+                    Drive-এ ফাইলটার Share → &quot;Anyone with the link&quot; দিন। PDF আপলোড করা থাকলে সেটাই আগে দেখাবে।
+                  </p>
                 </div>
                 <div className={`col-span-12 ${show("samplePdf") ? "md:col-span-8" : ""}`}>
                   <div className="mb-[.4rem] text-right text-[.95rem] text-[#495057] italic">description</div>
