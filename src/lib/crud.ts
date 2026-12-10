@@ -74,6 +74,11 @@ export function parseResourceForm(
         values[f.name] = v;
         break;
       }
+      case "image": {
+        // আপলোড করা ছবির লিংক — শুধু https লিংক রাখা হয়
+        values[f.name] = /^https:\/\//i.test(str) ? str.slice(0, f.maxLength ?? 1000) : null;
+        break;
+      }
       default: {
         if (!str) {
           if (f.required) return required();

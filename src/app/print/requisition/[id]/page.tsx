@@ -1,3 +1,4 @@
+import { CoLogo } from "@/components/print/CoLogo";
 import { notFound } from "next/navigation";
 import { asc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -88,6 +89,7 @@ export default async function PrintRequisition({ params, searchParams }: { param
         <style>{css}</style>
         {bar}
         <div className="sheet pos">
+          <CoLogo src={co?.logoUrl} h={40} />
           <div className="c b" style={{ fontSize: 15 }}>{company}</div>
           <div className="c b">{bn ? "রিকুইজিশন (চাহিদাপত্র)" : "REQUISITION"}</div>
           <div className="c">{no}{r.priority === "urgent" ? (bn ? " · জরুরি" : " · URGENT") : ""}</div>
@@ -127,6 +129,7 @@ export default async function PrintRequisition({ params, searchParams }: { param
       <div className="sheet a4">
         <div style={{ display: "flex", justifyContent: "space-between", gap: 16, borderBottom: "2px solid #000", paddingBottom: 8 }}>
           <div>
+            <CoLogo src={co?.logoUrl} h={64} center={false} />
             <div className="b" style={{ fontSize: 22 }}>{company}</div>
             {co?.phone && <div>{bn ? "ফোন: " : "Phone: "}{co.phone}</div>}
           </div>

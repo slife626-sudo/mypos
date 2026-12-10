@@ -1,3 +1,4 @@
+import { CoLogo } from "@/components/print/CoLogo";
 import { waQty } from "@/lib/wa";
 import { redirect } from "next/navigation";
 import { asc, eq, sql } from "drizzle-orm";
@@ -129,6 +130,7 @@ export default async function PrintDemand({ searchParams }: { searchParams: Prom
       <div className="sheet">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", borderBottom: "2px solid #000", paddingBottom: 6 }}>
           <div>
+            <CoLogo src={co?.logoUrl} h={64} center={false} />
             <div className="b" style={{ fontSize: 20 }}>{company}</div>
             {co?.phone && <div>{co.phone}</div>}
           </div>

@@ -39,6 +39,8 @@ export const companies = pgTable(
     nameBn: varchar("name_bn", { length: 200 }),
     phone: varchar("phone", { length: 50 }),
     address: text("address"),
+    /** লোগো (ভাউচার/ইনভয়েসের প্রিন্টে) — sql/company-logo.sql */
+    logoUrl: varchar("logo_url", { length: 1000 }),
     active: boolean("active").default(true).notNull(),
     ...timestamps(),
   },

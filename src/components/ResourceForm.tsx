@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Resource } from "@/lib/resources";
 import type { Option } from "@/lib/crud";
 import { tr, type Lang } from "@/lib/i18n-core";
+import { ImageField } from "./ImageField";
 
 type Props = {
   res: Resource;
@@ -38,6 +39,14 @@ export function ResourceForm({ res, lang, action, values, refs, selfId, labels }
             <div key={f.name} className="md:col-span-2">
               <label className="label" htmlFor={id}>{label}</label>
               <textarea id={id} name={f.name} rows={3} defaultValue={(val as string) ?? ""} className="input" />
+            </div>
+          );
+        }
+        if (f.type === "image") {
+          return (
+            <div key={f.name} className="md:col-span-2">
+              <label className="label">{label}</label>
+              <ImageField name={f.name} initial={(val as string) ?? ""} folder="logos" lang={lang} />
             </div>
           );
         }

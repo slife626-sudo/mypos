@@ -1,3 +1,4 @@
+import { CoLogo } from "@/components/print/CoLogo";
 import { transferShare } from "@/lib/share";
 import { notFound } from "next/navigation";
 import { eq, sql } from "drizzle-orm";
@@ -50,6 +51,7 @@ export default async function PrintTransfer({
       companyBn: companies.nameBn,
       companyPhone: companies.phone,
       companyAddress: companies.address,
+      companyLogo: companies.logoUrl,
       by: users.fullName,
     })
     .from(transfers)
@@ -151,6 +153,7 @@ export default async function PrintTransfer({
             {ci > 0 && <div className="cut">✂ - - - - - - - - - - - - - - - -</div>}
             <div className="sheet pos" style={ci > 0 ? { breakBefore: "page" } : undefined}>
               <div className="c">
+                <CoLogo src={row.companyLogo} h={40} />
                 <div className="b" style={{ fontSize: 16 }}>{company}</div>
                 {row.companyPhone && <div>{bn ? "ফোন: " : "Phone: "}{row.companyPhone}</div>}
               </div>
@@ -225,6 +228,7 @@ export default async function PrintTransfer({
         <div key={ci} className="sheet a4">
           <div style={{ display: "flex", justifyContent: "space-between", gap: 16, borderBottom: "2px solid #000", paddingBottom: 8 }}>
             <div>
+              <CoLogo src={row.companyLogo} h={64} center={false} />
               <div className="b" style={{ fontSize: 22 }}>{company}</div>
               {row.companyAddress && <div>{row.companyAddress}</div>}
               {row.companyPhone && <div>{bn ? "ফোন: " : "Phone: "}{row.companyPhone}</div>}

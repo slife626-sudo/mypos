@@ -1,3 +1,4 @@
+import { CoLogo } from "@/components/print/CoLogo";
 import { payMethods } from "@/lib/pay-methods";
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
@@ -41,6 +42,7 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
       companyBn: companies.nameBn,
       companyPhone: companies.phone,
       companyAddress: companies.address,
+      companyLogo: companies.logoUrl,
       createdBy: users.fullName,
     })
     .from(sales)
@@ -138,6 +140,7 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
         {bar}
         <div className="sheet pos">
           <div className="c">
+            <CoLogo src={row.companyLogo} h={40} />
             <div className="b" style={{ fontSize: 16 }}>{company}</div>
             <div>{row.warehouse}</div>
             {addr && <div>{addr}</div>}
@@ -218,6 +221,7 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
         <div className="sheet a4">
           <div style={{ display: "flex", justifyContent: "space-between", gap: 16, borderBottom: "2px solid #000", paddingBottom: 8 }}>
             <div>
+              <CoLogo src={row.companyLogo} h={64} center={false} />
               <div className="b" style={{ fontSize: 22 }}>{company}</div>
               {phone && <div>{bn ? "ফোন: " : "Phone: "}{phone}</div>}
             </div>
@@ -311,6 +315,7 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
       <div className="sheet a4">
         <div style={{ display: "flex", justifyContent: "space-between", gap: 16, borderBottom: "2px solid #000", paddingBottom: 8 }}>
           <div>
+            <CoLogo src={row.companyLogo} h={64} center={false} />
             <div className="b" style={{ fontSize: 22 }}>{company}</div>
             <div>{row.warehouse}</div>
             {addr && <div>{addr}</div>}

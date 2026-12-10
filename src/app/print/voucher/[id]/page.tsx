@@ -1,3 +1,4 @@
+import { CoLogo } from "@/components/print/CoLogo";
 import { voucherShare } from "@/lib/share";
 import { notFound } from "next/navigation";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
@@ -234,6 +235,7 @@ export default async function PrintVoucher({
             {ci > 0 && <div className="cut">✂ - - - - - - - - - - - - - - - -</div>}
             <div className="sheet pos" style={ci > 0 ? { breakBefore: "page" } : undefined}>
               <div className="c">
+                <CoLogo src={co?.logoUrl} h={40} />
                 <div className="b" style={{ fontSize: 16 }}>{company}</div>
                 {co?.address && <div>{co.address}</div>}
                 {co?.phone && <div>{bn ? "ফোন: " : "Phone: "}{co.phone}</div>}
@@ -300,6 +302,7 @@ export default async function PrintVoucher({
           <div key={ci} style={ci > 0 ? { marginTop: 18, paddingTop: 18, borderTop: "1.5px dashed #888" } : undefined}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 16, borderBottom: "2px solid #000", paddingBottom: 8 }}>
               <div>
+                <CoLogo src={co?.logoUrl} h={64} center={false} />
                 <div className="b" style={{ fontSize: 22 }}>{company}</div>
                 {co?.address && <div>{co.address}</div>}
                 {co?.phone && <div>{bn ? "ফোন: " : "Phone: "}{co.phone}</div>}

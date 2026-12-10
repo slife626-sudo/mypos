@@ -1,3 +1,4 @@
+import { CoLogo } from "@/components/print/CoLogo";
 import { payMethods } from "@/lib/pay-methods";
 import { purchaseShare } from "@/lib/share";
 import { notFound } from "next/navigation";
@@ -40,6 +41,7 @@ export default async function PrintPurchase({ params, searchParams }: { params: 
       companyBn: companies.nameBn,
       companyPhone: companies.phone,
       companyAddress: companies.address,
+      companyLogo: companies.logoUrl,
       createdBy: users.fullName,
     })
     .from(purchases)
@@ -131,6 +133,7 @@ export default async function PrintPurchase({ params, searchParams }: { params: 
         {bar}
         <div className="sheet pos">
           <div className="c">
+            <CoLogo src={row.companyLogo} h={40} />
             <div className="b" style={{ fontSize: 16 }}>{company}</div>
             <div>{row.warehouse}</div>
             {addr && <div>{addr}</div>}
@@ -205,6 +208,7 @@ export default async function PrintPurchase({ params, searchParams }: { params: 
       <div className="sheet a4">
         <div style={{ display: "flex", justifyContent: "space-between", gap: 16, borderBottom: "2px solid #000", paddingBottom: 8 }}>
           <div>
+            <CoLogo src={row.companyLogo} h={64} center={false} />
             <div className="b" style={{ fontSize: 22 }}>{company}</div>
             <div>{row.warehouse}</div>
             {addr && <div>{addr}</div>}

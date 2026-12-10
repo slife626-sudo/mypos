@@ -1,3 +1,4 @@
+import { CoLogo } from "@/components/print/CoLogo";
 import { normShip } from "@/lib/shipping";
 import { draftShare } from "@/lib/share";
 import { notFound } from "next/navigation";
@@ -126,6 +127,7 @@ export default async function PrintDraft({ params, searchParams }: { params: Pro
         {bar}
         <div className="sheet pos">
           <div className="c">
+            <CoLogo src={co?.logoUrl} h={40} />
             <div className="b" style={{ fontSize: 16 }}>{company}</div>
             {co?.phone && <div>{bn ? "ফোন: " : "Phone: "}{co.phone}</div>}
           </div>
@@ -208,6 +210,7 @@ export default async function PrintDraft({ params, searchParams }: { params: Pro
       <div className="sheet a4">
         <div style={{ display: "flex", justifyContent: "space-between", gap: 16, borderBottom: "2px solid #000", paddingBottom: 8 }}>
           <div>
+            <CoLogo src={co?.logoUrl} h={64} center={false} />
             <div className="b" style={{ fontSize: 22 }}>{company}</div>
             {co?.address && <div>{co.address}</div>}
             {co?.phone && <div>{bn ? "ফোন: " : "Phone: "}{co.phone}</div>}

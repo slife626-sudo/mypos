@@ -8,7 +8,7 @@ import type { L } from "./i18n-core";
  * লিস্ট, সার্চ, যোগ/এডিট/ডিলিট পেইজ আর পারমিশন নিজে থেকেই তৈরি হয়।
  */
 
-export type FieldType = "text" | "textarea" | "email" | "int" | "money" | "checkbox" | "select" | "enum" | "lang";
+export type FieldType = "text" | "textarea" | "email" | "int" | "money" | "checkbox" | "select" | "enum" | "lang" | "image";
 
 export type Field = {
   name: string;
@@ -71,6 +71,7 @@ export const RESOURCES: Resource[] = [
       { name: "parentId", label: { en: "Parent company", bn: "মূল কোম্পানি" }, type: "select", ref: "companies", list: true },
       F.phone,
       F.address,
+      { name: "logoUrl", label: { en: "Logo (shows on printed vouchers)", bn: "লোগো (ভাউচার/ইনভয়েসের প্রিন্টে আসবে)" }, type: "image", maxLength: 1000 },
       F.active,
     ],
   },
