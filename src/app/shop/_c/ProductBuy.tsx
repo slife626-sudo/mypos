@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ProductVariant } from "@/lib/shop";
 import { addToCart, toast } from "./cart";
 
@@ -12,10 +12,13 @@ export function ProductBuy({
   p,
   base,
   variantLabel,
+  excerpt,
 }: {
   p: { id: number; name: string; image: string | null; mrp: number; price: number; discount: number; inStock: boolean; preorder: boolean; variants: ProductVariant[] };
   base: string;
   variantLabel: string;
+  /** বিবরণের শুরুর অংশ (সাধারণ লেখা) */
+  excerpt?: string;
 }) {
   const router = useRouter();
   const vs = p.variants.length > 1 ? p.variants : [];
@@ -44,6 +47,14 @@ export function ProductBuy({
           </>
         )}
       </div>
+      {excerpt && (
+        <div className="pexc">
+          <p>{excerpt}</p>
+          <button type="button" onClick={() => openInfo("intro")}>
+            আরও দেখুন <i className="bi bi-chevron-down" />
+          </button>
+        </div>
+      )}
       <div className={`stk ${ok ? "" : "no"}`}>
         <i className={`bi bi-${ok ? "check-circle" : "x-circle"}`} /> {pre ? "প্রি-অর্ডার চলছে" : ok ? "স্টকে আছে" : "স্টক নেই"}
       </div>
@@ -61,7 +72,6 @@ export function ProductBuy({
         </>
       )}
       {ok && (
-        <>
           <div className="qty">
             পরিমাণ:
             <div>
@@ -74,35 +84,147 @@ export function ProductBuy({
               </button>
             </div>
           </div>
-          <div className="pbt">
+      )}
+      <div className="pbt">
+        {ok && (
+          <>
             <button className="g" onClick={() => add(false)}>
               <i className="bi bi-cart-plus" /> কার্টে যোগ করুন
             </button>
             <button className="r" onClick={() => add(true)}>
               <i className="bi bi-lightning-charge-fill" /> {pre ? "প্রি-অর্ডার করুন" : "এখনই কিনুন"}
             </button>
-          </div>
-        </>
-      )}
+          </>
+        )}
+        <Share title={p.name} />
+      </div>
     </>
   );
 }
 
-/** বইয়ের পরিচিতি / লেখক / প্রকাশনী — ট্যাব */
-export function InfoTabs({ tabs }: { tabs: { key: string; label: string; html: string }[] }) {
+/** নিচের ট্যাবে নিয়ে যায় ও সেই ট্যাব খুলে পুরো লেখা দেখায় */
+function openInfo(key: string) {
+  window.dispatchEvent(new CustomEvent("shop-info", { detail: key }));
+  document.getElementById("info")?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+/** শেয়ার: Facebook, WhatsApp, লিংক কপি, মোবাইলের শেয়ার মেনু */
+function Share({ title }: { title: string }) {
+  const [native, setNative] = useState(false);
+  useEffect(() => setNative(typeof navigator !== "undefined" && typeof navigator.share === "function"), []);
+  const url = () => window.location.href.split("#")[0];
+  const open = (u: string) => window.open(u, "_blank", "noopener,width=640,height=560");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url());
+      toast("লিংক কপি হয়েছে");
+    } catch {
+      toast("কপি করা যায়নি", false);
+    }
+  };
+  return (
+    <div className="pshare">
+      <span>শেয়ার:</span>
+      <button type="button" className="fb" title="Facebook-এ শেয়ার" aria-label="Facebook-এ শেয়ার" onClick={() => open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url())}`)}>
+        <i className="bi bi-facebook" />
+      </button>
+      <button type="button" className="wa" title="WhatsApp-এ পাঠান" aria-label="WhatsApp-এ পাঠান" onClick={() => open(`https://wa.me/?text=${encodeURIComponent(`${title}\n${url()}`)}`)}>
+        <i className="bi bi-whatsapp" />
+      </button>
+      <button type="button" className="cp" title="লিংক কপি" aria-label="লিংক কপি" onClick={copy}>
+        <i className="bi bi-link-45deg" />
+      </button>
+      {native && (
+        <button type="button" className="mo" title="আরও" aria-label="আরও জায়গায় শেয়ার" onClick={() => navigator.share({ title, url: url() }).catch(() => {})}>
+          <i className="bi bi-share" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+export type InfoTab = { key: string; label: string; html: string; head?: { name: string; image: string | null; href: string; linkText: string } };
+
+/** বইয়ের পরিচিতি / লেখক / প্রকাশনী — ট্যাব; লম্বা লেখা ছোট করে "আরও দেখুন" */
+export function InfoTabs({ tabs }: { tabs: InfoTab[] }) {
   const [t, setT] = useState(tabs[0]?.key);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const k = (e as CustomEvent<string>).detail;
+      if (tabs.some((x) => x.key === k)) setT(k);
+      setOpen(true);
+    };
+    window.addEventListener("shop-info", on);
+    return () => window.removeEventListener("shop-info", on);
+  }, [tabs]);
   const cur = tabs.find((x) => x.key === t) ?? tabs[0];
   if (!cur) return null;
   return (
-    <div className="tabs2">
+    <div className="tabs2" id="info">
       <nav role="tablist">
         {tabs.map((x) => (
-          <button key={x.key} role="tab" aria-selected={x.key === cur.key} className={x.key === cur.key ? "on" : ""} onClick={() => setT(x.key)}>
+          <button
+            key={x.key}
+            role="tab"
+            aria-selected={x.key === cur.key}
+            className={x.key === cur.key ? "on" : ""}
+            onClick={() => {
+              setT(x.key);
+              setOpen(false);
+            }}
+          >
             {x.label}
           </button>
         ))}
       </nav>
-      <div className="tc" dangerouslySetInnerHTML={{ __html: cur.html }} />
+      <div className="tc">
+        {cur.head && (
+          <div className="tch">
+            {cur.head.image ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={cur.head.image} alt="" />
+            ) : (
+              <span>{cur.head.name.trim()[0]}</span>
+            )}
+            <div>
+              <b>{cur.head.name}</b>
+              <a href={cur.head.href}>
+                {cur.head.linkText} <i className="bi bi-arrow-right" />
+              </a>
+            </div>
+          </div>
+        )}
+        <Clamp key={cur.key} html={cur.html} open={open} setOpen={setOpen} />
+      </div>
     </div>
+  );
+}
+
+/** লেখা ২২০px-এর বেশি লম্বা হলে কেটে দেখায় */
+function Clamp({ html, open, setOpen }: { html: string; open: boolean; setOpen: (v: boolean) => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [long, setLong] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el) setLong(el.scrollHeight > 260);
+  }, [html]);
+  return (
+    <>
+      <div ref={ref} className={`tcb ${long && !open ? "cut" : ""}`} dangerouslySetInnerHTML={{ __html: html }} />
+      {long && (
+        <button type="button" className="tcm" onClick={() => setOpen(!open)}>
+          {open ? (
+            <>
+              কম দেখুন <i className="bi bi-chevron-up" />
+            </>
+          ) : (
+            <>
+              আরও দেখুন <i className="bi bi-chevron-down" />
+            </>
+          )}
+        </button>
+      )}
+    </>
   );
 }

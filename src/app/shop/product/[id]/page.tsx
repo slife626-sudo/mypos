@@ -5,7 +5,7 @@ import { webItems, type WebItem } from "@/lib/web-catalog";
 import { catIndex, getProduct, shopBase, tk } from "@/lib/shop";
 import { BookCard, Cover, SecHead } from "../../_c/BookCard";
 import { Crumb } from "../../_c/Header";
-import { InfoTabs, ProductBuy } from "../../_c/ProductBuy";
+import { InfoTabs, ProductBuy, type InfoTab } from "../../_c/ProductBuy";
 import { Slider } from "../../_c/Slider";
 
 type P = { params: Promise<{ id: string }> };
@@ -83,11 +83,30 @@ export default async function ProductPage({ params }: P) {
     })
     .filter((x): x is { label: string; value: string } => x !== null);
 
-  const tabs = [
+  const tabs: InfoTab[] = [
     { key: "intro", label: isBook ? "বইয়ের পরিচিতি" : "পণ্যের বিবরণ", html: safeHtml(p.description) || "<p>বিবরণ শীঘ্রই যোগ হবে।</p>" },
-    ...(p.author?.bio ? [{ key: "au", label: "লেখক", html: `<p><b>${esc(p.author.name)}</b></p>${safeHtml(p.author.bio)}` }] : []),
-    ...(p.publisher?.bio && on("publisher") ? [{ key: "pu", label: "প্রকাশনী", html: `<p><b>${esc(p.publisher.name)}</b></p>${safeHtml(p.publisher.bio)}` }] : []),
+    ...(on("author") && p.author
+      ? [
+          {
+            key: "au",
+            label: "লেখক পরিচিতি",
+            html: safeHtml(p.author.bio) || "<p>লেখকের পরিচিতি শীঘ্রই যোগ হবে।</p>",
+            head: { name: p.author.name, image: p.author.image, href: `${base}/author/${p.author.slug}`, linkText: "লেখকের সব বই" },
+          },
+        ]
+      : []),
+    ...(on("publisher") && p.publisher
+      ? [
+          {
+            key: "pu",
+            label: "প্রকাশনী পরিচিতি",
+            html: safeHtml(p.publisher.bio) || "<p>প্রকাশনীর পরিচিতি শীঘ্রই যোগ হবে।</p>",
+            head: { name: p.publisher.name, image: p.publisher.image, href: `${base}/publisher/${p.publisher.slug}`, linkText: "প্রকাশনীর সব বই" },
+          },
+        ]
+      : []),
   ];
+  const excerpt = plain(p.description).slice(0, 400);
   const ld = {
     "@context": "https://schema.org",
     "@type": isBook ? "Book" : "Product",
@@ -182,6 +201,7 @@ export default async function ProductPage({ params }: P) {
             <ProductBuy
               base={base}
               variantLabel={isBook ? "সংস্করণ / বাঁধাই" : "ধরন / সাইজ"}
+              excerpt={excerpt}
               p={{ id: p.id, name: p.name, image: p.image, mrp: p.mrp, price: p.price, discount: p.discount, inStock: p.inStock, preorder: p.preorder, variants: p.variants }}
             />
           </div>
@@ -235,5 +255,20 @@ export default async function ProductPage({ params }: P) {
   );
 }
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+/** HTML বাদ দিয়ে সাধারণ লেখা (উপরের ছোট পরিচিতির জন্য) */
+function plain(s: string | null): string {
+  if (!s) return "";
+  return s
+    .replace(/<\s*(script|style)[\s\S]*?<\s*\/\s*\1\s*>/gi, " ")
+    .replace(/<br\s*\/?>|<\/p>|<\/li>/gi, " ")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
