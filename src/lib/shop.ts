@@ -309,3 +309,17 @@ export const getPages = unstable_cache(
   ["shop-pages"],
   { revalidate: 300, tags: ["shop-site"] },
 );
+
+/** প্রতিটা ক্যাটাগরিতে অনলাইনে দেখানো বই কয়টা (নিজের সরাসরি; সাবসহ যোগ পাতায় হয়) — ৫ মিনিট ক্যাশ */
+export const shopCatCounts = unstable_cache(
+  async (): Promise<Record<number, number>> => {
+    const r = await db.execute(sql`
+      select category_id as id, count(*)::int as n from items
+      where active and is_ecommerce and category_id is not null group by category_id`);
+    const out: Record<number, number> = {};
+    for (const x of r.rows as { id: number; n: number }[]) out[Number(x.id)] = Number(x.n);
+    return out;
+  },
+  ["shop-cat-counts"],
+  { revalidate: 300, tags: ["shop-catalog"] },
+);
