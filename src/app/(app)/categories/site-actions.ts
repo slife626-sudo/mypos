@@ -35,6 +35,13 @@ export async function saveSite(_prev: State, fd: FormData): Promise<State> {
     const v = s(p[k], 500);
     if (v && !/^https?:\/\//i.test(v)) return { error: `${k === "logoUrl" ? "লোগো" : k} লিংক https:// দিয়ে শুরু হতে হবে` };
   }
+  const shipZones = String(p.shipZonesText ?? "")
+    .split("\n")
+    .map((ln) => ln.split("|").map((x) => x.trim()))
+    .filter(([a]) => a)
+    .slice(0, 12)
+    .map(([n, c]) => ({ name: n.slice(0, 80), charge: Math.max(0, Math.round(Number(String(c ?? "").replace(/[^\d.]/g, "")) || 0)) }));
+  if (!shipZones.length) return { error: "অন্তত একটা ডেলিভারি এলাকা লিখুন (যেমন: রাজশাহী সিটির ভেতরে | 60)" };
   const site: SiteSettings = {
     name,
     shortName: s(p.shortName, 60) || name,
@@ -51,6 +58,10 @@ export async function saveSite(_prev: State, fd: FormData): Promise<State> {
     accentColor: color(p.accentColor, DEFAULT_SITE.accentColor),
     freeShipNote: s(p.freeShipNote, 200),
     footerLinks,
+    shipZones,
+    freeShipOver: Math.max(0, Math.round(Number(p.freeShipOver) || 0)),
+    bkash: s(p.bkash, 40),
+    orderNote: s(p.orderNote, 500),
   };
   const pagesIn = Array.isArray(p.pages) ? (p.pages as Record<string, unknown>[]) : [];
   const pages: SitePage[] = [];

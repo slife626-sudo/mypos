@@ -7,7 +7,7 @@ import { coverStyle } from "./cover";
 
 const tk = (n: number) => `৳ ${Math.round(n).toLocaleString("en-US")}`;
 
-/** কার্ট: পরিমাণ বদলানো, মোছা, মোট — অর্ডার দেওয়ার অংশ পরের ধাপে */
+/** কার্ট: পরিমাণ বদলানো, মোছা, মোট → চেকআউট */
 export function CartView({ base, note }: { base: string; note: string }) {
   const [l, setL] = useState<CartLine[] | null>(null);
   useEffect(() => {
@@ -89,9 +89,9 @@ export function CartView({ base, note }: { base: string; note: string }) {
           </div>
         )}
         <div className="muted">ডেলিভারি চার্জ পরের ধাপে যোগ হবে</div>
-        <button className="ckout" disabled title="শীঘ্রই">
-          অর্ডার করুন (শীঘ্রই)
-        </button>
+        <Link className="ckout" href={`${base}/checkout`}>
+          অর্ডার করুন <i className="bi bi-arrow-right" />
+        </Link>
         {note && <p className="muted">{note}</p>}
       </aside>
     </div>

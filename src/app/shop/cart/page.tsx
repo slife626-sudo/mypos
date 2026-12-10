@@ -10,7 +10,7 @@ export default async function CartPage() {
   return (
     <>
       <Crumb base={base} items={[["হোম", ""], ["কার্ট", null]]} />
-      <CartView base={base} note={site.hotline ? `এখনই অর্ডার করতে কল করুন: ${site.hotline}` : ""} />
+      <CartView base={base} note={[site.freeShipNote, site.hotline && `ফোনে অর্ডার: ${site.hotline}`].filter(Boolean).join(" · ")} />
     </>
   );
 }

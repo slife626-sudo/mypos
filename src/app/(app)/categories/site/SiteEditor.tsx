@@ -8,7 +8,7 @@ type State = { error?: string } | null;
 
 /** ওয়েবসাইটের নাম, যোগাযোগ, রং, ফুটার, আলাদা পাতা */
 export function SiteEditor({ site, pages, action, shopUrl }: { site: SiteSettings; pages: SitePage[]; action: (p: State, fd: FormData) => Promise<State>; shopUrl: string }) {
-  const [v, setV] = useState({ ...site, footerLinksText: site.footerLinks.map((l) => `${l.label} | ${l.url}`).join("\n") });
+  const [v, setV] = useState({ ...site, footerLinksText: site.footerLinks.map((l) => `${l.label} | ${l.url}`).join("\n"), shipZonesText: site.shipZones.map((z) => `${z.name} | ${z.charge}`).join("\n") });
   const [pg, setPg] = useState<SitePage[]>(pages);
   const [state, formAction, pending] = useActionState(action, null);
   const [busy, setBusy] = useState(false);
@@ -87,6 +87,25 @@ export function SiteEditor({ site, pages, action, shopUrl }: { site: SiteSetting
         {T({ k: "address", label: "ঠিকানা" })}
         {T({ k: "facebook", label: "Facebook পেজের লিংক", ph: "https://www.facebook.com/…" })}
         {T({ k: "youtube", label: "YouTube চ্যানেলের লিংক", ph: "https://www.youtube.com/@…" })}
+      </fieldset>
+
+      <fieldset className="card grid gap-3 md:grid-cols-2">
+        <legend className="px-1 text-sm font-semibold">অর্ডার ও ডেলিভারি</legend>
+        <div className="md:col-span-2">
+          <label className="label">ডেলিভারি এলাকা ও চার্জ — প্রতি লাইনে: এলাকা | টাকা</label>
+          <textarea value={v.shipZonesText} onChange={(e) => set({ shipZonesText: e.target.value })} rows={3} className="input w-full font-mono text-sm" placeholder={"রাজশাহী সিটির ভেতরে | 60\nরাজশাহীর বাইরে (সারাদেশ) | 120"} />
+          <p className="mt-1 text-xs text-gray-500">কাস্টমার অর্ডারের সময় এখান থেকে একটা এলাকা বেছে নেবে; চার্জটা বিক্রয়ের সার্ভিস চার্জে বসবে।</p>
+        </div>
+        <div>
+          <label className="label">এত টাকা বা বেশির অর্ডারে ডেলিভারি ফ্রি (0 = বন্ধ)</label>
+          <input type="number" min={0} value={v.freeShipOver} onChange={(e) => set({ freeShipOver: Number(e.target.value) || 0 })} className="input w-full" />
+        </div>
+        {T({ k: "bkash", label: "বিকাশ/নগদ নম্বর (খালি = শুধু ক্যাশ অন ডেলিভারি)", ph: "01XXXXXXXXX (পার্সোনাল)" })}
+        {T({ k: "freeShipNote", label: "কার্ট/চেকআউটে ছোট নোট (ঐচ্ছিক)", ph: "১০০০ টাকার বেশি অর্ডারে ডেলিভারি ফ্রি", wide: true })}
+        <div className="md:col-span-2">
+          <label className="label">অর্ডার হওয়ার পর কাস্টমারকে যা দেখাবে</label>
+          <textarea value={v.orderNote} onChange={(e) => set({ orderNote: e.target.value })} rows={2} className="input w-full" />
+        </div>
       </fieldset>
 
       <fieldset className="card grid gap-3">
