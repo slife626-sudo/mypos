@@ -548,7 +548,9 @@ export function ItemEditor({
                       </button>
                     </div>
                   )}
-                  <div className="mt-3 mb-[.3rem] text-[.9rem] text-[#495057] italic">অথবা Google Drive লিংক</div>
+                </div>
+                <div className={`col-span-12 md:col-span-4 ${show("samplePdf") ? "" : "hidden"}`}>
+                  <div className="mb-[.4rem] text-[.95rem] text-[#495057] italic">অথবা Google Drive লিংক</div>
                   <input
                     value={f.sampleDriveUrl}
                     onChange={(e) => up({ sampleDriveUrl: e.target.value })}
@@ -559,8 +561,8 @@ export function ItemEditor({
                     Drive-এ ফাইলটার Share → &quot;Anyone with the link&quot; দিন। PDF আপলোড করা থাকলে সেটাই আগে দেখাবে।
                   </p>
                 </div>
-                <div className={`col-span-12 ${show("samplePdf") ? "md:col-span-8" : ""}`}>
-                  <div className="mb-[.4rem] text-right text-[.95rem] text-[#495057] italic">description</div>
+                <div className="col-span-12">
+                  <div className="mb-[.4rem] text-[.95rem] text-[#495057] italic">description</div>
                   <DescEditor key={f.id ?? "new"} initial={initial.description} onChange={(html) => up({ description: html })} />
                 </div>
 
