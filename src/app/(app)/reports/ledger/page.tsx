@@ -48,7 +48,22 @@ export default async function Ledger({ searchParams }: { searchParams: Promise<{
   const coName = co ? (bn && co.nameBn ? co.nameBn : co.name) : "MY ERP";
   const printedAt = new Intl.DateTimeFormat(bn ? "bn-BD" : "en-GB", { timeZone: "Asia/Dhaka", dateStyle: "medium", timeStyle: "short" }).format(new Date());
   const sign = debitNature(acc.type) ? 1 : -1;
-  const { opening, lines } = await accountLedger(acc.id, from, to, party ? { kind: party.k, id: party.id } : undefined);
+  const { opening, lines: raw } = await accountLedger(acc.id, from, to, party ? { kind: party.k, id: party.id } : undefined);
+  // একই বিক্রয়/ক্রয়ের বিল আর সাথে দেওয়া টাকা পাশাপাশি দুই সারি না হয়ে এক সারিতে (Dr ও Cr দুটোই)
+  const lines: typeof raw = [];
+  for (const l of raw) {
+    const prev = lines[lines.length - 1];
+    if (
+      prev &&
+      (l.ref_type === "sale" || l.ref_type === "purchase") &&
+      prev.ref_type === l.ref_type &&
+      prev.ref_id === l.ref_id &&
+      prev.doc_date === l.doc_date &&
+      (prev.pname ?? "") === (l.pname ?? "")
+    ) {
+      lines[lines.length - 1] = { ...prev, debit: prev.debit + l.debit, credit: prev.credit + l.credit, memo: prev.memo || l.memo, others: prev.others || l.others };
+    } else lines.push({ ...l });
+  }
 
   // চলমান ব্যালান্স পুরনো থেকে হিসাব, দেখানো হবে নতুন থেকে
   let bal = sign * opening;
