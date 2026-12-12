@@ -70,8 +70,8 @@ export function ItemFilters({ init }: { init: Init }) {
     >
       <div className="p-4">
         {init.stat && <input type="hidden" name="stat" value={init.stat} />}
-        <div className="grid grid-cols-12 items-end gap-2">
-          <div className="col-span-12 lg:col-span-6 xl:col-span-3">
+        <div className="grid grid-cols-12 items-end gap-2 xl:grid-cols-[minmax(0,2.3fr)_minmax(0,1.5fr)_minmax(0,1.5fr)_minmax(0,1.3fr)_minmax(0,.85fr)_minmax(0,.85fr)_minmax(0,1.5fr)]">
+          <div className="col-span-12 lg:col-span-6 xl:col-span-1">
             <label className={lbl}>বই / লেখক / অনুবাদক / সম্পাদক / প্রকাশক</label>
             <div className="flex">
               <span className={`${bs.addon} rounded-r-none border-r-0`}>
@@ -80,15 +80,15 @@ export function ItemFilters({ init }: { init: Init }) {
               <input name="q" defaultValue={init.q} placeholder="নাম, লেখক, প্রকাশক বা কোড" className={`${bs.input} rounded-l-none`} />
             </div>
           </div>
-          <div className="col-span-12 md:col-span-4 lg:col-span-2 xl:col-span-2">
+          <div className="col-span-12 md:col-span-4 lg:col-span-2 xl:col-span-1">
             <label className={lbl}>প্রকাশনী</label>
             <SearchSelect name="publisher_id" placeholder="সব প্রকাশনী" options={pubs} value={pub} onChange={setPub} />
           </div>
-          <div className="col-span-12 md:col-span-4 lg:col-span-2 xl:col-span-2">
+          <div className="col-span-12 md:col-span-4 lg:col-span-2 xl:col-span-1">
             <label className={lbl}>লেখক</label>
             <SearchSelect name="author_id" placeholder="সব লেখক" options={auts} value={aut} onChange={setAut} />
           </div>
-          <div className="col-span-12 md:col-span-4 lg:col-span-2 xl:col-span-2">
+          <div className="col-span-12 md:col-span-4 lg:col-span-2 xl:col-span-1">
             <label className={lbl}>ক্যাটাগরি</label>
             <SearchSelect name="category_id" placeholder="সব ক্যাটাগরি" options={cats} value={cat} onChange={setCat} />
           </div>
@@ -108,13 +108,13 @@ export function ItemFilters({ init }: { init: Init }) {
               <option value="0">No</option>
             </select>
           </div>
-          <div className="col-span-6 md:col-span-3 xl:col-span-1">
-            <label className={lbl}>Min Price</label>
-            <input type="number" step="0.01" name="min_price" defaultValue={init.min_price} placeholder="0.00" className={`${bs.input} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none`} />
-          </div>
-          <div className="col-span-6 md:col-span-3 xl:col-span-1">
-            <label className={lbl}>Max Price</label>
-            <input type="number" step="0.01" name="max_price" defaultValue={init.max_price} placeholder="0.00" className={`${bs.input} [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none`} />
+          <div className="col-span-12 md:col-span-6 xl:col-span-1">
+            <label className={lbl}>দাম (Min – Max)</label>
+            <div className="flex items-center gap-1">
+              <input type="number" step="0.01" name="min_price" defaultValue={init.min_price} placeholder="Min" aria-label="Min Price" className={`${bs.input} min-w-0 px-2 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none`} />
+              <span className="text-[#6c757d]">–</span>
+              <input type="number" step="0.01" name="max_price" defaultValue={init.max_price} placeholder="Max" aria-label="Max Price" className={`${bs.input} min-w-0 px-2 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none`} />
+            </div>
           </div>
         </div>
         <div className="mt-3 flex gap-2">
