@@ -4,6 +4,7 @@ import { personProfile, type PersonKind } from "@/lib/web-home";
 import { Avatar } from "./BookCard";
 import { Crumb } from "./Header";
 import { Listing, type SP } from "./Listing";
+import { PersonActions } from "./PersonActions";
 
 /** লেখক / প্রকাশনীর পাতা: ছবি, পরিচিতি, বিষয়ের চিপ, তারপর সব বই ফিল্টারসহ */
 export async function PersonPage({ kind, slug, sp, base }: { kind: PersonKind; slug: string; sp: SP; base: string }) {
@@ -37,13 +38,7 @@ export async function PersonPage({ kind, slug, sp, base }: { kind: PersonKind; s
             </div>
             <div className="rule" />
             {p.bio && <div className="bio" dangerouslySetInnerHTML={{ __html: p.bio.replace(/<\s*script[\s\S]*?<\/\s*script\s*>/gi, "").replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "") }} />}
-            {p.website && (
-              <div className="pfa">
-                <a href={p.website} target="_blank" rel="noopener">
-                  <i className="bi bi-globe" /> ওয়েবসাইট
-                </a>
-              </div>
-            )}
+            <PersonActions name={p.name} website={p.website ?? null} />
           </div>
         </div>
         {p.subjects.length > 1 && (
@@ -57,6 +52,7 @@ export async function PersonPage({ kind, slug, sp, base }: { kind: PersonKind; s
           </div>
         )}
       </div>
+      <div id="books" className="pfbooks" />
       <Listing
         base={base}
         path={path}

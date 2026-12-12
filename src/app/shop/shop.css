@@ -623,3 +623,11 @@
  .shop .rit small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 }
 @media (max-width:640px){.shop .rit{flex-basis:38%}}
+/* লেখক / প্রকাশনীর পাতার বোতাম (বই তালিকা, লিংক কপি, WhatsApp, Facebook) */
+.shop .pfb{display:flex;flex-direction:column}
+.shop .pfa{margin-top:auto;padding-top:14px;gap:8px}
+.shop .pfa a,.shop .pfa button{display:inline-flex;align-items:center;gap:6px;border:1px solid #e5e7eb;background:#fff;border-radius:8px;padding:6px 14px;font:inherit;font-size:13.5px;font-weight:600;color:#374151!important;cursor:pointer;box-shadow:0 1px 2px #0000000d;transition:.15s}
+.shop .pfa a:hover,.shop .pfa button:hover{border-color:var(--pr);color:var(--pr)!important;background:#f4f6f9}
+.shop .pfa .wa i{color:#25d366}.shop .pfa .fb i{color:#1877f2}
+.shop .pfbooks{scroll-margin-top:130px}
+@media (max-width:640px){.shop .pfa a,.shop .pfa button{padding:6px 10px;font-size:13px}}
