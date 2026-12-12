@@ -8,7 +8,7 @@ import { Crumb } from "../../_c/Header";
 import { InfoTabs, ProductBuy, type InfoTab } from "../../_c/ProductBuy";
 import { Slider } from "../../_c/Slider";
 import { Countdown } from "../../_c/Countdown";
-import { LookInside } from "../../_c/LookInside";
+import { ProductMedia } from "../../_c/ProductMedia";
 import { KIND_ICON } from "../../_c/CampSections";
 
 type P = { params: Promise<{ id: string }> };
@@ -122,17 +122,25 @@ export default async function ProductPage({ params }: P) {
 
   return (
     <>
+      {p.look?.kind === "drive" && <link rel="preconnect" href="https://drive.google.com" />}
+      {p.video && <link rel="preconnect" href="https://www.youtube-nocookie.com" />}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, "\\u003c") }} />
       <Crumb base={base} items={[["বইসমূহ", ""], ...(cat ? [[cat.name, `/category/${cat.slug}`] as [string, string]] : []), [p.name, null]]} />
       <div className="sc">
         <div className="pd">
-          <div className="pdi">
-            {p.look && <LookInside look={p.look} title={p.name} image={p.image} />}
-            <div className="pdc">
-              {p.discount > 0 && <span className="dbad">{p.discount}% ছাড়</span>}
-              <Cover id={p.id} name={p.name} image={p.image} />
-            </div>
-          </div>
+          <ProductMedia
+            look={p.look}
+            title={p.name}
+            image={p.image}
+            gallery={p.gallery}
+            video={p.video}
+            cover={
+              <>
+                {p.discount > 0 && <span className="dbad">{p.discount}% ছাড়</span>}
+                <Cover id={p.id} name={p.name} image={p.image} />
+              </>
+            }
+          />
           <div className="pdx">
             <h1>{p.name}</h1>
             {on("author") && p.author && (

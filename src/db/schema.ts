@@ -348,6 +348,9 @@ export const items = pgTable(
     samplePdfUrl: text("sample_pdf_url"),
     /** Look inside-এর Google Drive লিংক (sql/look-inside-drive.sql) */
     sampleDriveUrl: varchar("sample_drive_url", { length: 1000 }),
+    /** গ্যালারির ছবি (সর্বোচ্চ ৫টি) ও YouTube ভিডিও (sql/item-gallery.sql) */
+    gallery: jsonb("gallery").$type<string[]>().notNull().default([]),
+    videoUrl: varchar("video_url", { length: 300 }),
     ebook: varchar("ebook", { length: 3 }),
     freeEbook: varchar("free_ebook", { length: 3 }),
     ebookFormat: varchar("ebook_format", { length: 10 }),

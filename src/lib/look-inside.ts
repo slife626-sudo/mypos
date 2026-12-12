@@ -15,6 +15,14 @@ export function driveFileId(link: string | null | undefined): string | null {
 /** ওয়েবসাইটে দেখানোর লিংক (Drive-এর preview — ডাউনলোড/শেয়ারের বোতাম ছাড়া) */
 export const drivePreview = (id: string) => `https://drive.google.com/file/d/${id}/preview`;
 
+/** YouTube লিংক থেকে ভিডিওর id: youtu.be/…, watch?v=…, shorts/…, embed/… */
+export function youtubeId(link: string | null | undefined): string | null {
+  const s = String(link ?? "").trim();
+  if (!/^https?:\/\/(www\.|m\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(s)) return null;
+  const m = s.match(/youtu\.be\/([\w-]{11})/) ?? s.match(/[?&]v=([\w-]{11})/) ?? s.match(/\/(?:shorts|embed|live)\/([\w-]{11})/);
+  return m ? m[1] : null;
+}
+
 export type LookInside = { kind: "pdf" | "drive"; src: string } | null;
 
 /** আপলোড করা PDF থাকলে সেটা, না হলে Drive */

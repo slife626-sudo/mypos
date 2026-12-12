@@ -4,7 +4,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { ALL_BUILTIN, loadAllFields, type BuiltinKey, type FieldDef } from "./category-fields";
 import { DISC, ONLINE_PRICE, isItemSource } from "./web-catalog";
-import { lookInside, type LookInside } from "./look-inside";
+import { lookInside, youtubeId, type LookInside } from "./look-inside";
 import { sectionData, type SectionData, type SectionRow } from "./web-home";
 
 /** পাবলিক ওয়েবসাইটের (দোকানের) ডাটা — সব জায়গায় শুধু "অনলাইনে দেখাবে" টিক দেওয়া সক্রিয় জিনিস */
@@ -216,6 +216,10 @@ export type Product = {
   samplePdf: string | null;
   /** একটু পড়ে দেখুন — PDF বা Drive (ওয়েবসাইটের ভেতরেই খোলে) */
   look: LookInside;
+  /** গ্যালারির ছবি (সর্বোচ্চ ৫টি) */
+  gallery: string[];
+  /** YouTube ভিডিওর id */
+  video: string | null;
   categoryId: number | null;
   author: { name: string; slug: string; bio: string | null; image: string | null } | null;
   translator: { name: string; slug: string } | null;
@@ -232,7 +236,7 @@ export async function getProduct(id: number): Promise<Product | null> {
   if (!Number.isInteger(id) || id <= 0) return null;
   const r = await db.execute(sql`
     select i.id, i.sku, coalesce(nullif(i.name_bn, ''), i.name) as name, i.image_url, i.sale_price::float as mrp, ${DISC}::float as discount, ${ONLINE_PRICE}::float as price,
-           i.description, i.sample_pdf_url, i.sample_drive_url, i.category_id, i.publication_id, i.language, i.binding, i.page_count, i.country, i.pub_year, i.weight_gm, i.isbn, i.attributes,
+           i.description, i.sample_pdf_url, i.sample_drive_url, i.gallery, i.video_url, i.category_id, i.publication_id, i.language, i.binding, i.page_count, i.country, i.pub_year, i.weight_gm, i.isbn, i.attributes,
            coalesce((select sum(m.qty) from stock_movements m where m.item_id = i.id), 0) > 0 as in_stock,
            exists (select 1 from item_variants v where v.item_id = i.id and v.status = 'PRE-ORDER') as preorder,
            coalesce(a.name_bn, a.name) as a_name, coalesce(nullif(a.slug, ''), a.id::text) as a_slug, a.bio as a_bio, a.photo_url as a_img,
@@ -281,6 +285,8 @@ export async function getProduct(id: number): Promise<Product | null> {
     description: s("description"),
     samplePdf: s("sample_pdf_url"),
     look: lookInside(s("sample_pdf_url"), s("sample_drive_url")),
+    gallery: (Array.isArray(x.gallery) ? (x.gallery as unknown[]) : []).filter((u): u is string => typeof u === "string" && /^https:\/\//.test(u)).slice(0, 5),
+    video: youtubeId(s("video_url")),
     categoryId: n("category_id"),
     author: x.a_name ? { name: String(x.a_name), slug: String(x.a_slug), bio: s("a_bio"), image: s("a_img") } : null,
     translator: x.t_name ? { name: String(x.t_name), slug: String(x.t_slug) } : null,

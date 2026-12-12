@@ -1,6 +1,6 @@
 "use server";
 
-import { driveFileId } from "@/lib/look-inside";
+import { driveFileId, youtubeId } from "@/lib/look-inside";
 import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -117,6 +117,9 @@ export async function saveItem(_prev: SaveResult, fd: FormData): Promise<SaveRes
   let sku = id ? str(p.sku, 64) : await nextItemCode();
   if (!name) return { error: "Item name দিন" };
   const driveRaw = String(p.sampleDriveUrl ?? "").trim();
+  const videoRaw = String(p.videoUrl ?? "").trim();
+  if (videoRaw && !youtubeId(videoRaw)) return { error: "ভিডিও: YouTube-এর ভিডিও লিংক দিন — যেমন https://youtu.be/… বা https://www.youtube.com/watch?v=…" };
+  const gallery = (Array.isArray(p.gallery) ? p.gallery : []).map((x) => url(x)).filter((x): x is string => Boolean(x)).slice(0, 5);
   if (driveRaw && !driveFileId(driveRaw)) return { error: "Look inside: Google Drive-এর একটা PDF ফাইলের লিংক দিন (ফোল্ডারের লিংক নয়) — যেমন https://drive.google.com/file/d/…/view" };
   if (!sku) return { error: "Item code দিন" };
   const salePrice = parseMoney(p.salePrice || "0");
@@ -238,6 +241,8 @@ export async function saveItem(_prev: SaveResult, fd: FormData): Promise<SaveRes
     description: cleanHtml(p.description),
     samplePdfUrl: url(p.samplePdfUrl),
     sampleDriveUrl: driveRaw ? driveRaw.slice(0, 1000) : null,
+    gallery,
+    videoUrl: videoRaw ? videoRaw.slice(0, 300) : null,
     ebook,
     freeEbook: ebook === "YES" ? oneOf(p.freeEbook, ["YES", "NO"] as const) : null,
     ebookFormat: ebook === "YES" ? oneOf(p.ebookFormat, ["PDF", "EPUB"] as const) : null,

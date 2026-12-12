@@ -213,6 +213,28 @@ export function ItemEditor({
     return r.url;
   };
 
+  const [galleryBusy, setGalleryBusy] = useState(false);
+  /** গ্যালারির ছবি সাথে সাথে আপলোড (ছোট করে) */
+  const addGallery = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setGalleryBusy(true);
+    try {
+      const room = 5 - f.gallery.length;
+      const urls: string[] = [];
+      for (const file of Array.from(files).slice(0, room)) urls.push(await putFile(await shrinkImage(file), "gallery"));
+      setF((x) => ({ ...x, gallery: [...x.gallery, ...urls].slice(0, 5) }));
+    } catch (err) {
+      toast("ছবি আপলোড হয়নি: " + (err as Error).message, "danger");
+    } finally {
+      setGalleryBusy(false);
+    }
+  };
+  const moveGallery = (i: number, d: number) => {
+    const g = [...f.gallery];
+    [g[i], g[i + d]] = [g[i + d], g[i]];
+    up({ gallery: g });
+  };
+
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (pending || uploading) return;
@@ -645,6 +667,42 @@ export function ItemEditor({
                   className={`${bs.inputSm} file:mr-2 file:rounded file:border file:border-[#ced4da] file:bg-[#f8f9fa] file:px-2`}
                 />
                 <div className="mt-2 text-sm text-[#6c757d]">JPG, PNG or WEBP; large photos are shrunk automatically.</div>
+              </div>
+            </div>
+
+            {/* Gallery + video */}
+            <div className={`${bs.card} mb-4`}>
+              <CardHead icon="image" title="Gallery & video (ওয়েবসাইটে)" />
+              <div className="p-4">
+                <div className="grid grid-cols-5 gap-1.5">
+                  {f.gallery.map((g, i) => (
+                    <div key={g} className="group relative aspect-square overflow-hidden rounded border border-[#dee2e6] bg-[#f8f9fa]">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={g} alt="" className="h-full w-full object-cover" />
+                      <div className="absolute inset-x-0 bottom-0 flex justify-between bg-black/55 text-[11px] text-white opacity-0 group-hover:opacity-100">
+                        <button type="button" disabled={i === 0} onClick={() => moveGallery(i, -1)} className="px-1 disabled:opacity-30" title="বামে">
+                          ◀
+                        </button>
+                        <button type="button" onClick={() => up({ gallery: f.gallery.filter((_, k) => k !== i) })} className="px-1 text-red-300" title="সরান">
+                          ✕
+                        </button>
+                        <button type="button" disabled={i === f.gallery.length - 1} onClick={() => moveGallery(i, 1)} className="px-1 disabled:opacity-30" title="ডানে">
+                          ▶
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  {f.gallery.length < 5 && (
+                    <label className="flex aspect-square cursor-pointer items-center justify-center rounded border border-dashed border-[#cfd4da] bg-[#f8f9fa] text-xl text-[#9ca3af] hover:bg-[#eef0f2]" title="ছবি যোগ করুন">
+                      {galleryBusy ? <span className="text-[10px]">আপলোড…</span> : "+"}
+                      <input type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" disabled={galleryBusy} onChange={(e) => addGallery(e.target.files)} />
+                    </label>
+                  )}
+                </div>
+                <div className="mt-1 text-xs text-[#6c757d]">বইয়ের ভেতরের পাতা/বাঁধাইয়ের ছবি — সর্বোচ্চ ৫টি। ছবির উপর মাউস রাখলে ◀ ✕ ▶।</div>
+                <div className="mt-3 mb-1 text-sm text-[#495057]">YouTube ভিডিও লিংক</div>
+                <input value={f.videoUrl} onChange={(e) => up({ videoUrl: e.target.value })} placeholder="https://youtu.be/…" className={`${bs.inputSm} w-full`} />
+                <div className="mt-1 text-xs text-[#6c757d]">গ্যালারির শেষে দেখাবে; ক্লিক করলে ওয়েবসাইটেই চলবে।</div>
               </div>
             </div>
 
