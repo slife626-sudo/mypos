@@ -8,14 +8,14 @@ export const OPTIONS = publicOptions;
 
 /**
  * সার্চ বক্সের সাজেশন: GET /api/public/suggest?q=হিসনুল
- * বই (নাম, ট্যাগ, কি-ওয়ার্ড, লেখক, প্রকাশনী, বারকোড সব জায়গা থেকে) + মিলে যাওয়া লেখক ও প্রকাশনী।
+ * বই (নাম, ট্যাগ, কি-ওয়ার্ড, বিষয়, লেখক, প্রকাশনী, বারকোড সব জায়গা থেকে) + মিলে যাওয়া বিষয়, লেখক ও প্রকাশনী।
  * যাদের নামের শুরুতেই মিল, তারা আগে।
  */
 export async function GET(req: Request) {
   const q = (new URL(req.url).searchParams.get("q") ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
-  if (q.length < 2) return publicJson({ q, books: [], authors: [], publishers: [] });
+  if (q.length < 2) return publicJson({ q, books: [], categories: [], authors: [], publishers: [] });
   const like = `%${q.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
-  const [b, a, p] = await Promise.all([
+  const [b, a, p, c] = await Promise.all([
     webItems({ source: "all", q, sortBy: "bestseller", limit: 40 }),
     db.execute(sql`select a.id, coalesce(nullif(a.name_bn, ''), a.name) as name, coalesce(nullif(a.slug, ''), a.id::text) as slug, a.photo_url as image,
         (select count(*) from items i where i.active and i.is_ecommerce and (i.author_id = a.id or i.translator_id = a.id))::int as n
@@ -23,6 +23,11 @@ export async function GET(req: Request) {
     db.execute(sql`select p.id, coalesce(nullif(p.name_bn, ''), p.name) as name, coalesce(nullif(p.slug, ''), p.id::text) as slug, p.logo_url as image,
         (select count(*) from items i where i.active and i.is_ecommerce and i.publication_id = p.id)::int as n
       from publications p where (p.name ilike ${like} or p.name_bn ilike ${like}) order by n desc limit 2`),
+    db.execute(sql`select c.id, coalesce(nullif(c.name_bn, ''), c.name) as name, c.slug, c.image_url as image,
+        (select count(*) from items i where i.active and i.is_ecommerce and (i.category_id in
+          (with recursive s(id) as (select c.id union select x.id from item_categories x join s on x.parent_id = s.id) select id from s)))::int as n
+      from item_categories c where c.active and c.show_on_web and coalesce(c.slug, '') <> '' and (c.name ilike ${like} or c.name_bn ilike ${like})
+      order by (coalesce(nullif(c.name_bn, ''), c.name) ilike ${q.replace(/[\\%_]/g, (x) => "\\" + x) + "%"}) desc, n desc limit 3`),
   ]);
   const ql = q.toLowerCase();
   const score = (name: string) => {
@@ -49,5 +54,5 @@ export async function GET(req: Request) {
     }));
   type P = { id: number; name: string; slug: string; image: string | null; n: number };
   const ppl = (rows: unknown[]) => (rows as P[]).filter((x) => Number(x.n) > 0).map((x) => ({ name: x.name, slug: x.slug, image: x.image, count: Number(x.n) }));
-  return publicJson({ q, total: b.total, books, authors: ppl(a.rows), publishers: ppl(p.rows) }, 200);
+  return publicJson({ q, total: b.total, books, categories: ppl(c.rows), authors: ppl(a.rows), publishers: ppl(p.rows) }, 200);
 }

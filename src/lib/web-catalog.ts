@@ -148,10 +148,20 @@ export function itemFilter(o: ItemQuery): { from: SQL; where: SQL; order: SQL } 
   }
   if (o.q?.trim()) {
     const like = `%${o.q.trim().replace(/[\\%_]/g, (c) => "\\" + c)}%`;
+    // খোঁজা হয়: বইয়ের নাম (বাংলা/ইংরেজি), কোড, ISBN, কি-ওয়ার্ড, ট্যাগ, বারকোড ও তার বিবরণ,
+    // সব লেখক/অনুবাদক/সম্পাদক, সব প্রকাশনী
+    // বিষয়বস্তু: নামে মিলে যাওয়া ক্যাটাগরি ও তার সব সাব-ক্যাটাগরির বই
+    const catHit = sql`(with recursive s(id) as (select c0.id from item_categories c0 where c0.active and (c0.name ilike ${like} or c0.name_bn ilike ${like})
+      union select c1.id from item_categories c1 join s on c1.parent_id = s.id) select id from s)`;
     conds.push(sql`(i.name ilike ${like} or i.name_bn ilike ${like} or i.sku ilike ${like} or i.isbn ilike ${like} or i.keywords ilike ${like}
-      or exists (select 1 from authors a where a.id = i.author_id and (a.name ilike ${like} or a.name_bn ilike ${like}))
+      or exists (select 1 from item_tags tg where tg.item_id = i.id and tg.tag ilike ${like})
+      or i.category_id in ${catHit}
+      or exists (select 1 from item_extra_categories ec where ec.item_id = i.id and ec.category_id in ${catHit})
+      or exists (select 1 from item_variants vq where vq.item_id = i.id and vq.status <> 'CLOSED' and (vq.barcode = ${o.q.trim()} or vq.description ilike ${like}))
+      or exists (select 1 from authors a where a.id in (i.author_id, i.translator_id, i.editor_id) and (a.name ilike ${like} or a.name_bn ilike ${like}))
       or exists (select 1 from publications p2 where p2.id = i.publication_id and (p2.name ilike ${like} or p2.name_bn ilike ${like}))
-      or exists (select 1 from item_people ip join authors a2 on a2.id = ip.person_id where ip.item_id = i.id and ip.role = 'author' and (a2.name ilike ${like} or a2.name_bn ilike ${like})))`);
+      or exists (select 1 from item_people ip join authors a2 on a2.id = ip.person_id where ip.item_id = i.id and ip.role <> 'publisher' and (a2.name ilike ${like} or a2.name_bn ilike ${like}))
+      or exists (select 1 from item_people ip join publications p3 on p3.id = ip.person_id where ip.item_id = i.id and ip.role = 'publisher' and (p3.name ilike ${like} or p3.name_bn ilike ${like})))`);
   }
   return { from, where: sql.join(conds, sql` and `), order };
 }

@@ -19,8 +19,8 @@ type Book = {
   variantCount: number;
 };
 type Person = { name: string; slug: string; image: string | null; count: number };
-type Res = { q: string; total: number; books: Book[]; authors: Person[]; publishers: Person[] };
-type Row = { kind: "book"; b: Book } | { kind: "author" | "publisher"; p: Person };
+type Res = { q: string; total: number; books: Book[]; categories?: Person[]; authors: Person[]; publishers: Person[] };
+type Row = { kind: "book"; b: Book } | { kind: "category" | "author" | "publisher"; p: Person };
 
 const tk = (n: number) => `৳${Math.round(n).toLocaleString("en-US")}`;
 const BN = "০১২৩৪৫৬৭৮৯";
@@ -76,7 +76,7 @@ export function SearchBox({ base, q0 }: { base: string; q0: string }) {
   }, []);
 
   const rows: Row[] = res
-    ? [...res.books.map((b) => ({ kind: "book" as const, b })), ...res.authors.map((p) => ({ kind: "author" as const, p })), ...res.publishers.map((p) => ({ kind: "publisher" as const, p }))]
+    ? [...res.books.map((b) => ({ kind: "book" as const, b })), ...(res.categories ?? []).map((p) => ({ kind: "category" as const, p })), ...res.authors.map((p) => ({ kind: "author" as const, p })), ...res.publishers.map((p) => ({ kind: "publisher" as const, p }))]
     : [];
   const hrefOf = (r: Row) => (r.kind === "book" ? `${base}/product/${r.b.id}` : `${base}/${r.kind}/${r.p.slug}`);
   const go = (r: Row) => {
@@ -207,13 +207,13 @@ export function SearchBox({ base, q0 }: { base: string; q0: string }) {
                   <img src={r.p.image} alt="" loading="lazy" />
                 ) : (
                   <span className="ssi">
-                    <i className={`bi bi-${r.kind === "author" ? "person" : "building"}`} />
+                    <i className={`bi bi-${r.kind === "author" ? "person" : r.kind === "category" ? "tags" : "building"}`} />
                   </span>
                 )}
                 <div className="ssb">
                   <b>{r.p.name}</b>
                   <small>
-                    {r.kind === "author" ? "লেখক" : "প্রকাশনী"} · {bn(r.p.count)}টি বই
+                    {r.kind === "author" ? "লেখক" : r.kind === "category" ? "বিষয়" : "প্রকাশনী"} · {bn(r.p.count)}টি বই
                   </small>
                 </div>
                 <i className="bi bi-chevron-right sse" />
