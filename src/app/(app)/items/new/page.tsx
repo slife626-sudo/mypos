@@ -17,7 +17,8 @@ function newBarcode() {
 
 /**
  * নতুন আইটেম; ?from=ID দিলে সেই আইটেমের কপি (ডুপ্লিকেট)।
- * যা কপি হয় না: আইটেম আইডি, আইটেম কোড (নতুন কোড), বারকোড (নতুন বারকোড) — এগুলো একই হলে সমস্যা।
+ * যা কপি হয় না: আইটেম আইডি, আইটেম কোড (নতুন কোড), বারকোড (নতুন বারকোড) — এগুলো একই হলে সমস্যা;
+ * আর ছবি, গ্যালারি, ভিডিও, Look inside (PDF / Drive) — প্রতিটা বইয়ের আলাদা।
  * স্টক, বিক্রয়, রিভিউ ইত্যাদি লেনদেনও কপি হয় না (এগুলো আইটেমের সাথে নয়, আলাদা থাকে)।
  */
 export default async function NewItem({ searchParams }: { searchParams: Promise<{ from?: string }> }) {
@@ -31,6 +32,12 @@ export default async function NewItem({ searchParams }: { searchParams: Promise<
         id: null,
         sku: code,
         name: `${src.name} (কপি)`,
+        // ছবি ও Look inside প্রতিটা বইয়ের আলাদা — কপিতে খালি
+        imageUrl: null,
+        gallery: [],
+        videoUrl: "",
+        samplePdfUrl: null,
+        sampleDriveUrl: "",
         variants: src.variants.map((v) => ({
           ...v,
           barcode: newBarcode(),

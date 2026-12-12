@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Pager } from "@/components/Pager";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { requirePerm } from "@/lib/auth";
@@ -172,11 +171,28 @@ export default async function ItemsManagement({ searchParams }: { searchParams: 
               (Showing {num(from)} - {num(to)})
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
             <strong>
               Page {page} of {pages}
             </strong>
-            <Pager page={page} pages={pages} base={qsWithPage(1)} path="/items" />
+            {page > 1 ? (
+              <Link href={`/items?${qsWithPage(page - 1)}`} className={`${bs.btnSm} ${bs.outPrimary}`} aria-label="Previous">
+                <Icon name="left" />
+              </Link>
+            ) : (
+              <span className={`${bs.btnSm} ${bs.outPrimary} pointer-events-none opacity-65`}>
+                <Icon name="left" />
+              </span>
+            )}
+            {page < pages ? (
+              <Link href={`/items?${qsWithPage(page + 1)}`} className={`${bs.btnSm} ${bs.outPrimary}`} aria-label="Next">
+                <Icon name="right" />
+              </Link>
+            ) : (
+              <span className={`${bs.btnSm} ${bs.outPrimary} pointer-events-none opacity-65`}>
+                <Icon name="right" />
+              </span>
+            )}
           </div>
         </div>
       </div>
