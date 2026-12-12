@@ -237,9 +237,14 @@ export default async function ItemsManagement({ searchParams }: { searchParams: 
                   <td className="px-2 py-2 text-center"><YN v={d.is_ecommerce} /></td>
                   <td className="px-2 py-2 text-center">
                     {canEdit && (
-                      <Link href={href} className="text-[#6c757d] hover:text-[#0d6efd]" title="Edit">
-                        <Icon name="pencil" />
-                      </Link>
+                      <span className="inline-flex items-center gap-3">
+                        <Link href={href} className="text-[#6c757d] hover:text-[#0d6efd]" title="Edit">
+                          <Icon name="pencil" />
+                        </Link>
+                        <Link href={`/items/new?from=${d.id}`} className="text-[#6c757d] hover:text-[#198754]" title="ডুপ্লিকেট — এই আইটেমের কপি থেকে নতুন আইটেম">
+                          <Icon name="copy" />
+                        </Link>
+                      </span>
                     )}
                   </td>
                 </tr>

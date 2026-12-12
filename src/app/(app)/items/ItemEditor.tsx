@@ -158,11 +158,14 @@ export function ItemEditor({
   save,
   remove,
   shopUrl = "",
+  copiedFrom,
 }: {
   initial: ItemFormData;
   options: ItemFormOptions;
   /** ওয়েবসাইটের ঠিকানা (SHOP_HOSTS) — "Online" চাপলে সেখানে বইয়ের পাতা */
   shopUrl?: string;
+  /** ডুপ্লিকেট: কোন আইটেম থেকে কপি */
+  copiedFrom?: { id: number; name: string };
   save: (prev: SaveResult, fd: FormData) => Promise<SaveResult>;
   remove: (id: number) => Promise<{ deleted: boolean; archived: boolean }>;
 }) {
@@ -351,7 +354,16 @@ export function ItemEditor({
           <Icon name="back" /> Items
         </Link>
         <div>
-          <h1 className="m-0 text-[1.15rem] font-semibold">{isNew ? "Add New Item" : f.name || "—"}</h1>
+          <h1 className="m-0 text-[1.15rem] font-semibold">{isNew ? (copiedFrom ? "Duplicate Item" : "Add New Item") : f.name || "—"}</h1>
+          {copiedFrom && (
+            <div className="mt-1 inline-block rounded-full bg-[#d1e7dd] px-[.7em] py-[.25em] text-[.75rem] font-semibold text-[#0f5132]">
+              ⧉ কপি:{" "}
+              <a href={`/items/${copiedFrom.id}`} className="text-inherit underline">
+                {copiedFrom.name}
+              </a>{" "}
+              — নাম, নতুন বারকোড আর ছবি দেখে সেভ করুন
+            </div>
+          )}
           {!isNew && (
             <div className="flex flex-wrap items-center gap-[.45rem] text-[.78rem] text-[#6b7280]">
               <span>
@@ -360,7 +372,7 @@ export function ItemEditor({
               <span>
                 <Icon name="folder" /> {cats[0] ? leafName(cats[0]) : "—"}
               </span>
-              {initial.isEcommerce && (
+              {initial.isEcommerce && initial.id && (
                 <a
                   href={shopUrl ? `${shopUrl}/product/${initial.id}` : `/shop/product/${initial.id}`}
                   target="_blank"
