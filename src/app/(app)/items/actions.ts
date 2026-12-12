@@ -12,6 +12,7 @@ import {
   itemCategories,
   itemCompanies,
   itemExtraCategories,
+  itemPeople,
   itemReorderLevels,
   items,
   itemTags,
@@ -178,6 +179,24 @@ export async function saveItem(_prev: SaveResult, fd: FormData): Promise<SaveRes
     findOrCreate("author", str(p.editor, 200)),
     findOrCreate("publication", str(p.publisher, 200)),
   ]);
+  // বাকি লেখক/অনুবাদক/সম্পাদক/প্রকাশনী — নাম থেকে আইডি (না থাকলে নতুন), প্রথমজনের সাথে মিললে বাদ
+  const moreList = (v: unknown) => [...new Set((Array.isArray(v) ? v : []).map((x) => str(x, 200)).filter(Boolean) as string[])].slice(0, 8);
+  const roleIds = async (names: string[], kind: "author" | "publication", first: number | null) =>
+    [...new Set((await Promise.all(names.map((n) => findOrCreate(kind, n)))).filter((x): x is number => !!x && x !== first))];
+  const [moreA, moreT, moreE, moreP] = await Promise.all([
+    roleIds(moreList(p.moreAuthors), "author", authorId),
+    roleIds(moreList(p.moreTranslators), "author", translatorId),
+    roleIds(moreList(p.moreEditors), "author", editorId),
+    roleIds(moreList(p.morePublishers), "publication", publicationId),
+  ]);
+  const peopleRows = (
+    [
+      ["author", moreA],
+      ["translator", moreT],
+      ["editor", moreE],
+      ["publisher", moreP],
+    ] as const
+  ).flatMap(([role, ids]) => ids.map((personId, k) => ({ role, personId, sortOrder: (k + 1) * 10 })));
   const extraNames = [...new Set((Array.isArray(p.extraCategories) ? p.extraCategories : []).map((c) => str(c, 400)).filter(Boolean) as string[])].slice(0, 30);
   const extraIds = [...new Set((await Promise.all(extraNames.map((n) => findCategory(catTree, n)))).filter((x): x is number => !!x && x !== categoryId))];
   const tags = [...new Set((Array.isArray(p.tags) ? p.tags : []).map((t) => str(t, 150)).filter(Boolean) as string[])].slice(0, 60);
@@ -266,6 +285,7 @@ export async function saveItem(_prev: SaveResult, fd: FormData): Promise<SaveRes
     const ops: BatchItem<"pg">[] = [
       id ? db.update(items).set(values).where(eq(items.id, id)) : db.insert(items).values({ id: itemId, ...values }),
       db.delete(itemExtraCategories).where(eq(itemExtraCategories.itemId, itemId)),
+      db.delete(itemPeople).where(eq(itemPeople.itemId, itemId)),
       db.delete(itemTags).where(eq(itemTags.itemId, itemId)),
       db.delete(itemCompanies).where(eq(itemCompanies.itemId, itemId)),
       db.delete(itemReorderLevels).where(eq(itemReorderLevels.itemId, itemId)),
@@ -273,6 +293,7 @@ export async function saveItem(_prev: SaveResult, fd: FormData): Promise<SaveRes
       db.delete(packageComponents).where(eq(packageComponents.packageId, itemId)),
     ];
     if (extraIds.length) ops.push(db.insert(itemExtraCategories).values(extraIds.map((categoryId) => ({ itemId, categoryId }))));
+    if (peopleRows.length) ops.push(db.insert(itemPeople).values(peopleRows.map((r) => ({ itemId, ...r }))));
     if (tags.length) ops.push(db.insert(itemTags).values(tags.map((tag) => ({ itemId, tag }))));
     if (cos.length) ops.push(db.insert(itemCompanies).values(cos.map((c) => ({ itemId, companyId: c.id }))));
     if (reorderRows.length) ops.push(db.insert(itemReorderLevels).values(reorderRows.map((r) => ({ itemId, ...r }))));

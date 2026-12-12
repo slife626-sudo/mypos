@@ -61,7 +61,9 @@ export default async function ProductPage({ params }: P) {
   const cands = [p.categoryId, ...p.extraCategoryIds].filter((v): v is number => Boolean(v && idx.byId.get(v)));
   const deepest = cands.reduce<number | null>((best, c) => (best === null || idx.chain(c).length > idx.chain(best).length ? c : best), null);
   const cat = deepest ? idx.byId.get(deepest) ?? null : null;
-  const otherCats = cands.filter((c) => c !== deepest && !idx.chain(deepest ?? -1).some((k) => k.id === c)).map((c) => idx.byId.get(c)!);
+  // অন্য ক্যাটাগরি: কোনোটা যদি আরেকটার উপরের স্তর হয় (যেমন "বই"), সেটা বাদ — শুধু শেষ ধাপগুলো
+  const isAncestor = (a: number) => cands.some((c) => c !== a && idx.chain(c).some((k) => k.id === a));
+  const otherCats = [...new Set(cands)].filter((c) => c !== deepest && !isAncestor(c)).map((c) => idx.byId.get(c)!);
   const cfg = idx.config(cat?.id ?? null);
   const on = (k: string) => (cfg.builtin as string[]).includes(k);
   const isBook = on("author") || on("publisher");
@@ -73,8 +75,7 @@ export default async function ProductPage({ params }: P) {
   ]);
 
   const specs: [string, string, string][] = [];
-  if (on("translator") && p.translator) specs.push(["translator", p.translator.name, `/author/${p.translator.slug}`]);
-  if (on("editor") && p.editor) specs.push(["editor", p.editor.name, `/author/${p.editor.slug}`]);
+
   const sv: Record<string, string | null> = {
     pageCount: p.specs.pageCount ? `${p.specs.pageCount} পৃষ্ঠা` : null,
     language: p.specs.language,
@@ -154,27 +155,33 @@ export default async function ProductPage({ params }: P) {
                 <Stars v={rv.avg} size={14} /> <b>{rv.avg.toFixed(1)}</b> <span>({rv.count}টি রিভিউ)</span>
               </a>
             )}
-            {on("author") && p.author && (
-              <div className="r1">
-                <span className="k">
-                  <i className="bi bi-person" />
-                  লেখক:
-                </span>
-                <Link className="v" href={`${base}/author/${p.author.slug}`}>
-                  {p.author.name}
-                </Link>
-              </div>
-            )}
-            {on("publisher") && p.publisher && (
-              <div className="r1">
-                <span className="k">
-                  <i className="bi bi-building" />
-                  প্রকাশনী:
-                </span>
-                <Link className="v" href={`${base}/publisher/${p.publisher.slug}`}>
-                  {p.publisher.name}
-                </Link>
-              </div>
+            {(
+              [
+                ["author", "person", "লেখক", "author"],
+                ["translator", "translate", "অনুবাদক", "author"],
+                ["editor", "pencil", "সম্পাদক", "author"],
+                ["publisher", "building", "প্রকাশনী", "publisher"],
+              ] as const
+            ).map(
+              ([role, icon, label, path]) =>
+                on(role) &&
+                p.people[role].length > 0 && (
+                  <div className="r1" key={role}>
+                    <span className="k">
+                      <i className={`bi bi-${icon}`} />
+                      {label}:
+                    </span>
+                    <span className="v">
+                      {/* একাধিক হলে কমা দিয়ে */}
+                      {p.people[role].map((x, i) => (
+                        <span key={x.slug}>
+                          {i > 0 && ", "}
+                          <Link href={`${base}/${path}/${x.slug}`}>{x.name}</Link>
+                        </span>
+                      ))}
+                    </span>
+                  </div>
+                ),
             )}
             {cat && (
               <div className="r1">
@@ -183,15 +190,10 @@ export default async function ProductPage({ params }: P) {
                   বিষয়:
                 </span>
                 <span className="v">
-                  {chain.map((k, i) => (
+                  {/* শুধু শেষ নাম (হাদীস); একাধিক হলে কমা দিয়ে — পুরো পথ উপরের ঠিকানা-সারিতে */}
+                  {[cat!, ...otherCats].map((k, i) => (
                     <span key={k.id}>
-                      {i > 0 && " › "}
-                      <Link href={`${base}/category/${k.slug}`}>{k.name}</Link>
-                    </span>
-                  ))}
-                  {otherCats.map((k) => (
-                    <span key={k.id}>
-                      {", "}
+                      {i > 0 && ", "}
                       <Link href={`${base}/category/${k.slug}`}>{k.name}</Link>
                     </span>
                   ))}

@@ -10,7 +10,7 @@ import { requirePerm, requireUser } from "@/lib/auth";
 import type { BatchItem } from "drizzle-orm/batch";
 import { expandStock, movementRows } from "@/lib/stock-expand";
 import { canUseWarehouse, isDate, nextIds } from "@/lib/docs";
-import { docMsg, normBarcodes, parseDocPayload } from "@/lib/doc-input";
+import { docMsg, closedBarcodeMsg, normBarcodes, parseDocPayload } from "@/lib/doc-input";
 import { stockShortages } from "@/lib/stock-check";
 import { asBatch } from "@/lib/doc-actions";
 import { getT } from "@/lib/i18n";
@@ -56,7 +56,7 @@ export async function createTransfer(_prev: ActionState, fd: FormData): Promise<
   const ids = [...new Set(lines.map((l) => l.itemId))];
 
   // দ্রুত সেভ: রিকুইজিশন, শাখার অনুমতি, বারকোড আর বইয়ের তথ্য — সব একসাথে খোঁজা
-  const [reqRows, fromOk, toOk, bcs, found] = await Promise.all([
+  const [reqRows, fromOk, toOk, bcs, found, closedMsg] = await Promise.all([
     reqId ? db.select().from(requisitions).where(eq(requisitions.id, reqId)) : Promise.resolve([] as (typeof requisitions.$inferSelect)[]),
     canUseWarehouse(user, from),
     canUseWarehouse(user, to),
@@ -65,7 +65,9 @@ export async function createTransfer(_prev: ActionState, fd: FormData): Promise<
       .select({ id: items.id, name: items.name, cost: items.purchasePrice, price: items.salePrice })
       .from(items)
       .where(and(inArray(items.id, ids), eq(items.active, true))),
+    closedBarcodeMsg(lines),
   ]);
+  if (closedMsg) return { error: closedMsg };
   const req = reqRows[0];
   if (reqId && (!req || req.status !== "open")) return { error: bn ? "রিকুইজিশনটি আর খোলা নেই" : "Requisition is not open" };
   if (!user.perms.has("transfers.manage") && !(req && user.perms.has("requisitions.approve"))) return { error: docMsg("whAccess", lang) };

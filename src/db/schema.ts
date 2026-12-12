@@ -859,6 +859,20 @@ export const itemExtraCategories = pgTable(
   (t) => [primaryKey({ columns: [t.itemId, t.categoryId] })],
 );
 
+/** দ্বিতীয়, তৃতীয়… লেখক/অনুবাদক/সম্পাদক/প্রকাশনী (sql/item-people.sql); প্রথমজন items-এর ঘরে */
+export const itemPeople = pgTable(
+  "item_people",
+  {
+    itemId: integer("item_id")
+      .notNull()
+      .references(() => items.id, { onDelete: "cascade" }),
+    role: varchar("role", { length: 12 }).notNull(),
+    personId: integer("person_id").notNull(),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.itemId, t.role, t.personId] })],
+);
+
 export const itemTags = pgTable(
   "item_tags",
   {

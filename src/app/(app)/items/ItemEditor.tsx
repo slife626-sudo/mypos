@@ -44,6 +44,34 @@ const safeName = (n: string) => n.replace(/[^\w.\-]+/g, "_").slice(-80) || "file
 /** "বই › ইসলামী বই › হাদীস" → "হাদীস" */
 const leafName = (path: string) => path.split("›").pop()?.trim() || path;
 
+/** দ্বিতীয়, তৃতীয়… নাম (লেখক/অনুবাদক/সম্পাদক/প্রকাশনী) — প্রথম ঘরের নিচে */
+function MoreNames({ list, set, dl, label }: { list: string[]; set: (l: string[]) => void; dl: string; label: string }) {
+  return (
+    <div className="mt-1 space-y-1">
+      {list.map((v, i) => (
+        <div key={i} className="flex gap-1">
+          <input
+            value={v}
+            onChange={(e) => set(list.map((x, k) => (k === i ? e.target.value : x)))}
+            list={dl}
+            placeholder={`আরেকজন ${label}`}
+            className={`${bs.inputSm} flex-1`}
+            autoFocus={!v}
+          />
+          <button type="button" onClick={() => set(list.filter((_, k) => k !== i))} className="px-2 text-[#dc3545]" title="সরান">
+            ×
+          </button>
+        </div>
+      ))}
+      {list.length < 8 && (
+        <button type="button" onClick={() => set([...list, ""])} className="text-xs text-[#0d6efd] hover:underline">
+          ＋ আরও {label}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function Chips({
   list,
   setList,
@@ -503,22 +531,26 @@ export function ItemEditor({
                   <Floating label="Author">
                     <input value={f.author} onChange={(e) => up({ author: e.target.value })} list="dlPersons" placeholder=" " className={floatingInput} />
                   </Floating>
+                  <MoreNames list={f.moreAuthors} set={(l) => up({ moreAuthors: l })} dl="dlPersons" label="লেখক" />
                 </div>
                 <div className={`col-span-12 md:col-span-4 ${show("publisher") ? "" : "hidden"}`}>
                   <Floating label="Publisher">
                     <input value={f.publisher} onChange={(e) => up({ publisher: e.target.value })} list="dlPublishers" placeholder=" " className={floatingInput} />
                   </Floating>
+                  <MoreNames list={f.morePublishers} set={(l) => up({ morePublishers: l })} dl="dlPublishers" label="প্রকাশনী" />
                 </div>
                 <div className={`col-span-12 md:col-span-4 ${show("translator") ? "" : "hidden"}`}>
                   <Floating label="Translator">
                     <input value={f.translator} onChange={(e) => up({ translator: e.target.value })} list="dlPersons" placeholder=" " className={floatingInput} />
                   </Floating>
+                  <MoreNames list={f.moreTranslators} set={(l) => up({ moreTranslators: l })} dl="dlPersons" label="অনুবাদক" />
                 </div>
 
                 <div className={`col-span-12 md:col-span-4 ${show("editor") ? "" : "hidden"}`}>
                   <Floating label="Editor">
                     <input value={f.editor} onChange={(e) => up({ editor: e.target.value })} list="dlPersons" placeholder=" " className={floatingInput} />
                   </Floating>
+                  <MoreNames list={f.moreEditors} set={(l) => up({ moreEditors: l })} dl="dlPersons" label="সম্পাদক" />
                 </div>
                 <div className={`col-span-12 md:col-span-4 ${show("language") ? "" : "hidden"}`}>
                   <FloatingSelect label="Language">

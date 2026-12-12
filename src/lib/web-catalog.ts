@@ -39,6 +39,8 @@ export const subtreeSql = (rootId: number) =>
 const STOCK = sql`coalesce((select sum(m.qty) from stock_movements m where m.item_id = i.id), 0)`;
 const SOLD90 = sql`coalesce((select sum(sl.qty) from sale_lines sl join sales s on s.id = sl.sale_id
                              where sl.item_id = i.id and s.status = 'posted' and s.doc_date >= current_date - 90), 0)`;
+/** সব বারকোড CLOSED এমন বই ওয়েবসাইটে দেখায় না */
+export const NOT_ALL_CLOSED = sql`not (exists (select 1 from item_variants vz where vz.item_id = i.id) and not exists (select 1 from item_variants vy where vy.item_id = i.id and vy.status <> 'CLOSED'))`;
 const PRE = sql`exists (select 1 from item_variants v where v.item_id = i.id and v.status = 'PRE-ORDER')`;
 /** আইটেমের নিজের অনলাইন ছাড় %: দামের স্তর "ecomm" (০–৯০) */
 export const BASE_DISC = sql`least(90, greatest(0, coalesce(case when (i.price_tiers ->> 'ecomm') ~ '^[0-9]+(\\.[0-9]+)?$' then (i.price_tiers ->> 'ecomm')::numeric end, 0)))`;
@@ -91,7 +93,7 @@ const inList = (l: number[]) => sql`(${sql.join(l.map((x) => sql`${x}`), sql`, `
 
 /** ফিল্টার থেকে FROM / WHERE / ORDER — তালিকা আর ফিল্টারের সংখ্যা দুই জায়গাতেই লাগে */
 export function itemFilter(o: ItemQuery): { from: SQL; where: SQL; order: SQL } {
-  const conds: SQL[] = [sql`i.active`, sql`i.is_ecommerce`];
+  const conds: SQL[] = [sql`i.active`, sql`i.is_ecommerce`, NOT_ALL_CLOSED];
   let order = ORDER[o.sortBy ?? "newest"] ?? ORDER.newest;
   let from = sql`items i`;
   if (o.source === "category" && o.categoryId) {
@@ -112,12 +114,16 @@ export function itemFilter(o: ItemQuery): { from: SQL; where: SQL; order: SQL } 
       order = sql`(select ci.sort_order from web_campaign_items ci where ci.campaign_id = ${o.campaignId} and ci.item_id = i.id) nulls last, ${ORDER.bestseller}`;
   } else if (o.source === "campaign") conds.push(sql`false`);
   if (o.sortBy === "manual" && o.source !== "manual" && o.source !== "campaign") order = ORDER.newest;
-  if (o.authorId) conds.push(sql`(i.author_id = ${o.authorId} or i.translator_id = ${o.authorId} or i.editor_id = ${o.authorId})`);
-  if (o.publicationId) conds.push(sql`i.publication_id = ${o.publicationId}`);
+  // একাধিক লেখক/প্রকাশনী: প্রথমজন items-এ, বাকিরা item_people-এ
+  if (o.authorId)
+    conds.push(sql`(i.author_id = ${o.authorId} or i.translator_id = ${o.authorId} or i.editor_id = ${o.authorId}
+      or exists (select 1 from item_people ip where ip.item_id = i.id and ip.role <> 'publisher' and ip.person_id = ${o.authorId}))`);
+  if (o.publicationId)
+    conds.push(sql`(i.publication_id = ${o.publicationId} or exists (select 1 from item_people ip where ip.item_id = i.id and ip.role = 'publisher' and ip.person_id = ${o.publicationId}))`);
   const aIds = ids(o.authorIds);
-  if (aIds.length) conds.push(sql`i.author_id in ${inList(aIds)}`);
+  if (aIds.length) conds.push(sql`(i.author_id in ${inList(aIds)} or exists (select 1 from item_people ip where ip.item_id = i.id and ip.role = 'author' and ip.person_id in ${inList(aIds)}))`);
   const pIds = ids(o.publicationIds);
-  if (pIds.length) conds.push(sql`i.publication_id in ${inList(pIds)}`);
+  if (pIds.length) conds.push(sql`(i.publication_id in ${inList(pIds)} or exists (select 1 from item_people ip where ip.item_id = i.id and ip.role = 'publisher' and ip.person_id in ${inList(pIds)}))`);
   const cids = ids(o.categoryIds).slice(0, 20);
   if (cids.length)
     conds.push(
@@ -140,7 +146,8 @@ export function itemFilter(o: ItemQuery): { from: SQL; where: SQL; order: SQL } 
     const like = `%${o.q.trim().replace(/[\\%_]/g, (c) => "\\" + c)}%`;
     conds.push(sql`(i.name ilike ${like} or i.name_bn ilike ${like} or i.sku ilike ${like} or i.isbn ilike ${like} or i.keywords ilike ${like}
       or exists (select 1 from authors a where a.id = i.author_id and (a.name ilike ${like} or a.name_bn ilike ${like}))
-      or exists (select 1 from publications p2 where p2.id = i.publication_id and (p2.name ilike ${like} or p2.name_bn ilike ${like})))`);
+      or exists (select 1 from publications p2 where p2.id = i.publication_id and (p2.name ilike ${like} or p2.name_bn ilike ${like}))
+      or exists (select 1 from item_people ip join authors a2 on a2.id = ip.person_id where ip.item_id = i.id and ip.role = 'author' and (a2.name ilike ${like} or a2.name_bn ilike ${like})))`);
   }
   return { from, where: sql.join(conds, sql` and `), order };
 }

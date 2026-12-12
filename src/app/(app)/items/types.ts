@@ -27,6 +27,11 @@ export type ItemFormData = {
   publisher: string;
   translator: string;
   editor: string;
+  /** দ্বিতীয় থেকে বাকি লেখক/অনুবাদক/সম্পাদক/প্রকাশনী */
+  moreAuthors: string[];
+  moreTranslators: string[];
+  moreEditors: string[];
+  morePublishers: string[];
   language: string;
   binding: string;
   pageCount: string;

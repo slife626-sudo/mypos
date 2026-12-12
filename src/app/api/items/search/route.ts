@@ -32,15 +32,19 @@ export async function GET(req: NextRequest) {
            -- বারকোডের বিবরণ: স্ক্যান করা বারকোডেরটা, না হলে সব বারকোডের বিবরণ (যেমন "পুরাতন দাম / নতুন দাম")
            coalesce(nullif(btrim(v.description), ''),
                     (select string_agg(distinct btrim(v3.description), ' / ') from item_variants v3
-                      where v3.item_id = i.id and btrim(coalesce(v3.description, '')) <> '')) as vdesc,
+                      where v3.item_id = i.id and v3.status <> 'CLOSED' and btrim(coalesce(v3.description, '')) <> '')) as vdesc,
            ${hitStockCols(wh, sql`coalesce(v.barcode, i.barcode)`)}
     from items i
-    left join item_variants v on v.item_id = i.id and v.barcode = ${q}
+    left join item_variants v on v.item_id = i.id and v.barcode = ${q} and v.status <> 'CLOSED'
     where i.active
+      -- CLOSED: বন্ধ বারকোড স্ক্যানে আসে না; সব বারকোড বন্ধ এমন বই খোঁজেও আসে না
+      and not exists (select 1 from item_variants vc where vc.item_id = i.id and vc.barcode = ${q} and vc.status = 'CLOSED')
+      and not (exists (select 1 from item_variants va where va.item_id = i.id)
+               and not exists (select 1 from item_variants vb where vb.item_id = i.id and vb.status <> 'CLOSED'))
       and (v.id is not null or i.barcode = ${q} or i.sku = ${q} or i.isbn = ${q}
            or i.name ilike ${like} or i.name_bn ilike ${like} or i.sku ilike ${like}
            -- বারকোডের বিবরণে মিল: একবারেই খুঁজে নেওয়া (প্রতিটা বইয়ের জন্য আলাদা খোঁজ নয় — তাতে ধীর হত)
-           or i.id in (select v4.item_id from item_variants v4 where v4.description ilike ${like}))
+           or i.id in (select v4.item_id from item_variants v4 where v4.status <> 'CLOSED' and v4.description ilike ${like}))
     order by (v.id is not null or i.barcode = ${q} or i.sku = ${q} or i.isbn = ${q}) desc nulls last, i.name
     limit 20
   `);

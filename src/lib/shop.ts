@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { ALL_BUILTIN, loadAllFields, type BuiltinKey, type FieldDef } from "./category-fields";
-import { DISC, ONLINE_PRICE, isItemSource } from "./web-catalog";
+import { DISC, NOT_ALL_CLOSED, ONLINE_PRICE, isItemSource } from "./web-catalog";
 import { lookInside, youtubeId, type LookInside } from "./look-inside";
 import { sectionData, type SectionData, type SectionRow } from "./web-home";
 
@@ -235,6 +235,8 @@ export type Product = {
   translator: { name: string; slug: string } | null;
   editor: { name: string; slug: string } | null;
   publisher: { id: number; name: string; slug: string; bio: string | null; image: string | null } | null;
+  /** সবাই (প্রথমজনসহ) — একাধিক লেখক/অনুবাদক/সম্পাদক/প্রকাশনী, কমা দিয়ে দেখাতে */
+  people: Record<"author" | "translator" | "editor" | "publisher", { name: string; slug: string }[]>;
   specs: { language: string | null; binding: string | null; pageCount: number | null; country: string | null; pubYear: number | null; weightGm: number | null; isbn: string | null };
   attributes: Record<string, unknown>;
   variants: ProductVariant[];
@@ -253,6 +255,10 @@ export async function getProduct(id: number): Promise<Product | null> {
            coalesce(t.name_bn, t.name) as t_name, coalesce(nullif(t.slug, ''), t.id::text) as t_slug,
            coalesce(e.name_bn, e.name) as e_name, coalesce(nullif(e.slug, ''), e.id::text) as e_slug,
            coalesce(p.name_bn, p.name) as p_name, coalesce(nullif(p.slug, ''), p.id::text) as p_slug, p.bio as p_bio, p.logo_url as p_img,
+           (select coalesce(jsonb_agg(jsonb_build_object('role', ip.role, 'name', coalesce(nullif(x.name_bn, ''), x.name), 'slug', coalesce(nullif(x.slug, ''), x.id::text)) order by ip.sort_order), '[]'::jsonb)
+              from item_people ip join authors x on x.id = ip.person_id where ip.item_id = i.id and ip.role <> 'publisher') as more_people,
+           (select coalesce(jsonb_agg(jsonb_build_object('role', 'publisher', 'name', coalesce(nullif(x.name_bn, ''), x.name), 'slug', coalesce(nullif(x.slug, ''), x.id::text)) order by ip.sort_order), '[]'::jsonb)
+              from item_people ip join publications x on x.id = ip.person_id where ip.item_id = i.id and ip.role = 'publisher') as more_pubs,
            web_camp_disc(i.id)::float as camp_disc,
            (select jsonb_build_object('title', wc.title, 'slug', wc.slug, 'badge', coalesce(nullif(wc.badge, ''), case wc.kind when 'flash' then 'ফ্ল্যাশ সেল' when 'freeship' then 'ফ্রি শিপিং' else 'অফার' end),
                                       'color', wc.color, 'kind', wc.kind, 'endsAt', wc.ends_at)
@@ -262,7 +268,7 @@ export async function getProduct(id: number): Promise<Product | null> {
     left join authors t on t.id = i.translator_id
     left join authors e on e.id = i.editor_id
     left join publications p on p.id = i.publication_id
-    where i.id = ${id} and i.active and i.is_ecommerce`);
+    where i.id = ${id} and i.active and i.is_ecommerce and ${NOT_ALL_CLOSED}`);
   type R = Record<string, unknown>;
   const x = r.rows[0] as R | undefined;
   if (!x) return null;
@@ -278,7 +284,9 @@ export async function getProduct(id: number): Promise<Product | null> {
     // সংস্করণের নিজের ছাড় থাকলে সেটা, না থাকলে বইয়ের; ক্যাম্পেইনের ছাড় বেশি হলে সেটা
     const d = v.disc === null ? itemDisc : Math.max(Number(v.disc), campDisc);
     const mrp = Number(v.mrp) || Number(x.mrp);
-    return { id: Number(v.id), label: v.label, mrp, discount: Math.round(d), price: Math.round(mrp - (mrp * d) / 100), status: v.status, inStock: v.in_stock || v.status === "PRE-ORDER" };
+    return { id: Number(v.id), label: v.label, mrp, discount: Math.round(d), price: Math.round(mrp - (mrp * d) / 100), status: v.status,
+      // অর্ডার করা যাবে: প্রি-অর্ডার, অথবা স্টক আছে আর STOCK-OUT নয়
+      inStock: v.status === "PRE-ORDER" || (v.status !== "STOCK-OUT" && Boolean(v.in_stock)) };
   });
   const s = (k: string) => (x[k] === null || x[k] === undefined || x[k] === "" ? null : String(x[k]));
   const n = (k: string) => (x[k] === null || x[k] === undefined ? null : Number(x[k]) || null);
@@ -290,7 +298,7 @@ export async function getProduct(id: number): Promise<Product | null> {
     mrp: Number(x.mrp),
     price: Number(x.price),
     discount: Math.round(itemDisc),
-    inStock: Boolean(x.in_stock) || variants.some((v) => v.inStock),
+    inStock: variants.length ? variants.some((v) => v.inStock && v.status !== "PRE-ORDER") : Boolean(x.in_stock),
     preorder: Boolean(x.preorder),
     description: s("description"),
     samplePdf: s("sample_pdf_url"),
@@ -303,6 +311,18 @@ export async function getProduct(id: number): Promise<Product | null> {
     translator: x.t_name ? { name: String(x.t_name), slug: String(x.t_slug) } : null,
     editor: x.e_name ? { name: String(x.e_name), slug: String(x.e_slug) } : null,
     publisher: x.p_name ? { id: Number(x.publication_id), name: String(x.p_name), slug: String(x.p_slug), bio: s("p_bio"), image: s("p_img") } : null,
+    people: (() => {
+      type P = { role: string; name: string; slug: string };
+      const more = [...((x.more_people as P[]) ?? []), ...((x.more_pubs as P[]) ?? [])];
+      const first = (n: unknown, sl: unknown) => (n ? [{ name: String(n), slug: String(sl) }] : []);
+      const of = (role: string) => more.filter((m) => m.role === role).map((m) => ({ name: m.name, slug: m.slug }));
+      return {
+        author: [...first(x.a_name, x.a_slug), ...of("author")],
+        translator: [...first(x.t_name, x.t_slug), ...of("translator")],
+        editor: [...first(x.e_name, x.e_slug), ...of("editor")],
+        publisher: [...first(x.p_name, x.p_slug), ...of("publisher")],
+      };
+    })(),
     specs: { language: s("language"), binding: s("binding"), pageCount: n("page_count"), country: s("country"), pubYear: n("pub_year"), weightGm: n("weight_gm"), isbn: s("isbn") },
     attributes: (x.attributes as Record<string, unknown>) ?? {},
     variants,
@@ -366,8 +386,8 @@ export const getPages = unstable_cache(
 export const shopCatCounts = unstable_cache(
   async (): Promise<Record<number, number>> => {
     const r = await db.execute(sql`
-      select category_id as id, count(*)::int as n from items
-      where active and is_ecommerce and category_id is not null group by category_id`);
+      select i.category_id as id, count(*)::int as n from items i
+      where i.active and i.is_ecommerce and i.category_id is not null and ${NOT_ALL_CLOSED} group by i.category_id`);
     const out: Record<number, number> = {};
     for (const x of r.rows as { id: number; n: number }[]) out[Number(x.id)] = Number(x.n);
     return out;

@@ -60,6 +60,10 @@ export function emptyItem(): ItemFormData {
     publisher: "",
     translator: "",
     editor: "",
+    moreAuthors: [],
+    moreTranslators: [],
+    moreEditors: [],
+    morePublishers: [],
     language: "",
     binding: "",
     pageCount: "",
@@ -97,11 +101,26 @@ const nameOf = async (id: number | null) => {
   return r?.name ?? "";
 };
 
+/** item_people থেকে বাকি নামগুলো (টেবিল না থাকলে খালি) */
+async function morePeople(id: number) {
+  const out = { author: [] as string[], translator: [] as string[], editor: [] as string[], publisher: [] as string[] };
+  try {
+    const r = await db.execute(sql`select ip.role, case when ip.role = 'publisher' then p.name else a.name end as name
+      from item_people ip left join authors a on a.id = ip.person_id and ip.role <> 'publisher' left join publications p on p.id = ip.person_id and ip.role = 'publisher'
+      where ip.item_id = ${id} order by ip.role, ip.sort_order`);
+    for (const x of r.rows as { role: keyof typeof out; name: string | null }[]) if (x.name && out[x.role]) out[x.role].push(x.name);
+  } catch {
+    /* sql/item-people.sql চালানো হয়নি */
+  }
+  return out;
+}
+
 export async function loadItem(id: number): Promise<ItemFormData | null> {
   const [it] = await db.select().from(items).where(eq(items.id, id));
   if (!it) return null;
 
-  const [tree, pub, author, translator, editor, extra, tags, cos, reorder, vars, pkg] = await Promise.all([
+  const [more, tree, pub, author, translator, editor, extra, tags, cos, reorder, vars, pkg] = await Promise.all([
+    morePeople(id),
     loadCategoryTree(),
     it.publicationId ? db.select({ name: publications.name }).from(publications).where(eq(publications.id, it.publicationId)) : [],
     nameOf(it.authorId),
@@ -139,6 +158,10 @@ export async function loadItem(id: number): Promise<ItemFormData | null> {
     publisher: pub[0]?.name ?? "",
     translator,
     editor,
+    moreAuthors: more.author,
+    moreTranslators: more.translator,
+    moreEditors: more.editor,
+    morePublishers: more.publisher,
     language: it.language ?? "",
     binding: it.binding ?? "",
     pageCount: n(it.pageCount),

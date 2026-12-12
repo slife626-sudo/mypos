@@ -25,8 +25,8 @@ function normPhone(v: unknown) {
 }
 
 type InLine = { id: number; variantId: number | null; qty: number };
-type ItemRow = { id: number; sku: string; name: string; unit: string; mrp: number; disc: number; camp: number; freeship: boolean };
-type VarRow = { id: number; item_id: number; barcode: string; label: string; mrp: number | null; disc: number | null };
+type ItemRow = { id: number; sku: string; name: string; unit: string; mrp: number; disc: number; camp: number; freeship: boolean; orderable: boolean };
+type VarRow = { id: number; item_id: number; barcode: string; label: string; mrp: number | null; disc: number | null; orderable: boolean };
 
 export async function POST(req: Request) {
   let b: Record<string, unknown>;
@@ -78,11 +78,18 @@ export async function POST(req: Request) {
   const [ir, vr, recent, cust] = await Promise.all([
     db.execute(sql`
       select i.id, i.sku, coalesce(nullif(i.name_bn, ''), i.name) as name, i.unit, i.sale_price::float as mrp, coalesce(${pct("i.price_tiers")}, 0)::float as disc,
-             web_camp_disc(i.id)::float as camp, exists (select 1 from web_item_camps(i.id) x where x.kind = 'freeship') as freeship
+             web_camp_disc(i.id)::float as camp, exists (select 1 from web_item_camps(i.id) x where x.kind = 'freeship') as freeship,
+             -- অর্ডার করা যাবে: বারকোড থাকলে অন্তত একটা প্রি-অর্ডার, বা STOCK-OUT/CLOSED নয় আর স্টক আছে; বারকোড না থাকলে স্টক আছে
+             case when exists (select 1 from item_variants v where v.item_id = i.id)
+               then exists (select 1 from item_variants v where v.item_id = i.id and (v.status = 'PRE-ORDER'
+                      or (v.status not in ('STOCK-OUT', 'CLOSED') and coalesce((select sum(m.qty) from stock_movements m where m.item_id = i.id and m.barcode = v.barcode), 0) > 0)))
+               else coalesce((select sum(m.qty) from stock_movements m where m.item_id = i.id), 0) > 0 end as orderable
       from items i where i.id in ${sql`(${sql.join(ids.map((x) => sql`${x}`), sql`, `)})`} and i.active and i.is_ecommerce`),
     vids.length
       ? db.execute(sql`
-          select v.id, v.item_id, v.barcode, coalesce(nullif(v.description, ''), v.barcode) as label, v.price::float as mrp, ${pct("v.tiers")}::float as disc
+          select v.id, v.item_id, v.barcode, coalesce(nullif(v.description, ''), v.barcode) as label, v.price::float as mrp, ${pct("v.tiers")}::float as disc,
+                 (v.status = 'PRE-ORDER' or (v.status not in ('STOCK-OUT', 'CLOSED')
+                   and coalesce((select sum(m.qty) from stock_movements m where m.item_id = v.item_id and m.barcode = v.barcode), 0) > 0)) as orderable
           from item_variants v where v.id in ${sql`(${sql.join(vids.map((x) => sql`${x}`), sql`, `)})`} and v.status <> 'CLOSED'`)
       : Promise.resolve({ rows: [] as unknown[] }),
     // একই নম্বর থেকে ঘণ্টায় ৫টার বেশি অর্ডার নয়
@@ -105,6 +112,8 @@ export async function POST(req: Request) {
     const it = items.get(l.id);
     const v = l.variantId ? vars.get(l.variantId) : undefined;
     if (!it || (l.variantId && (!v || Number(v.item_id) !== l.id))) return no("কার্টের একটা বই এখন আর পাওয়া যাচ্ছে না — কার্ট থেকে মুছে আবার চেষ্টা করুন", 409);
+    // স্টক আউট হলে অর্ডার নয় (প্রি-অর্ডার চলবে)
+    if (!(v ? v.orderable : it.orderable)) return no(`"${it.name}" এখন স্টকে নেই — কার্ট থেকে মুছে আবার চেষ্টা করুন`, 409);
     const mrp = Number(v?.mrp) || Number(it.mrp) || 0;
     // বইয়ের/সংস্করণের অনলাইন ছাড় আর চলতি ক্যাম্পেইনের ছাড় — যেটা বেশি
     const d = Math.max(v && v.disc !== null ? Number(v.disc) : Number(it.disc) || 0, Number(it.camp) || 0);
