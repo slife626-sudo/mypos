@@ -1,5 +1,6 @@
 "use client";
 
+import { ShareLink } from "@/components/ShareLink";
 import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { moveCategory, toggleCategory } from "./actions";
@@ -25,7 +26,7 @@ const COLORS = ["#2563eb", "#7c3aed", "#0891b2", "#059669", "#d97706", "#db2777"
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 
 /** ক্যাটাগরি গাছ — খোঁজা (মিল + তার উপরের ধাপগুলো দেখায়), খোলা/বন্ধ, ক্রম বদল, সক্রিয়/নিষ্ক্রিয় */
-export function CategoryTree({ rows, lang, canEdit }: { rows: TreeRow[]; lang: "bn" | "en"; canEdit: boolean }) {
+export function CategoryTree({ rows, lang, canEdit, shopUrl = "/shop" }: { rows: TreeRow[]; lang: "bn" | "en"; canEdit: boolean; shopUrl?: string }) {
   const bn = lang === "bn";
   const [view, setView] = useState<"tree" | "flat">("tree");
   const [q, setQ] = useState("");
@@ -295,6 +296,11 @@ export function CategoryTree({ rows, lang, canEdit }: { rows: TreeRow[]; lang: "
                             ↓
                           </button>
                         </>
+                      )}
+                      {r.slug && r.active && (
+                        <span className="ml-1">
+                          <ShareLink url={`${shopUrl}/category/${r.slug}`} title={label(r)} label={bn ? "লিংক" : "Link"} />
+                        </span>
                       )}
                       <Link href={`/categories/new?parent=${r.id}`} className="ml-1 inline-block rounded border border-green-300 px-2 py-1 text-xs text-green-700 hover:bg-green-50" title={bn ? "এর ভেতরে নতুন সাব-ক্যাটাগরি" : "Add sub-category"}>
                         ＋ {bn ? "সাব" : "Sub"}

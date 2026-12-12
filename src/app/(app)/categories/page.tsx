@@ -80,7 +80,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
         ))}
       </div>
 
-      <CategoryTree rows={rows} lang={lang} canEdit={canEdit} />
+      <CategoryTree rows={rows} lang={lang} canEdit={canEdit} shopUrl={(() => { const h = (process.env.SHOP_HOSTS ?? "").split(",")[0]?.trim(); return h ? `https://${h}` : "/shop"; })()} />
     </div>
   );
 }

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { shopBase } from "@/lib/shop";
 import { Crumb } from "../_c/Header";
 import { Listing, one, type SP } from "../_c/Listing";
+import { PageShare } from "../_c/PageShare";
 
 export const metadata: Metadata = { title: "বই খুঁজুন" };
 
@@ -21,6 +22,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
               <i className="bi bi-search" /> খুঁজুন
             </button>
           </form>
+          {q && <PageShare title={`"${q}" — খোঁজার ফল`} />}
         </div>
       </div>
       <Listing base={base} path="/search" sp={sp} query={{ source: "all", q }} facets={{ categories: true, authors: true, publishers: true }} />

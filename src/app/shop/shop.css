@@ -643,3 +643,8 @@
 /* লেখক/প্রকাশনীর লোগো: লেখা যত লম্বাই হোক, উপরে একই জায়গায় থাকে (মাঝখানে সরে যায় না) */
 .shop .pfm{align-items:start;justify-items:center;padding-top:28px}
 @media (max-width:640px){.shop .pfm{padding:20px}}
+/* ক্যাটাগরি / খোঁজার পাতার উপরে শেয়ার */
+.shop .pgsh{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:12px;font-size:13px}
+.shop .pgsh>span{opacity:.85}
+.shop .pgsh button{border:1px solid #ffffff59;background:#ffffff1f;color:inherit;border-radius:99px;padding:4px 12px;font:inherit;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.shop .pgsh button:hover{background:#ffffff38}

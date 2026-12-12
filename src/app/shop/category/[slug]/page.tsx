@@ -5,6 +5,7 @@ import { catIndex, shopBase, shopSections } from "@/lib/shop";
 import { webBanners } from "@/lib/web-home";
 import { Crumb } from "../../_c/Header";
 import { Listing, type SP } from "../../_c/Listing";
+import { PageShare } from "../../_c/PageShare";
 import { Section } from "../../_c/Section";
 
 type P = { params: Promise<{ slug: string }>; searchParams: Promise<SP> };
@@ -40,6 +41,7 @@ export default async function CategoryPage({ params, searchParams }: P) {
         <div className="sc">
           <h1>{c.name}</h1>
           {c.description && <p className="cdesc">{c.description}</p>}
+          <PageShare title={c.name} />
           {subs.length > 0 && (
             <div className="subs">
               {subs.map((k) => (
