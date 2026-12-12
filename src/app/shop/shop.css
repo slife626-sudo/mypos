@@ -585,3 +585,27 @@
 .shop .acts .upc{flex:1;display:flex;align-items:center;justify-content:center;gap:4px;border-radius:4px;font-size:12.5px;padding:5px 2px;border:1px solid #7c3aed;color:#7c3aed!important;background:#f5f3ff;font-weight:600}
 .shop .acts .upc:hover{background:#7c3aed;color:#fff!important}
 .shop .stk.upc{color:#7c3aed}
+/* ── হেডারের সার্চ সাজেশন ── */
+.shop .ssw{position:relative}
+.shop .ssw .ssx{border:0!important;border-radius:0!important;position:absolute;right:96px;top:50%;transform:translateY(-50%);background:none;color:#6b7280;padding:4px 8px;font-size:14px;z-index:1}
+.shop .ssw input{padding-right:34px}
+.shop .ssd{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:1100;background:#fff;border:1px solid #e5e7eb;border-radius:10px;box-shadow:0 12px 32px #0f172a2e;max-height:70vh;overflow-y:auto;padding:4px 0}
+.shop .ssm{padding:14px 16px;color:#6b7280;font-size:14px}
+.shop .ssr{display:flex;align-items:center;gap:12px;padding:8px 12px;cursor:pointer;border-bottom:1px solid #f3f4f6}
+.shop .ssr:last-of-type{border-bottom:0}
+.shop .ssr.on{background:#f4f6f9}
+.shop .ssr>img,.shop .ssi{width:44px;height:58px;object-fit:cover;border-radius:4px;flex:none;background:#f1f5f9}
+.shop .ssi{display:grid;place-items:center;color:#9ca3af;font-size:18px}
+.shop .ssr.sspp>img,.shop .ssr.sspp .ssi{width:40px;height:40px;border-radius:50%}
+.shop .ssb{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.shop .ssb b{font-size:14.5px;font-weight:600;color:#111827;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shop .ssb small{font-size:12.5px;color:#5a6578;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.shop .ssp{font-size:14px;font-weight:700;color:#198754}
+.shop .ssp s{font-weight:400;color:#9ca3af;margin-left:6px;font-size:12.5px}
+.shop .ssw .ssa{flex:none;border:0;background:var(--ac,#f26a30);color:#fff;border-radius:6px;padding:7px 12px;font:inherit;font-size:13.5px;font-weight:600;white-space:nowrap;cursor:pointer}
+.shop .ssw .ssa:hover{filter:brightness(.93)}
+.shop .ssw .ssa.off{background:#f3f4f6;color:#9ca3af;cursor:default;font-weight:500}
+.shop .sse{color:#9ca3af;flex:none}
+.shop .ssw .ssall{display:block;width:100%;border:0;border-top:1px solid #eef0f3;border-radius:0 0 10px 10px;background:#fafbfc;color:var(--pr);font:inherit;font-size:14px;font-weight:600;padding:10px;cursor:pointer}
+.shop .ssw .ssall:hover{background:#f1f5f9}
+@media (max-width:640px){.shop .ssw .ssa span{display:none}.shop .ssw .ssa{padding:8px 10px}.shop .ssd{max-height:75vh}.shop .ssw .ssx{right:52px}}

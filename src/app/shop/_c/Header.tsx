@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ShopCat, SiteSettings } from "@/lib/shop";
+import { SearchBox } from "./SearchBox";
 import { CartBadge } from "./CartBadge";
 
 /** দোকানের হেডার: হটলাইন, লোগো, খোঁজ, কার্ট, মেনু ("বিষয়" — মেনুতে টিক দেওয়া ক্যাটাগরি) */
@@ -24,12 +25,7 @@ export function Header({ site, base, menu, q = "" }: { site: SiteSettings; base:
           )}
           <span className="lt">{site.name}</span>
         </Link>
-        <form className="srch" action={H("/search")} method="get" role="search">
-          <input name="q" defaultValue={q} placeholder="বই, লেখক, প্রকাশনী বা বিষয়বস্তু খুঁজুন..." aria-label="খুঁজুন" />
-          <button type="submit">
-            <i className="bi bi-search" /> খুঁজুন
-          </button>
-        </form>
+        <SearchBox base={base} q0={q ?? ""} />
         <div className="hact">
           <CartBadge href={H("/cart")} />
         </div>
