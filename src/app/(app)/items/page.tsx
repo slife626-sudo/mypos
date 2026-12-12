@@ -38,6 +38,7 @@ type Row = {
   sale_price: string;
   look_inside: boolean;
   is_ecommerce: boolean;
+  image_url: string | null;
 };
 
 const num = (n: number) => n.toLocaleString("en-IN");
@@ -66,7 +67,7 @@ export default async function ItemsManagement({ searchParams }: { searchParams: 
     db.execute(sql`select count(*)::int as total, ${statCols} ${ITEM_FROM}`),
     db.execute(sql`select count(*)::int as n ${ITEM_FROM} where ${where}`),
     db.execute(sql`
-      select i.id, i.sku, i.name, a.name as author, p.name as publisher, c.name as category, i.sale_price,
+      select i.id, i.sku, i.name, i.image_url, a.name as author, p.name as publisher, c.name as category, i.sale_price,
              (coalesce(i.sample_pdf_url, '') <> '' or coalesce(i.sample_drive_url, '') <> '') as look_inside, i.is_ecommerce
       ${ITEM_FROM} where ${where}
       order by i.sku
@@ -200,6 +201,7 @@ export default async function ItemsManagement({ searchParams }: { searchParams: 
         <table id="itemTable" className="w-full border-collapse text-[.95rem]">
           <thead className="bg-[#f8f9fa]">
             <tr className="border-b border-[#dee2e6] text-left text-[.78rem] whitespace-nowrap text-[#374151] uppercase">
+              <th className="w-[52px] px-2 py-2" aria-label="ছবি" />
               <th className="px-2 py-2 font-bold">Item Code</th>
               <th className="px-2 py-2 font-bold">Item Name</th>
               <th className="px-2 py-2 font-bold">Author</th>
@@ -214,13 +216,33 @@ export default async function ItemsManagement({ searchParams }: { searchParams: 
           <tbody id="itemRows">
             {rows.length === 0 && (
               <tr>
-                <td colSpan={9} className="py-6 text-center text-[#6c757d]">কোনো আইটেম পাওয়া যায়নি</td>
+                <td colSpan={10} className="py-6 text-center text-[#6c757d]">কোনো আইটেম পাওয়া যায়নি</td>
               </tr>
             )}
             {rows.map((d) => {
               const href = `/items/${d.id}`;
               return (
                 <tr key={d.id} data-code={d.sku} className="border-b border-[#dee2e6] align-middle hover:bg-[#f5f5f5]">
+                  <td className="px-2 py-1.5">
+                    {/* ছোট ছবি; মাউস রাখলে বড় */}
+                    {d.image_url ? (
+                      <Link href={href} className="group relative block h-10 w-10">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={d.image_url} alt="" loading="lazy" decoding="async" className="h-10 w-10 rounded-md border border-[#e5e7eb] bg-white object-cover" />
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={d.image_url}
+                          alt=""
+                          loading="lazy"
+                          className="pointer-events-none absolute top-0 left-12 z-20 hidden w-40 rounded-md border border-[#dee2e6] bg-white shadow-lg group-hover:block"
+                        />
+                      </Link>
+                    ) : (
+                      <span className="grid h-10 w-10 place-items-center rounded-md bg-[#f1f3f5] text-[#adb5bd]">
+                        <Icon name="image" />
+                      </span>
+                    )}
+                  </td>
                   <td className="px-2 py-2">{d.sku}</td>
                   <td className="px-2 py-2">
                     {canEdit ? (
