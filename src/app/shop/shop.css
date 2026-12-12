@@ -187,7 +187,7 @@
 .shop .sl.cg>.it{flex-basis:calc((100% - 12px)/2)}
 .shop .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 .shop .pd{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
-.shop .rel{display:none}
+.shop .rel{grid-column:1/-1;border-left:0;padding-left:0;border-top:1px solid #e5e7eb;padding-top:14px}
 .shop .idx{grid-template-columns:repeat(3,1fr)}
 .shop .lt{display:none}}
 @media (max-width:640px){.shop .sl>.it{flex-basis:calc((100% - 12px)/2.2)}
@@ -609,3 +609,17 @@
 .shop .ssw .ssall{display:block;width:100%;border:0;border-top:1px solid #eef0f3;border-radius:0 0 10px 10px;background:#fafbfc;color:var(--pr);font:inherit;font-size:14px;font-weight:600;padding:10px;cursor:pointer}
 .shop .ssw .ssall:hover{background:#f1f5f9}
 @media (max-width:640px){.shop .ssw .ssa span{display:none}.shop .ssw .ssa{padding:8px 10px}.shop .ssd{max-height:75vh}.shop .ssw .ssx{right:52px}}
+
+/* ছোট পর্দায় "সম্পর্কিত বই" নিচে, পাশাপাশি স্লাইড করে */
+@media (max-width:900px){
+ .shop .rel h6{font-size:15px;color:#1f2937;font-weight:700}
+ .shop .rits{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px;scrollbar-width:thin}
+ .shop .rit{flex:0 0 140px;flex-direction:column;gap:6px;margin:0;scroll-snap-align:start}
+ .shop .rit{min-width:0}
+ .shop .rit .ritc{display:block;width:100%}
+ .shop .rit .pcv{width:100%;box-sizing:border-box;border-radius:6px}
+ .shop .rit .pcv{aspect-ratio:1/1.45;object-fit:cover}
+ .shop .rit b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+ .shop .rit small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
+@media (max-width:640px){.shop .rit{flex-basis:38%}}

@@ -249,6 +249,7 @@ export default async function ProductPage({ params }: P) {
                   </span>
                   {cat && <Link href={`${base}/category/${cat.slug}`}>সব দেখুন</Link>}
                 </h6>
+                <div className="rits">
                 {rel.items.map((x) => (
                   <div className="rit" key={x.id}>
                     <Link href={`${base}/product/${x.id}`} className="ritc">
@@ -268,6 +269,7 @@ export default async function ProductPage({ params }: P) {
                     </div>
                   </div>
                 ))}
+                </div>
               </>
             )}
           </div>
