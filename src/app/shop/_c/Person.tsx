@@ -13,6 +13,8 @@ export async function PersonPage({ kind, slug, sp, base }: { kind: PersonKind; s
   const au = kind === "authors";
   const role = au ? "লেখক" : "প্রকাশনী";
   const path = `/${au ? "author" : "publisher"}/${p.slug}`;
+  // প্রায় ৫ লাইনের বেশি লেখা হলে ছোট করে দেখানো
+  const bioLong = (p.bio ?? "").replace(/<[^>]+>/g, "").trim().length > 420;
   const sel = new Set((Array.isArray(sp.cat) ? sp.cat : sp.cat ? [sp.cat] : []).map(String));
   const chip = (id: number) => {
     const n = new Set(sel);
@@ -37,7 +39,17 @@ export async function PersonPage({ kind, slug, sp, base }: { kind: PersonKind; s
               {role} · <b>{p.books}</b>টি বই
             </div>
             <div className="rule" />
-            {p.bio && <div className="bio" dangerouslySetInnerHTML={{ __html: p.bio.replace(/<\s*script[\s\S]*?<\/\s*script\s*>/gi, "").replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "") }} />}
+            {p.bio && (
+              <>
+                {/* লম্বা হলে প্রথমে কয়েক লাইন, "আরও পড়ুন" চাপলে পুরোটা (জাভাস্ক্রিপ্ট ছাড়াই) */}
+                <input type="checkbox" id="bio-more" className="bmt" />
+                <div
+                  className={`bio ${bioLong ? "long" : ""}`}
+                  dangerouslySetInnerHTML={{ __html: p.bio.replace(/<\s*script[\s\S]*?<\/\s*script\s*>/gi, "").replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "") }}
+                />
+                {bioLong && <label htmlFor="bio-more" className="bml" />}
+              </>
+            )}
             <PersonActions name={p.name} website={p.website ?? null} />
           </div>
         </div>
