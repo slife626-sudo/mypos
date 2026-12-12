@@ -16,5 +16,6 @@ export default async function EditItem({ params }: { params: Promise<{ id: strin
   if (!Number.isInteger(id) || id <= 0) notFound();
   const [item, options] = await Promise.all([loadItem(id), loadOptions()]);
   if (!item) notFound();
-  return <ItemEditor initial={item} options={options} save={saveItem} remove={deleteItem} />;
+  const shopHost = (process.env.SHOP_HOSTS ?? "").split(",")[0]?.trim();
+  return <ItemEditor initial={item} options={options} save={saveItem} remove={deleteItem} shopUrl={shopHost ? `https://${shopHost}` : ""} />;
 }

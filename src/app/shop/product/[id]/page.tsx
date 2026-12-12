@@ -55,7 +55,11 @@ export default async function ProductPage({ params }: P) {
   const [{ id }, base, idx] = await Promise.all([params, shopBase(), catIndex()]);
   const p = await getProduct(Number(id));
   if (!p) notFound();
-  const cat = p.categoryId ? idx.byId.get(p.categoryId) ?? null : null;
+  // বিষয়: মূল + অতিরিক্ত ক্যাটাগরির মধ্যে সবচেয়ে ভেতরেরটা (যেমন বই › ইসলামী বই › হাদীস)
+  const cands = [p.categoryId, ...p.extraCategoryIds].filter((v): v is number => Boolean(v && idx.byId.get(v)));
+  const deepest = cands.reduce<number | null>((best, c) => (best === null || idx.chain(c).length > idx.chain(best).length ? c : best), null);
+  const cat = deepest ? idx.byId.get(deepest) ?? null : null;
+  const otherCats = cands.filter((c) => c !== deepest && !idx.chain(deepest ?? -1).some((k) => k.id === c)).map((c) => idx.byId.get(c)!);
   const cfg = idx.config(cat?.id ?? null);
   const on = (k: string) => (cfg.builtin as string[]).includes(k);
   const isBook = on("author") || on("publisher");
@@ -125,7 +129,7 @@ export default async function ProductPage({ params }: P) {
       {p.look?.kind === "drive" && <link rel="preconnect" href="https://drive.google.com" />}
       {p.video && <link rel="preconnect" href="https://www.youtube-nocookie.com" />}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, "\\u003c") }} />
-      <Crumb base={base} items={[["বইসমূহ", ""], ...(cat ? [[cat.name, `/category/${cat.slug}`] as [string, string]] : []), [p.name, null]]} />
+      <Crumb base={base} items={[["বইসমূহ", ""], ...chain.map((k) => [k.name, `/category/${k.slug}`] as [string, string]), [p.name, null]]} />
       <div className="sc">
         <div className="pd">
           <ProductMedia
@@ -172,9 +176,15 @@ export default async function ProductPage({ params }: P) {
                   বিষয়:
                 </span>
                 <span className="v">
-                  {chain.slice(-2).map((k, i) => (
+                  {chain.map((k, i) => (
                     <span key={k.id}>
                       {i > 0 && " › "}
+                      <Link href={`${base}/category/${k.slug}`}>{k.name}</Link>
+                    </span>
+                  ))}
+                  {otherCats.map((k) => (
+                    <span key={k.id}>
+                      {", "}
                       <Link href={`${base}/category/${k.slug}`}>{k.name}</Link>
                     </span>
                   ))}

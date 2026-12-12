@@ -41,18 +41,24 @@ async function shrinkImage(file: File): Promise<File> {
 const safeName = (n: string) => n.replace(/[^\w.\-]+/g, "_").slice(-80) || "file";
 
 /* ───── চিপ ইনপুট (ক্যাটাগরি, ট্যাগ) ───── */
+/** "বই › ইসলামী বই › হাদীস" → "হাদীস" */
+const leafName = (path: string) => path.split("›").pop()?.trim() || path;
+
 function Chips({
   list,
   setList,
   placeholder,
   color,
   datalist,
+  leaf = false,
 }: {
   list: string[];
   setList: (l: string[]) => void;
   placeholder: string;
   color: string;
   datalist?: string;
+  /** ক্যাটাগরি: চিপে শুধু শেষ নাম (হাদীস), পুরো পথ মাউস রাখলে */
+  leaf?: boolean;
 }) {
   const [v, setV] = useState("");
   const add = () => {
@@ -82,8 +88,8 @@ function Chips({
       </div>
       <div>
         {list.map((t, i) => (
-          <span key={t} className={`mr-1 mb-[.35rem] inline-flex items-center gap-[.3rem] rounded-[.3rem] px-[.45rem] py-[.15rem] text-[.8rem] font-medium text-white ${color}`}>
-            {t}
+          <span key={t} title={t} className={`mr-1 mb-[.35rem] inline-flex items-center gap-[.3rem] rounded-[.3rem] px-[.45rem] py-[.15rem] text-[.8rem] font-medium text-white ${color}`}>
+            {leaf ? leafName(t) : t}
             <button type="button" onClick={() => setList(list.filter((_, j) => j !== i))} aria-label="Remove" className="leading-none opacity-80 hover:opacity-100">
               ×
             </button>
@@ -123,9 +129,12 @@ export function ItemEditor({
   options,
   save,
   remove,
+  shopUrl = "",
 }: {
   initial: ItemFormData;
   options: ItemFormOptions;
+  /** ওয়েবসাইটের ঠিকানা (SHOP_HOSTS) — "Online" চাপলে সেখানে বইয়ের পাতা */
+  shopUrl?: string;
   save: (prev: SaveResult, fd: FormData) => Promise<SaveResult>;
   remove: (id: number) => Promise<{ deleted: boolean; archived: boolean }>;
 }) {
@@ -321,12 +330,18 @@ export function ItemEditor({
                 Code <code className="rounded-[3px] bg-[#f1f3f5] px-[.35rem] py-[.05rem] text-[.72rem] text-[#495057]">{initial.sku}</code>
               </span>
               <span>
-                <Icon name="folder" /> {cats[0] || "—"}
+                <Icon name="folder" /> {cats[0] ? leafName(cats[0]) : "—"}
               </span>
               {initial.isEcommerce && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#4c8dff] px-[.65em] py-[.35em] text-[.68rem] font-bold text-white">
-                  <Icon name="globe" /> Online
-                </span>
+                <a
+                  href={shopUrl ? `${shopUrl}/product/${initial.id}` : `/shop/product/${initial.id}`}
+                  target="_blank"
+                  rel="noopener"
+                  title="ওয়েবসাইটে এই বইয়ের পাতা খুলুন"
+                  className="inline-flex items-center gap-1 rounded-full bg-[#4c8dff] px-[.65em] py-[.35em] text-[.68rem] font-bold text-white no-underline hover:bg-[#2f6fe0]"
+                >
+                  <Icon name="globe" /> Online ↗
+                </a>
               )}
               <a href="#variants" className="text-[#0d6efd] no-underline">
                 <Icon name="barcode" /> Variants &amp; barcodes
@@ -471,7 +486,7 @@ export function ItemEditor({
               <div className="grid grid-cols-1 gap-4 p-4 md:grid-cols-2">
                 <div>
                   <label className={bs.label}>Additional categories</label>
-                  <Chips list={f.extraCategories} setList={(l) => up({ extraCategories: l })} placeholder="Type to search category…" color="bg-[#0d6efd]" datalist="dlCategories" />
+                  <Chips list={f.extraCategories} setList={(l) => up({ extraCategories: l })} placeholder="Type to search category…" color="bg-[#0d6efd]" datalist="dlCategories" leaf />
                 </div>
                 <div>
                   <label className={bs.label}>Tags</label>
