@@ -640,3 +640,6 @@
 .shop .bml{display:inline-block;color:var(--pr);font-weight:600;font-size:13.5px;cursor:pointer;margin:2px 0 4px}
 .shop .bml::after{content:"আরও পড়ুন ⌄"}
 .shop .bmt:checked~.bml::after{content:"কম দেখুন ⌃"}
+/* লেখক/প্রকাশনীর লোগো: লেখা যত লম্বাই হোক, উপরে একই জায়গায় থাকে (মাঝখানে সরে যায় না) */
+.shop .pfm{align-items:start;justify-items:center;padding-top:28px}
+@media (max-width:640px){.shop .pfm{padding:20px}}
