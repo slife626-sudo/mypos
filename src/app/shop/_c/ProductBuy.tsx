@@ -32,6 +32,10 @@ export function ProductBuy({
   const ok = v ? v.inStock : p.inStock || p.preorder;
   const pre = v ? v.status === "PRE-ORDER" : p.preorder && !p.inStock;
   const upc = !ok && (v ? v.status === "UPCOMING" : p.upcoming);
+  // সম্ভাব্য প্রকাশের তারিখ (বারকোডের Launch date থেকে)
+  const launch = upc ? (v ?? p.variants.find((x) => x.status === "UPCOMING"))?.launch ?? null : null;
+  const BNM = ["জানুয়ারি", "ফেব্রুয়ারি", "মার্চ", "এপ্রিল", "মে", "জুন", "জুলাই", "আগস্ট", "সেপ্টেম্বর", "অক্টোবর", "নভেম্বর", "ডিসেম্বর"];
+  const bnd = (d: string) => `${Number(d.slice(8, 10)).toLocaleString("bn-BD")} ${BNM[Number(d.slice(5, 7)) - 1]} ${Number(d.slice(0, 4)).toLocaleString("bn-BD", { useGrouping: false })}`;
   const add = (now: boolean) => {
     addToCart({ id: p.id, variantId: v?.id ?? null, name: p.name, variant: v?.label ?? null, price, mrp, image: p.image }, qty);
     if (now) router.push(`${base}/cart`);
@@ -56,8 +60,8 @@ export function ProductBuy({
           </button>
         </div>
       )}
-      <div className={`stk ${ok ? "" : "no"}`}>
-        <i className={`bi bi-${ok ? "check-circle" : upc ? "hourglass-split" : "x-circle"}`} /> {pre ? "প্রি-অর্ডার চলছে" : ok ? "স্টকে আছে" : upc ? "প্রকাশিতব্য — শীঘ্রই আসছে" : "স্টক নেই"}
+      <div className={`stk ${ok ? "" : upc ? "upc" : "no"}`}>
+        <i className={`bi bi-${ok ? "check-circle" : upc ? "hourglass-split" : "x-circle"}`} /> {pre ? "প্রি-অর্ডার চলছে" : ok ? "স্টকে আছে" : upc ? (launch ? `প্রকাশিতব্য — সম্ভাব্য প্রকাশ ${bnd(launch)}` : "প্রকাশিতব্য — শীঘ্রই আসছে") : "স্টক নেই"}
       </div>
       {vs.length > 0 && (
         <>

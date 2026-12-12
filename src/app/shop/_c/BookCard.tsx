@@ -34,7 +34,7 @@ export function BookCard({ b, base, flash = false }: { b: WebItem; base: string;
         </span>
       )}
       {!b.inStock ? (
-        <span className="so">{b.preorder ? "প্রি-অর্ডার" : b.upcoming ? "প্রকাশিতব্য" : "স্টক নেই"}</span>
+        <span className={`so ${b.preorder ? "pre" : b.upcoming ? "upc" : ""}`}>{b.preorder ? "প্রি-অর্ডার" : b.upcoming ? "প্রকাশিতব্য" : "স্টক নেই"}</span>
       ) : (
         b.badge && (
           <span className="cbadge" style={{ background: b.badge.color }}>
@@ -60,7 +60,7 @@ export function BookCard({ b, base, flash = false }: { b: WebItem; base: string;
             <small>আর মাত্র {b.stock}টি বাকি</small>
           </div>
         )}
-        <AddButtons base={base} b={{ id: b.id, name, price: b.price, mrp: b.mrp, image: b.image, variantCount: b.variantCount, inStock: b.inStock, preorder: b.preorder }} />
+        <AddButtons base={base} b={{ id: b.id, name, price: b.price, mrp: b.mrp, image: b.image, variantCount: b.variantCount, inStock: b.inStock, preorder: b.preorder, upcoming: b.upcoming }} />
       </div>
     </div>
   );

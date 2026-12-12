@@ -209,7 +209,7 @@ export async function catIndex(): Promise<CatIndex> {
 }
 
 // ───────────────────────── বইয়ের পাতা ─────────────────────────
-export type ProductVariant = { id: number; label: string; mrp: number; price: number; discount: number; status: string; inStock: boolean };
+export type ProductVariant = { id: number; label: string; mrp: number; price: number; discount: number; status: string; inStock: boolean; launch: string | null };
 export type Product = {
   id: number;
   sku: string;
@@ -276,11 +276,11 @@ export async function getProduct(id: number): Promise<Product | null> {
   const x = r.rows[0] as R | undefined;
   if (!x) return null;
   const vr = await db.execute(sql`
-    select v.id, coalesce(nullif(v.description, ''), v.barcode) as label, v.price::float as mrp, v.status,
+    select v.id, coalesce(nullif(v.description, ''), v.barcode) as label, v.price::float as mrp, v.status, v.launch_date::text as launch,
            case when (v.tiers ->> 'ecomm') ~ '^[0-9]+(\\.[0-9]+)?$' then least(90, (v.tiers ->> 'ecomm')::numeric) end::float as disc,
            coalesce((select sum(m.qty) from stock_movements m where m.item_id = v.item_id and m.barcode = v.barcode), 0) > 0 as in_stock
     from item_variants v where v.item_id = ${id} and v.status <> 'CLOSED' order by v.id`);
-  type V = { id: number; label: string; mrp: number; status: string; disc: number | null; in_stock: boolean };
+  type V = { id: number; label: string; mrp: number; status: string; disc: number | null; in_stock: boolean; launch: string | null };
   const itemDisc = Number(x.discount) || 0;
   const campDisc = Number(x.camp_disc) || 0;
   const variants = (vr.rows as V[]).map((v) => {
@@ -289,7 +289,8 @@ export async function getProduct(id: number): Promise<Product | null> {
     const mrp = Number(v.mrp) || Number(x.mrp);
     return { id: Number(v.id), label: v.label, mrp, discount: Math.round(d), price: Math.round(mrp - (mrp * d) / 100), status: v.status,
       // অর্ডার করা যাবে: প্রি-অর্ডার, অথবা স্টক আছে আর STOCK-OUT নয়
-      inStock: v.status === "PRE-ORDER" || (v.status !== "STOCK-OUT" && Boolean(v.in_stock)) };
+      inStock: v.status === "PRE-ORDER" || (v.status !== "STOCK-OUT" && Boolean(v.in_stock)),
+      launch: v.launch };
   });
   const s = (k: string) => (x[k] === null || x[k] === undefined || x[k] === "" ? null : String(x[k]));
   const n = (k: string) => (x[k] === null || x[k] === undefined ? null : Number(x[k]) || null);

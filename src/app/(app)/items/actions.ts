@@ -2,7 +2,7 @@
 
 import { driveFileId, youtubeId } from "@/lib/look-inside";
 import { and, eq, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import type { BatchItem } from "drizzle-orm/batch";
 import type { PgTableWithColumns } from "drizzle-orm/pg-core";
 import { db } from "@/db";
@@ -344,6 +344,10 @@ export async function saveItem(_prev: SaveResult, fd: FormData): Promise<SaveRes
   }
 
   revalidatePath("/items");
+  // ওয়েবসাইট সাথে সাথে নতুন তথ্য দেখাবে (হোমের সারি, ক্যাটাগরি — নইলে ৫ মিনিট পুরনো থাকত)
+  revalidateTag("shop-home");
+  revalidateTag("shop-catalog");
+  revalidatePath(`/shop/product/${itemId}`);
   return { ok: true, id: itemId, sku, created: !id };
 }
 

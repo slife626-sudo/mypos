@@ -578,3 +578,10 @@
  .shop .ptrust{grid-template-columns:1fr;padding:4px 0}.shop .ptrust>div{justify-content:flex-start;padding:10px 16px}.shop .ptrust>div+div{border-left:0;border-top:1px solid #e5e7eb}
  .shop .rvs{grid-template-columns:1fr}.shop .rvg{grid-template-columns:1fr}.shop .rvw{padding:16px}
 }
+
+/* প্রকাশিতব্য / প্রি-অর্ডার লেবেল ও বোতাম */
+.shop .so.pre{background:#0d6efd}
+.shop .so.upc{background:#7c3aed}
+.shop .acts .upc{flex:1;display:flex;align-items:center;justify-content:center;gap:4px;border-radius:4px;font-size:12.5px;padding:5px 2px;border:1px solid #7c3aed;color:#7c3aed!important;background:#f5f3ff;font-weight:600}
+.shop .acts .upc:hover{background:#7c3aed;color:#fff!important}
+.shop .stk.upc{color:#7c3aed}

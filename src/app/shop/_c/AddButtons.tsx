@@ -1,13 +1,23 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { addToCart, toast } from "./cart";
 
-export type CardInfo = { id: number; name: string; price: number; mrp: number; image: string | null; variantCount: number; inStock: boolean; preorder: boolean };
+export type CardInfo = { id: number; name: string; price: number; mrp: number; image: string | null; variantCount: number; inStock: boolean; preorder: boolean; upcoming?: boolean };
 
 /** বইয়ের কার্ডের "এখনই কিনুন" / "কার্টে" — একাধিক সংস্করণ থাকলে বইয়ের পাতায় গিয়ে বাছতে হয় */
 export function AddButtons({ b, base }: { b: CardInfo; base: string }) {
   const router = useRouter();
+  // প্রকাশিতব্য: অর্ডার নয়, বিস্তারিত দেখার বোতাম
+  if (!b.inStock && !b.preorder && b.upcoming)
+    return (
+      <div className="acts">
+        <Link className="upc" href={`${base}/product/${b.id}`}>
+          <i className="bi bi-hourglass-split" /> শীঘ্রই আসছে
+        </Link>
+      </div>
+    );
   if (!b.inStock && !b.preorder)
     return (
       <div className="acts">
