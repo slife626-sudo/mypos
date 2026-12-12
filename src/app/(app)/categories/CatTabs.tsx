@@ -1,13 +1,14 @@
 import Link from "next/link";
 
 /** ক্যাটাগরি অংশের ট্যাব: গাছ · ফিল্ড সেটআপ · ওয়েবসাইট সেকশন · ব্যানার */
-export function CatTabs({ active }: { active: "tree" | "fields" | "sections" | "banners" | "campaigns" | "site" }) {
+export function CatTabs({ active }: { active: "tree" | "fields" | "sections" | "banners" | "campaigns" | "reviews" | "site" }) {
   const T: [typeof active, string, string][] = [
     ["tree", "/categories", "🌳 ক্যাটাগরি"],
     ["fields", "/categories/fields", "🧩 পণ্যের ফিল্ড সেটআপ"],
     ["sections", "/categories/sections", "🌐 ওয়েবসাইট সেকশন"],
     ["banners", "/categories/banners", "🖼 ব্যানার"],
     ["campaigns", "/categories/campaigns", "🏷 ক্যাম্পেইন"],
+    ["reviews", "/categories/reviews", "⭐ রিভিউ"],
     ["site", "/categories/site", "⚙ সাইট সেটিং"],
   ];
   return (

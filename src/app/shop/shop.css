@@ -530,3 +530,51 @@
 .shop .pdw .pdc{margin:0}
 .shop .pdw .pimg{display:block;max-width:100%}
 .shop .pdw .pcv:not(.pimg){width:240px;max-width:100%}
+/* ── বইয়ের পাতা: ৩টা কার্ড, রিভিউ ── */
+.shop .ptrust{display:grid;grid-template-columns:repeat(3,1fr);border:1px solid #e5e7eb;border-radius:12px;background:#fff;margin:18px 0;padding:14px 0}
+.shop .ptrust>div{display:flex;align-items:center;justify-content:center;gap:12px;padding:4px 14px}
+.shop .ptrust>div+div{border-left:1px solid #e5e7eb}
+.shop .ptrust .ic{width:46px;height:46px;border-radius:50%;background:#e8f0fe;color:#2563eb;display:grid;place-items:center;font-size:19px;flex:none;transition:.2s}
+.shop .ptrust>div:hover .ic{background:#2563eb;color:#fff}
+.shop .ptrust small{display:block;font-size:12.5px;color:#6b7280}
+.shop .ptrust b{font-size:15.5px;color:#111827}
+.shop .prate{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;color:#374151!important;margin:-4px 0 8px}
+.shop .prate span{color:#6b7280}
+.shop .stars{color:#f59e0b;display:inline-flex;gap:1px;letter-spacing:0}
+.shop .rvw{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:20px 22px;margin:0 0 22px;scroll-margin-top:140px}
+.shop .rvw h2{font-size:19px;font-weight:700;margin:0 0 14px;color:#1f2937}
+.shop .rvs{display:grid;grid-template-columns:170px minmax(0,1fr) minmax(0,1fr);gap:22px;align-items:center;padding-bottom:16px;border-bottom:1px solid #f0f0f0}
+.shop .rva{text-align:center;display:flex;flex-direction:column;align-items:center;gap:3px}
+.shop .rva b{font-size:40px;line-height:1;color:#111827}
+.shop .rva small{color:#6b7280;font-size:13px}
+.shop .rvd>div{display:grid;grid-template-columns:36px 1fr 26px;align-items:center;gap:8px;font-size:12.5px;color:#4b5563;margin:3px 0}
+.shop .rvd .rbar{height:8px;border-radius:9px;background:#f1f5f9;overflow:hidden}
+.shop .rvd .rbar span{display:block;height:100%;background:#f59e0b;border-radius:9px}
+.shop .rvc p{margin:0 0 8px;font-size:14px;color:#4b5563}
+.shop .rvbtn{border:0;background:var(--pr);color:#fff;border-radius:8px;padding:8px 16px;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.shop .rvbtn:disabled{opacity:.6}
+.shop .rvmsg{margin:12px 0 0;padding:9px 12px;border-radius:8px;background:#fef2f2;color:#b91c1c;font-size:14px}
+.shop .rvmsg.ok{background:#dcfce7;color:#166534}
+.shop .rvf{margin-top:14px;border:1px solid #e5e7eb;border-radius:10px;padding:14px;background:#fafafa;display:flex;flex-direction:column;gap:10px;position:relative}
+.shop .rvf input:not(.hp),.shop .rvf textarea{font:inherit;font-size:14.5px;border:1px solid #d1d5db;border-radius:8px;padding:9px 12px;width:100%;box-sizing:border-box;background:#fff}
+.shop .rvf .hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.shop .rvg{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.shop .rvr{display:flex;align-items:center;gap:12px;font-size:14px;font-weight:600}
+.shop .rvr .pick button{border:0;background:none;padding:0 2px;font-size:24px;color:#f59e0b;cursor:pointer}
+.shop .rvfa{display:flex;justify-content:flex-end;gap:10px}
+.shop .rvx{border:1px solid #d1d5db;background:#fff;border-radius:8px;padding:8px 14px;font:inherit;font-size:14px;cursor:pointer}
+.shop .rvnone{color:#6b7280;margin:16px 0 0;font-size:14px}
+.shop .rvl{list-style:none;margin:6px 0 0;padding:0}
+.shop .rvl li{display:flex;gap:12px;padding:14px 0;border-bottom:1px solid #f3f4f6}
+.shop .rvl .av{width:38px;height:38px;border-radius:50%;background:var(--pr);color:#fff;display:grid;place-items:center;font-weight:700;flex:none}
+.shop .rvl li>div{flex:1;min-width:0}
+.shop .rvl .rh{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.shop .rvl .rh b{font-size:14.5px}.shop .rvl .rh small{color:#9ca3af;font-size:12px}
+.shop .rvl p{margin:5px 0 0;font-size:14.5px;line-height:1.75;color:#374151;white-space:pre-line}
+.shop .rrp{margin-top:8px;background:#f0fdf4;border-left:3px solid var(--pr);border-radius:4px;padding:7px 10px;font-size:13.5px;color:#374151}
+.shop .rvmore{display:block;margin:12px auto 0;border:1px solid #d1d5db;background:#fff;border-radius:99px;padding:7px 18px;font:inherit;font-size:14px;color:var(--pr);font-weight:600;cursor:pointer}
+.shop .rvmore:hover{background:#f9fafb}
+@media (max-width:760px){
+ .shop .ptrust{grid-template-columns:1fr;padding:4px 0}.shop .ptrust>div{justify-content:flex-start;padding:10px 16px}.shop .ptrust>div+div{border-left:0;border-top:1px solid #e5e7eb}
+ .shop .rvs{grid-template-columns:1fr}.shop .rvg{grid-template-columns:1fr}.shop .rvw{padding:16px}
+}

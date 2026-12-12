@@ -7,6 +7,22 @@ import type { SitePage, SiteSettings } from "@/lib/shop";
 type State = { error?: string } | null;
 
 /** ওয়েবসাইটের নাম, যোগাযোগ, রং, ফুটার, আলাদা পাতা */
+const TRUST_ICONS: [string, string][] = [
+  ["truck", "🚚 ডেলিভারি গাড়ি"],
+  ["arrow-counterclockwise", "↺ ফেরত"],
+  ["bookmark", "🔖 বুকমার্ক"],
+  ["gift", "🎁 উপহার"],
+  ["shield-check", "🛡 নিরাপদ"],
+  ["cash-coin", "💵 ক্যাশ অন ডেলিভারি"],
+  ["patch-check", "✔ আসল বই"],
+  ["telephone", "📞 ফোন"],
+  ["clock-history", "⏱ দ্রুত"],
+  ["box-seam", "📦 প্যাকেজিং"],
+  ["award", "🏅 মান"],
+  ["heart", "❤ ভালোবাসা"],
+  ["check2-circle", "✅ টিক"],
+];
+
 export function SiteEditor({ site, pages, action, shopUrl }: { site: SiteSettings; pages: SitePage[]; action: (p: State, fd: FormData) => Promise<State>; shopUrl: string }) {
   const [v, setV] = useState({ ...site, footerLinksText: site.footerLinks.map((l) => `${l.label} | ${l.url}`).join("\n"), shipZonesText: site.shipZones.map((z) => `${z.name} | ${z.charge}`).join("\n") });
   const [pg, setPg] = useState<SitePage[]>(pages);
@@ -87,6 +103,31 @@ export function SiteEditor({ site, pages, action, shopUrl }: { site: SiteSetting
         {T({ k: "address", label: "ঠিকানা" })}
         {T({ k: "facebook", label: "Facebook পেজের লিংক", ph: "https://www.facebook.com/…" })}
         {T({ k: "youtube", label: "YouTube চ্যানেলের লিংক", ph: "https://www.youtube.com/@…" })}
+      </fieldset>
+
+      <fieldset className="card grid gap-3">
+        <legend className="px-1 text-sm font-semibold">বইয়ের পাতার ৩টা কার্ড (বিবরণের নিচে)</legend>
+        {[0, 1, 2].map((i) => {
+          const c = v.productTrust[i] ?? { icon: "check2-circle", top: "", title: "" };
+          const put = (p: Partial<typeof c>) => {
+            const l = [0, 1, 2].map((k) => v.productTrust[k] ?? { icon: "check2-circle", top: "", title: "" });
+            l[i] = { ...c, ...p };
+            set({ productTrust: l });
+          };
+          return (
+            <div key={i} className="grid gap-2 md:grid-cols-[180px_1fr_1fr]">
+              <select value={c.icon} onChange={(e) => put({ icon: e.target.value })} className="input">
+                {TRUST_ICONS.map(([k, t]) => (
+                  <option key={k} value={k}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+              <input value={c.top} onChange={(e) => put({ top: e.target.value })} className="input" placeholder="ছোট লেখা — যেমন: সারা বাংলাদেশে" />
+              <input value={c.title} onChange={(e) => put({ title: e.target.value })} className="input" placeholder="বড় লেখা — যেমন: হোম ডেলিভারি (খালি = কার্ড দেখাবে না)" />
+            </div>
+          );
+        })}
       </fieldset>
 
       <fieldset className="card grid gap-3 md:grid-cols-2">

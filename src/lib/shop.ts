@@ -42,6 +42,8 @@ export type SiteSettings = {
   bkash: string;
   /** অর্ডার হওয়ার পর কাস্টমারকে দেখানো লেখা */
   orderNote: string;
+  /** বইয়ের পাতার নিচে ৩টা কার্ড: আইকন, ছোট লেখা, বড় লেখা */
+  productTrust: { icon: string; top: string; title: string }[];
 };
 export const DEFAULT_SITE: SiteSettings = {
   name: "ওয়াহীদিয়া ইসলামিয়া লাইব্রেরী",
@@ -70,6 +72,11 @@ export const DEFAULT_SITE: SiteSettings = {
   freeShipOver: 0,
   bkash: "",
   orderNote: "আমাদের প্রতিনিধি শীঘ্রই ফোন করে অর্ডার নিশ্চিত করবেন।",
+  productTrust: [
+    { icon: "truck", top: "সারা বাংলাদেশে", title: "হোম ডেলিভারি" },
+    { icon: "arrow-counterclockwise", top: "শুধুমাত্র ত্রুটিযুক্ত", title: "বই ফেরত যোগ্য" },
+    { icon: "bookmark", top: "প্রতি অর্ডারে", title: "বুকমার্ক ফ্রি" },
+  ],
 };
 
 export const getSite = unstable_cache(
@@ -83,6 +90,7 @@ export const getSite = unstable_cache(
         footerLinks: Array.isArray(v.footerLinks) ? v.footerLinks : DEFAULT_SITE.footerLinks,
         shipZones: Array.isArray(v.shipZones) && v.shipZones.length ? v.shipZones : DEFAULT_SITE.shipZones,
         freeShipOver: Number(v.freeShipOver) || 0,
+        productTrust: Array.isArray(v.productTrust) ? v.productTrust : DEFAULT_SITE.productTrust,
       };
     } catch {
       return DEFAULT_SITE; // টেবিল এখনো না থাকলে

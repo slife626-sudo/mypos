@@ -2,13 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { webItems, type WebItem } from "@/lib/web-catalog";
-import { catIndex, getProduct, shopBase, tk } from "@/lib/shop";
+import { catIndex, getProduct, getSite, shopBase, tk } from "@/lib/shop";
 import { BookCard, Cover, SecHead } from "../../_c/BookCard";
 import { Crumb } from "../../_c/Header";
 import { InfoTabs, ProductBuy, type InfoTab } from "../../_c/ProductBuy";
 import { Slider } from "../../_c/Slider";
 import { Countdown } from "../../_c/Countdown";
 import { ProductMedia } from "../../_c/ProductMedia";
+import { Reviews, Stars } from "../../_c/Reviews";
+import { productReviews } from "@/lib/reviews";
 import { KIND_ICON } from "../../_c/CampSections";
 
 type P = { params: Promise<{ id: string }> };
@@ -52,8 +54,8 @@ const LBL: Record<string, [string, string]> = {
 
 /** বইয়ের পাতা — কোন তথ্য দেখাবে তা ক্যাটাগরির ফিল্ড সেটআপ অনুযায়ী (বই, স্টেশনারী, কাগজ আলাদা) */
 export default async function ProductPage({ params }: P) {
-  const [{ id }, base, idx] = await Promise.all([params, shopBase(), catIndex()]);
-  const p = await getProduct(Number(id));
+  const [{ id }, base, idx, site] = await Promise.all([params, shopBase(), catIndex(), getSite()]);
+  const [p, rv] = await Promise.all([getProduct(Number(id)), productReviews(Number(id))]);
   if (!p) notFound();
   // বিষয়: মূল + অতিরিক্ত ক্যাটাগরির মধ্যে সবচেয়ে ভেতরেরটা (যেমন বই › ইসলামী বই › হাদীস)
   const cands = [p.categoryId, ...p.extraCategoryIds].filter((v): v is number => Boolean(v && idx.byId.get(v)));
@@ -147,6 +149,11 @@ export default async function ProductPage({ params }: P) {
           />
           <div className="pdx">
             <h1>{p.name}</h1>
+            {rv.count > 0 && (
+              <a href="#reviews" className="prate">
+                <Stars v={rv.avg} size={14} /> <b>{rv.avg.toFixed(1)}</b> <span>({rv.count}টি রিভিউ)</span>
+              </a>
+            )}
             {on("author") && p.author && (
               <div className="r1">
                 <span className="k">
@@ -264,6 +271,22 @@ export default async function ProductPage({ params }: P) {
           </div>
         </div>
         <InfoTabs tabs={tabs} />
+        {site.productTrust.length > 0 && (
+          <div className="ptrust">
+            {site.productTrust.map((t, i) => (
+              <div key={i}>
+                <span className="ic">
+                  <i className={`bi bi-${t.icon}`} />
+                </span>
+                <div>
+                  {t.top && <small>{t.top}</small>}
+                  <b>{t.title}</b>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+        <Reviews itemId={p.id} data={rv} />
       </div>
       {more.items.length > 0 && (
         <div className="sec alt">

@@ -62,6 +62,10 @@ export async function saveSite(_prev: State, fd: FormData): Promise<State> {
     freeShipOver: Math.max(0, Math.round(Number(p.freeShipOver) || 0)),
     bkash: s(p.bkash, 40),
     orderNote: s(p.orderNote, 500),
+    productTrust: (Array.isArray(p.productTrust) ? (p.productTrust as Record<string, unknown>[]) : [])
+      .slice(0, 3)
+      .map((x) => ({ icon: String(x?.icon ?? "").replace(/[^a-z0-9-]/g, "").slice(0, 40) || "check2-circle", top: s(x?.top, 60), title: s(x?.title, 60) }))
+      .filter((x) => x.title),
   };
   const pagesIn = Array.isArray(p.pages) ? (p.pages as Record<string, unknown>[]) : [];
   const pages: SitePage[] = [];
