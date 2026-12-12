@@ -55,6 +55,8 @@ export function ProductMedia({
 
   return (
     <div className="pdi">
+      {/* ফিতা আর প্রচ্ছদ একই চওড়া — ফিতা কখনো বইয়ের বাইরে যায় না */}
+      <div className="pdw">
       {look && (
         <button type="button" className="lkrib" onClick={openLook} onPointerEnter={preload} onTouchStart={preload} onFocus={preload}>
           <span className="ln" />
@@ -80,6 +82,7 @@ export function ProductMedia({
             <i className="bi bi-zoom-in" /> ভেতরে দেখুন
           </span>
         )}
+      </div>
       </div>
 
       {slides.length > 0 && (
