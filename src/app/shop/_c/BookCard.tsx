@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { WebItem } from "@/lib/web-catalog";
 import { tk } from "@/lib/shop";
 import { AddButtons } from "./AddButtons";
+import { WishHeart } from "./Wish";
 import { coverStyle } from "./cover";
 
 export { coverStyle };
@@ -42,9 +43,12 @@ export function BookCard({ b, base, flash = false }: { b: WebItem; base: string;
           </span>
         )
       )}
-      <Link href={href} className="pcvl">
-        <Cover id={b.id} name={name} image={b.image} />
-      </Link>
+      <div className="pcw">
+        <Link href={href} className="pcvl">
+          <Cover id={b.id} name={name} image={b.image} />
+        </Link>
+        <WishHeart item={{ id: b.id, name, price: b.price, mrp: b.mrp, image: b.image, author: b.author, variantCount: b.variantCount, inStock: b.inStock, preorder: b.preorder, upcoming: b.upcoming }} />
+      </div>
       <div className="pcb">
         <h5>
           <Link href={href}>{name}</Link>

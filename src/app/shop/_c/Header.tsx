@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ShopCat, SiteSettings } from "@/lib/shop";
 import { SearchBox } from "./SearchBox";
 import { CartBadge } from "./CartBadge";
+import { WishBadge } from "./Wish";
 
 /** দোকানের হেডার: হটলাইন, লোগো, খোঁজ, কার্ট, মেনু ("বিষয়" — মেনুতে টিক দেওয়া ক্যাটাগরি) */
 export function Header({ site, base, menu, q = "" }: { site: SiteSettings; base: string; menu: ShopCat[]; q?: string }) {
@@ -27,6 +28,7 @@ export function Header({ site, base, menu, q = "" }: { site: SiteSettings; base:
         </Link>
         <SearchBox base={base} q0={q ?? ""} />
         <div className="hact">
+          <WishBadge href={H("/wishlist")} />
           <CartBadge href={H("/cart")} />
         </div>
       </div>

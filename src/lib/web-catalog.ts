@@ -90,6 +90,8 @@ export type ItemQuery = {
   excludeIds?: number[];
   /** শুধু এই চলতি ক্যাম্পেইনের বই */
   campaignId?: number | null;
+  /** শুধু এই আইটেমগুলো (উইশলিস্টের হালনাগাদ দাম/স্টক) */
+  onlyIds?: number[];
 };
 
 const ids = (l?: number[]) => (l ?? []).filter((x) => Number.isInteger(x) && x > 0).slice(0, 50);
@@ -138,6 +140,8 @@ export function itemFilter(o: ItemQuery): { from: SQL; where: SQL; order: SQL } 
     );
   if (o.minPrice && o.minPrice > 0) conds.push(sql`${ONLINE_PRICE} >= ${o.minPrice}`);
   if (o.maxPrice && o.maxPrice > 0) conds.push(sql`${ONLINE_PRICE} <= ${o.maxPrice}`);
+  const only = (o.onlyIds ?? []).filter((x) => Number.isInteger(x) && x > 0).slice(0, 100);
+  if (o.onlyIds) conds.push(only.length ? sql`i.id in ${inList(only)}` : sql`false`);
   const ex = ids(o.excludeIds);
   if (ex.length) conds.push(sql`i.id not in ${inList(ex)}`);
   if (o.inStockOnly) conds.push(sql`(${STOCK} > 0 or ${PRE})`);

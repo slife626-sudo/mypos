@@ -2,14 +2,16 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { readCart, writeCart, type CartLine } from "./cart";
+import { readCart, readWish, toast, writeCart, writeWish, type CartLine } from "./cart";
+import { QtyInput } from "./Wish";
 import { coverStyle } from "./cover";
 
 const tk = (n: number) => `৳ ${Math.round(n).toLocaleString("en-US")}`;
 
-/** কার্ট: পরিমাণ বদলানো, মোছা, মোট → চেকআউট */
+/** কার্ট: পরিমাণ বদলানো (লিখেও), মোছা, উইশলিস্টে সরানো, সব খালি, মোট → চেকআউট */
 export function CartView({ base, note }: { base: string; note: string }) {
   const [l, setL] = useState<CartLine[] | null>(null);
+  const [ask, setAsk] = useState(false);
   useEffect(() => {
     const up = () => setL(readCart());
     up();
@@ -29,8 +31,19 @@ export function CartView({ base, note }: { base: string; note: string }) {
         <Link className="more" href={base || "/"}>
           বই দেখুন
         </Link>
+        <Link className="more" href={`${base}/wishlist`}>
+          <i className="bi bi-heart" /> উইশলিস্ট
+        </Link>
       </div>
     );
+  const toWish = (i: number) => {
+    const x = l[i];
+    const w = readWish();
+    if (!w.some((y) => y.id === x.id))
+      writeWish([{ id: x.id, name: x.name, price: x.price, mrp: x.mrp, image: x.image, variantCount: x.variantId ? 2 : 1, inStock: true, preorder: false }, ...w]);
+    set(l.filter((_, k) => k !== i));
+    toast("উইশলিস্টে সরানো হয়েছে");
+  };
   const total = l.reduce((a, x) => a + x.price * x.qty, 0);
   const saved = l.reduce((a, x) => a + Math.max(0, x.mrp - x.price) * x.qty, 0);
   return (
@@ -59,22 +72,37 @@ export function CartView({ base, note }: { base: string; note: string }) {
               </span>
             </div>
             <div className="qty">
-              <div>
-                <button onClick={() => set(l.map((y, k) => (k === i ? { ...y, qty: Math.max(1, y.qty - 1) } : y)))} aria-label="কমান">
-                  −
-                </button>
-                <span>{x.qty}</span>
-                <button onClick={() => set(l.map((y, k) => (k === i ? { ...y, qty: Math.min(99, y.qty + 1) } : y)))} aria-label="বাড়ান">
-                  +
-                </button>
-              </div>
+              <QtyInput value={x.qty} onChange={(n) => set(l.map((y, k) => (k === i ? { ...y, qty: n } : y)))} />
             </div>
             <b className="clt">{tk(x.price * x.qty)}</b>
-            <button className="cld" onClick={() => set(l.filter((_, k) => k !== i))} aria-label="মুছুন">
-              <i className="bi bi-trash" />
-            </button>
+            <div className="clx">
+              <button className="clw" onClick={() => toWish(i)} aria-label="উইশলিস্টে সরান" title="উইশলিস্টে সরান">
+                <i className="bi bi-heart" />
+              </button>
+              <button className="cld" onClick={() => set(l.filter((_, k) => k !== i))} aria-label="মুছুন" title="মুছুন">
+                <i className="bi bi-trash" />
+              </button>
+            </div>
           </div>
         ))}
+        <div className="clbar">
+          <Link href={base || "/"}>
+            <i className="bi bi-arrow-left" /> আরও বই দেখুন
+          </Link>
+          {ask ? (
+            <span className="clq">
+              সব বই কার্ট থেকে বাদ দেবেন?
+              <button className="y" onClick={() => (set([]), setAsk(false))}>
+                হ্যাঁ, খালি করুন
+              </button>
+              <button onClick={() => setAsk(false)}>না</button>
+            </span>
+          ) : (
+            <button className="cempty" onClick={() => setAsk(true)}>
+              <i className="bi bi-trash3" /> কার্ট খালি করুন
+            </button>
+          )}
+        </div>
       </div>
       <aside className="cartsum">
         <h3>অর্ডারের হিসাব</h3>

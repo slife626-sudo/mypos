@@ -28,6 +28,45 @@ export function addToCart(line: Omit<CartLine, "qty">, qty = 1) {
   writeCart(l);
 }
 export const cartCount = (l: CartLine[]) => l.reduce((a, x) => a + x.qty, 0);
+export function clearCart() {
+  writeCart([]);
+}
+
+/** উইশলিস্ট — ব্রাউজারে রাখা; উইশলিস্টের পাতায় দাম/স্টক সার্ভার থেকে হালনাগাদ হয় */
+export type WishItem = { id: number; name: string; price: number; mrp: number; image: string | null; author?: string | null; variantCount: number; inStock: boolean; preorder: boolean; upcoming?: boolean };
+const WKEY = "shop_wish_v1";
+
+export function readWish(): WishItem[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(WKEY) || "[]");
+    return Array.isArray(v) ? v.filter((x) => x && Number(x.id) > 0) : [];
+  } catch {
+    return [];
+  }
+}
+export function writeWish(l: WishItem[]) {
+  try {
+    localStorage.setItem(WKEY, JSON.stringify(l.slice(0, 100)));
+  } catch {
+    /* জায়গা নেই */
+  }
+  window.dispatchEvent(new Event("shop-wish"));
+}
+export const inWish = (id: number) => readWish().some((x) => x.id === id);
+/** যোগ / বাদ — যোগ হলে true */
+export function toggleWish(it: WishItem): boolean {
+  const l = readWish();
+  if (l.some((x) => x.id === it.id)) {
+    writeWish(l.filter((x) => x.id !== it.id));
+    return false;
+  }
+  if (l.length >= 100) {
+    toast("উইশলিস্টে সর্বোচ্চ ১০০টি বই রাখা যায়", false);
+    return false;
+  }
+  writeWish([it, ...l]);
+  return true;
+}
 
 /** উপরে ছোট বার্তা */
 export function toast(msg: string, ok = true) {

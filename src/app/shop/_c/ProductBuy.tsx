@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ProductVariant } from "@/lib/shop";
 import { addToCart, toast } from "./cart";
+import { QtyInput, WishHeart } from "./Wish";
 
 const tk = (n: number) => `৳ ${Math.round(n).toLocaleString("en-US")}`;
 
@@ -79,15 +80,7 @@ export function ProductBuy({
       {ok && (
           <div className="qty">
             পরিমাণ:
-            <div>
-              <button onClick={() => setQty((q) => Math.max(1, q - 1))} aria-label="কমান">
-                −
-              </button>
-              <span>{qty}</span>
-              <button onClick={() => setQty((q) => Math.min(99, q + 1))} aria-label="বাড়ান">
-                +
-              </button>
-            </div>
+            <QtyInput value={qty} onChange={setQty} />
           </div>
       )}
       <div className="pbt">
@@ -101,6 +94,7 @@ export function ProductBuy({
             </button>
           </>
         )}
+        <WishHeart full item={{ id: p.id, name: p.name, price: p.price, mrp: p.mrp, image: p.image, variantCount: p.variants.length, inStock: p.inStock, preorder: p.preorder, upcoming: p.upcoming }} />
         <Share title={p.name} />
       </div>
     </>

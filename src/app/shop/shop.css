@@ -648,3 +648,37 @@
 .shop .pgsh>span{opacity:.85}
 .shop .pgsh button{border:1px solid #ffffff59;background:#ffffff1f;color:inherit;border-radius:99px;padding:4px 12px;font:inherit;font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
 .shop .pgsh button:hover{background:#ffffff38}
+
+/* ===== কার্ট: পরিমাণ লিখে বসানো, খালি করা · উইশলিস্ট ===== */
+.shop .qty input{width:44px;height:34px;border:0;border-left:1px solid #ced4da;border-right:1px solid #ced4da;text-align:center;font-size:15px;font-weight:600;padding:0;outline:0;background:#fff;-moz-appearance:textfield}
+.shop .qty input:focus{background:#fff8f3;box-shadow:inset 0 0 0 2px var(--ac)}
+.shop .qty button:disabled{color:#c0c4c8;cursor:not-allowed}
+.shop .clx{display:flex;gap:2px;align-items:center}
+.shop .clw{border:0;background:none;color:#9ca3af;font-size:16px;padding:4px}
+.shop .clw:hover{color:#dc3545}
+.shop .clbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 0 4px;font-size:14px}
+.shop .clbar>a{color:var(--pr);text-decoration:none;font-weight:600}
+.shop .cempty{border:1px solid #f1b0b7;background:#fff;color:#dc3545;border-radius:6px;padding:6px 12px;font-size:13.5px}
+.shop .cempty:hover{background:#fff5f5}
+.shop .clq{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;color:#b02a37;font-weight:600;font-size:13.5px}
+.shop .clq button{border:1px solid #ced4da;background:#fff;border-radius:6px;padding:5px 12px;font-size:13px}
+.shop .clq button.y{background:#dc3545;border-color:#dc3545;color:#fff}
+/* কার্ডের ♡ */
+.shop .pcw{position:relative}
+.shop .wht{position:absolute;right:8px;bottom:8px;z-index:2;width:32px;height:32px;border-radius:50%;border:0;background:#ffffffe6;color:#6c757d;box-shadow:0 1px 4px #0003;display:grid;place-items:center;font-size:15px;padding:0;transition:transform .15s,color .15s}
+.shop .wht:hover{color:#dc3545;transform:scale(1.08)}
+.shop .wht.on{color:#dc3545}
+.shop .pbt .wsh{display:inline-flex;align-items:center;gap:6px}
+.shop .pbt .wsh.on{background:#fff5f5}
+/* উইশলিস্টের পাতা */
+.shop .cl.wl{grid-template-columns:64px minmax(0,1fr) auto auto}
+.shop .wst{font-style:normal;font-size:12px;color:#198754}
+.shop .wst.no{color:#dc3545}.shop .wst.upc{color:#7c3aed}
+.shop .wlc{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--ac);background:#fff;color:var(--ac);border-radius:6px;padding:6px 12px;font-size:13.5px;font-weight:600;text-decoration:none;white-space:nowrap}
+.shop .wlc:hover{background:var(--ac);color:#fff}
+.shop .wlgo{display:block;text-align:center;margin-top:10px;color:var(--pr);font-weight:600;text-decoration:none;font-size:14px}
+@media (max-width:640px){
+ .shop .clx{grid-column:3}
+ .shop .qty input{font-size:16px}
+ .shop .cl.wl{grid-template-columns:56px minmax(0,1fr) auto}.shop .cl.wl .wla{grid-column:2}.shop .cl.wl .cld{grid-column:3;grid-row:1}
+}
