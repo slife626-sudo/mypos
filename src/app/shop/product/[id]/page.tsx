@@ -237,7 +237,7 @@ export default async function ProductPage({ params }: P) {
               base={base}
               variantLabel={isBook ? "সংস্করণ / বাঁধাই" : "ধরন / সাইজ"}
               excerpt={excerpt}
-              p={{ id: p.id, name: p.name, image: p.image, mrp: p.mrp, price: p.price, discount: p.discount, inStock: p.inStock, preorder: p.preorder, variants: p.variants }}
+              p={{ id: p.id, name: p.name, image: p.image, mrp: p.mrp, price: p.price, discount: p.discount, inStock: p.inStock, preorder: p.preorder, upcoming: p.upcoming, variants: p.variants }}
             />
           </div>
           <div className="rel">

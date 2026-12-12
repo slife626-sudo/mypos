@@ -34,7 +34,7 @@ export function BookCard({ b, base, flash = false }: { b: WebItem; base: string;
         </span>
       )}
       {!b.inStock ? (
-        <span className="so">{b.preorder ? "প্রি-অর্ডার" : "স্টক নেই"}</span>
+        <span className="so">{b.preorder ? "প্রি-অর্ডার" : b.upcoming ? "প্রকাশিতব্য" : "স্টক নেই"}</span>
       ) : (
         b.badge && (
           <span className="cbadge" style={{ background: b.badge.color }}>

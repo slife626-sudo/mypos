@@ -839,7 +839,7 @@ export const itemVariants = pgTable(
     price: numeric("price", { precision: 14, scale: 2 }).default("0").notNull(),
     tiers: jsonb("tiers").$type<Record<string, number>>().default({}).notNull(),
     launchDate: date("launch_date"),
-    /** LIVE | PRE-ORDER | STOCK-OUT | CLOSED */
+    /** LIVE | PRE-ORDER | UPCOMING (প্রকাশিতব্য) | STOCK-OUT | CLOSED */
     status: varchar("status", { length: 12 }).default("LIVE").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },

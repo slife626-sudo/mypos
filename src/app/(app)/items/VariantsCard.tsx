@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import JsBarcode from "jsbarcode";
 import { bs, Floating, FloatingSelect, floatingInput, floatingSelect, Icon } from "@/components/bs";
 import { TIERS, tierPrice } from "@/lib/tiers";
-import { STATUSES, type VariantData } from "./types";
+import { STATUSES, STATUS_LABEL, type VariantData } from "./types";
 
 const fmt = (n: number) => Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -25,6 +25,7 @@ export function genBarcode() {
 const STATUS_CLS: Record<string, string> = {
   LIVE: "bg-[#d1e7dd] text-[#0f5132]",
   "PRE-ORDER": "bg-[#cfe2ff] text-[#084298]",
+  UPCOMING: "bg-[#e0cffc] text-[#3d0a91]",
   "STOCK-OUT": "bg-[#fff3cd] text-[#664d03]",
   CLOSED: "bg-[#e2e3e5] text-[#41464b]",
 };
@@ -261,7 +262,7 @@ export function VariantsCard({
                   <FloatingSelect label="Status">
                     <select value={d.status} onChange={(e) => setD({ ...d, status: e.target.value as VariantData["status"] })} className={floatingSelect}>
                       {STATUSES.map((s) => (
-                        <option key={s} value={s}>{s}</option>
+                        <option key={s} value={s}>{STATUS_LABEL[s] ?? s}</option>
                       ))}
                     </select>
                   </FloatingSelect>

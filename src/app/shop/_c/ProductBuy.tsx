@@ -14,7 +14,7 @@ export function ProductBuy({
   variantLabel,
   excerpt,
 }: {
-  p: { id: number; name: string; image: string | null; mrp: number; price: number; discount: number; inStock: boolean; preorder: boolean; variants: ProductVariant[] };
+  p: { id: number; name: string; image: string | null; mrp: number; price: number; discount: number; inStock: boolean; preorder: boolean; upcoming: boolean; variants: ProductVariant[] };
   base: string;
   variantLabel: string;
   /** বিবরণের শুরুর অংশ (সাধারণ লেখা) */
@@ -31,6 +31,7 @@ export function ProductBuy({
   const disc = v ? v.discount : p.discount;
   const ok = v ? v.inStock : p.inStock || p.preorder;
   const pre = v ? v.status === "PRE-ORDER" : p.preorder && !p.inStock;
+  const upc = !ok && (v ? v.status === "UPCOMING" : p.upcoming);
   const add = (now: boolean) => {
     addToCart({ id: p.id, variantId: v?.id ?? null, name: p.name, variant: v?.label ?? null, price, mrp, image: p.image }, qty);
     if (now) router.push(`${base}/cart`);
@@ -56,7 +57,7 @@ export function ProductBuy({
         </div>
       )}
       <div className={`stk ${ok ? "" : "no"}`}>
-        <i className={`bi bi-${ok ? "check-circle" : "x-circle"}`} /> {pre ? "প্রি-অর্ডার চলছে" : ok ? "স্টকে আছে" : "স্টক নেই"}
+        <i className={`bi bi-${ok ? "check-circle" : upc ? "hourglass-split" : "x-circle"}`} /> {pre ? "প্রি-অর্ডার চলছে" : ok ? "স্টকে আছে" : upc ? "প্রকাশিতব্য — শীঘ্রই আসছে" : "স্টক নেই"}
       </div>
       {vs.length > 0 && (
         <>
@@ -65,7 +66,7 @@ export function ProductBuy({
             {vs.map((x, i) => (
               <button key={x.id} className={`vr ${i === vi ? "on" : ""} ${x.inStock ? "" : "out"}`} onClick={() => setVi(i)} aria-pressed={i === vi}>
                 <b>{x.label}</b>
-                <span>{x.inStock ? tk(x.price) : "স্টক নেই"}</span>
+                <span>{x.inStock ? tk(x.price) : x.status === "UPCOMING" ? "প্রকাশিতব্য" : "স্টক নেই"}</span>
               </button>
             ))}
           </div>

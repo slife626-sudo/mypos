@@ -23,6 +23,8 @@ export type WebItem = {
   categorySlug: string | null;
   inStock: boolean;
   preorder: boolean;
+  /** প্রকাশিতব্য */
+  upcoming: boolean;
   /** সংস্করণ / ভ্যারিয়েন্ট কয়টা (২+ হলে কার্টে দেওয়ার সময় বাছতে হয়) */
   variantCount: number;
   attributes: Record<string, unknown>;
@@ -42,6 +44,8 @@ const SOLD90 = sql`coalesce((select sum(sl.qty) from sale_lines sl join sales s 
 /** সব বারকোড CLOSED এমন বই ওয়েবসাইটে দেখায় না */
 export const NOT_ALL_CLOSED = sql`not (exists (select 1 from item_variants vz where vz.item_id = i.id) and not exists (select 1 from item_variants vy where vy.item_id = i.id and vy.status <> 'CLOSED'))`;
 const PRE = sql`exists (select 1 from item_variants v where v.item_id = i.id and v.status = 'PRE-ORDER')`;
+/** প্রকাশিতব্য: কোনো বারকোড UPCOMING (অর্ডার নেওয়া হয় না, শুধু দেখায়) */
+const UPC = sql`exists (select 1 from item_variants v where v.item_id = i.id and v.status = 'UPCOMING')`;
 /** আইটেমের নিজের অনলাইন ছাড় %: দামের স্তর "ecomm" (০–৯০) */
 export const BASE_DISC = sql`least(90, greatest(0, coalesce(case when (i.price_tiers ->> 'ecomm') ~ '^[0-9]+(\\.[0-9]+)?$' then (i.price_tiers ->> 'ecomm')::numeric end, 0)))`;
 /** অনলাইন ছাড় %: আইটেমের ছাড় আর চলতি ক্যাম্পেইনের ছাড় — যেটা বেশি (sql/campaigns.sql) */
@@ -100,7 +104,7 @@ export function itemFilter(o: ItemQuery): { from: SQL; where: SQL; order: SQL } 
     const sub = o.includeSub === false ? sql`(select ${o.categoryId}::int)` : subtreeSql(o.categoryId);
     conds.push(sql`(i.category_id in ${sub} or exists (select 1 from item_extra_categories e where e.item_id = i.id and e.category_id in ${sub}))`);
   } else if (o.source === "featured") conds.push(sql`i.is_featured`);
-  else if (o.source === "preorder") conds.push(PRE);
+  else if (o.source === "preorder") conds.push(sql`(${PRE} or ${UPC})`);
   else if (o.source === "bestseller") {
     conds.push(sql`(i.is_bestseller or ${SOLD90} > 0)`);
     if (!o.sortBy || o.sortBy === "newest") order = ORDER.bestseller;
@@ -157,7 +161,7 @@ const SELECT = sql`
   coalesce(a.name_bn, a.name) as author, coalesce(nullif(a.slug, ''), a.id::text) as author_slug,
   coalesce(p.name_bn, p.name) as publisher, coalesce(nullif(p.slug, ''), p.id::text) as publisher_slug,
   coalesce(c.name_bn, c.name) as category, c.slug as category_slug,
-  ${STOCK}::float as stock_n, ${PRE} as preorder,
+  ${STOCK}::float as stock_n, ${PRE} as preorder, ${UPC} as upcoming,
   (select count(*) from item_variants v where v.item_id = i.id and v.status <> 'CLOSED')::int as variant_count,
   i.attributes,
   (select jsonb_build_object('text', coalesce(nullif(x.badge, ''), case x.kind when 'flash' then 'ফ্ল্যাশ সেল' when 'freeship' then 'ফ্রি শিপিং' else 'অফার' end), 'color', x.color, 'kind', x.kind)
@@ -184,6 +188,7 @@ type Row = {
   category_slug: string | null;
   stock_n: number;
   preorder: boolean;
+  upcoming: boolean;
   variant_count: number;
   attributes: Record<string, unknown> | null;
   badge: { text: string; color: string; kind: string } | null;
@@ -205,6 +210,7 @@ export const toWebItem = (r: Row): WebItem => ({
   categorySlug: r.category_slug,
   inStock: Number(r.stock_n) > 0,
   preorder: r.preorder,
+  upcoming: Boolean(r.upcoming),
   variantCount: Number(r.variant_count) || 0,
   attributes: r.attributes ?? {},
   stock: Math.max(0, Math.floor(Number(r.stock_n) || 0)),

@@ -199,7 +199,7 @@ export async function loadItem(id: number): Promise<ItemFormData | null> {
         price: Number(v.price),
         tiers: v.tiers ?? {},
         launchDate: v.launchDate ?? "",
-        status: (["LIVE", "PRE-ORDER", "STOCK-OUT", "CLOSED"].includes(v.status) ? v.status : "LIVE") as VariantData["status"],
+        status: (["LIVE", "PRE-ORDER", "UPCOMING", "STOCK-OUT", "CLOSED"].includes(v.status) ? v.status : "LIVE") as VariantData["status"],
       }),
     ),
     attributes: (it.attributes ?? {}) as Record<string, unknown>,

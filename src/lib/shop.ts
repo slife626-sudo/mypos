@@ -220,6 +220,8 @@ export type Product = {
   discount: number;
   inStock: boolean;
   preorder: boolean;
+  /** প্রকাশিতব্য — অর্ডার নেওয়া হয় না */
+  upcoming: boolean;
   description: string | null;
   samplePdf: string | null;
   /** একটু পড়ে দেখুন — PDF বা Drive (ওয়েবসাইটের ভেতরেই খোলে) */
@@ -251,6 +253,7 @@ export async function getProduct(id: number): Promise<Product | null> {
            i.description, i.sample_pdf_url, i.sample_drive_url, i.gallery, i.video_url, i.category_id, (select coalesce(array_agg(ec.category_id), '{}') from item_extra_categories ec where ec.item_id = i.id) as extra_cats, i.publication_id, i.language, i.binding, i.page_count, i.country, i.pub_year, i.weight_gm, i.isbn, i.attributes,
            coalesce((select sum(m.qty) from stock_movements m where m.item_id = i.id), 0) > 0 as in_stock,
            exists (select 1 from item_variants v where v.item_id = i.id and v.status = 'PRE-ORDER') as preorder,
+           exists (select 1 from item_variants v where v.item_id = i.id and v.status = 'UPCOMING') as upcoming,
            coalesce(a.name_bn, a.name) as a_name, coalesce(nullif(a.slug, ''), a.id::text) as a_slug, a.bio as a_bio, a.photo_url as a_img,
            coalesce(t.name_bn, t.name) as t_name, coalesce(nullif(t.slug, ''), t.id::text) as t_slug,
            coalesce(e.name_bn, e.name) as e_name, coalesce(nullif(e.slug, ''), e.id::text) as e_slug,
@@ -300,6 +303,7 @@ export async function getProduct(id: number): Promise<Product | null> {
     discount: Math.round(itemDisc),
     inStock: variants.length ? variants.some((v) => v.inStock && v.status !== "PRE-ORDER") : Boolean(x.in_stock),
     preorder: Boolean(x.preorder),
+    upcoming: Boolean(x.upcoming),
     description: s("description"),
     samplePdf: s("sample_pdf_url"),
     look: lookInside(s("sample_pdf_url"), s("sample_drive_url")),

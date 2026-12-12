@@ -1,4 +1,4 @@
--- বারকোডের স্ট্যাটাস নিজে থেকে: স্টক এলে STOCK-OUT/PRE-ORDER → LIVE, স্টক শেষ হলে LIVE → STOCK-OUT।
+-- বারকোডের স্ট্যাটাস নিজে থেকে: স্টক এলে STOCK-OUT/PRE-ORDER/UPCOMING (প্রকাশিতব্য) → LIVE, স্টক শেষ হলে LIVE → STOCK-OUT।
 -- CLOSED কখনো বদলায় না। বিক্রয়, ক্রয়, ট্রান্সফার, সমন্বয়, ফেরত — সব জায়গার স্টক বদলেই কাজ করে।
 -- বারবার চালালেও সমস্যা নেই। (এখনকার সব বারকোড একবারে মিলিয়ে নিতে আলাদা ফাইল: barcode-status-sync-now.sql)
 
@@ -13,7 +13,7 @@ BEGIN
   UPDATE item_variants
      SET status = CASE WHEN q > 0 THEN 'LIVE' ELSE 'STOCK-OUT' END
    WHERE item_id = p_item AND barcode = p_bc
-     AND ((q > 0 AND status IN ('STOCK-OUT', 'PRE-ORDER')) OR (q <= 0 AND status = 'LIVE'));
+     AND ((q > 0 AND status IN ('STOCK-OUT', 'PRE-ORDER', 'UPCOMING')) OR (q <= 0 AND status = 'LIVE'));
 END $$;
 
 CREATE OR REPLACE FUNCTION trg_stock_variant_status() RETURNS trigger

@@ -7,7 +7,7 @@ export type VariantData = {
   price: number;
   tiers: Record<string, number>;
   launchDate: string;
-  status: "LIVE" | "PRE-ORDER" | "STOCK-OUT" | "CLOSED";
+  status: "LIVE" | "PRE-ORDER" | "UPCOMING" | "STOCK-OUT" | "CLOSED";
 };
 
 export type PkgLine = { id: number; sku: string; name: string; publisher: string; price: number; qty: number };
@@ -79,4 +79,6 @@ export const UNITS = ["pcs", "set", "kg", "gm"] as const;
 export const LANGUAGES = ["আরবী-বাংলা", "বাংলা", "আরবী", "ইংরেজি", "উর্দু"];
 export const BINDINGS = ["হার্ডকভার", "পেপারব্যাক", "বোর্ড বাঁধাই"];
 export const COUNTRIES = ["বাংলাদেশ", "ভারত", "পাকিস্তান", "সৌদি আরব", "লেবানন", "মিশর"];
-export const STATUSES = ["LIVE", "PRE-ORDER", "STOCK-OUT", "CLOSED"] as const;
+export const STATUSES = ["LIVE", "PRE-ORDER", "UPCOMING", "STOCK-OUT", "CLOSED"] as const;
+/** ড্রপডাউনে দেখানোর নাম */
+export const STATUS_LABEL: Record<string, string> = { LIVE: "LIVE", "PRE-ORDER": "PRE-ORDER", UPCOMING: "UPCOMING (প্রকাশিতব্য)", "STOCK-OUT": "STOCK-OUT", CLOSED: "CLOSED" };
