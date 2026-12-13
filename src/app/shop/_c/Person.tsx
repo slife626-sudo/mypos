@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { safeHtml } from "@/lib/safe-html";
 import { personProfile, type PersonKind } from "@/lib/web-home";
 import { Avatar } from "./BookCard";
 import { Crumb } from "./Header";
@@ -45,7 +46,7 @@ export async function PersonPage({ kind, slug, sp, base }: { kind: PersonKind; s
                 <input type="checkbox" id="bio-more" className="bmt" />
                 <div
                   className={`bio ${bioLong ? "long" : ""}`}
-                  dangerouslySetInnerHTML={{ __html: p.bio.replace(/<\s*script[\s\S]*?<\/\s*script\s*>/gi, "").replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "") }}
+                  dangerouslySetInnerHTML={{ __html: safeHtml(p.bio) }}
                 />
                 {bioLong && <label htmlFor="bio-more" className="bml" />}
               </>

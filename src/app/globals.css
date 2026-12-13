@@ -130,3 +130,43 @@
 .desc-editor .ql-editor ul {
   padding-left: 1.5em;
 }
+
+/* ===== রিচ-টেক্সট এডিটরের বাড়তি সুবিধা ===== */
+.desc-wrap { position: relative; }
+.desc-editor .ql-toolbar.ql-snow { display: flex; flex-wrap: wrap; row-gap: 4px; }
+.desc-editor .ql-toolbar.ql-snow .ql-formats { margin-right: 10px; }
+.desc-foot { display: flex; justify-content: space-between; font-size: 11.5px; color: #6c757d; padding: 3px 2px 0; }
+/* বড় পর্দা */
+.desc-wrap.fs { position: fixed; inset: 0; z-index: 1080; background: #fff; padding: 14px 18px; display: flex; flex-direction: column; }
+.desc-wrap.fs .desc-editor { flex: 1; display: flex; flex-direction: column; min-height: 0; max-width: 1000px; width: 100%; margin: 0 auto; }
+.desc-wrap.fs .desc-editor .ql-container { height: auto; flex: 1; font-size: 1rem; }
+.desc-wrap.fs .desc-foot { max-width: 1000px; width: 100%; margin: 0 auto; }
+/* HTML মোড */
+.desc-wrap.src .desc-editor .ql-container { display: none; }
+.desc-src textarea { width: 100%; height: 260px; font: 12.5px/1.5 ui-monospace, Consolas, monospace; border: 1px solid #ccc; border-top: 0; padding: 8px; }
+.desc-wrap.fs .desc-src textarea { height: calc(100vh - 170px); }
+.desc-src > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 4px; }
+/* বোতামের পাশের নাম */
+.ql-snow .ql-picker.ql-font .ql-picker-label[data-value="arabic"]::before,
+.ql-snow .ql-picker.ql-font .ql-picker-item[data-value="arabic"]::before { content: "আরবি"; }
+.ql-snow .ql-picker.ql-box { width: 84px; }
+.ql-snow .ql-picker.ql-box .ql-picker-label::before,
+.ql-snow .ql-picker.ql-box .ql-picker-item::before { content: "বক্স নেই"; }
+.ql-snow .ql-picker.ql-box .ql-picker-label:not([data-value])::before { content: "বক্স"; }
+.ql-snow .ql-picker.ql-box [data-value="ayah"]::before { content: "আয়াত"; }
+.ql-snow .ql-picker.ql-box [data-value="hadith"]::before { content: "হাদীস"; }
+.ql-snow .ql-picker.ql-box [data-value="note"]::before { content: "নোট"; }
+.ql-snow .ql-picker.ql-sym { width: 74px; }
+.ql-snow .ql-picker.ql-sym .ql-picker-label::before { content: "﴾ চিহ্ন"; }
+.ql-snow .ql-picker.ql-sym .ql-picker-options { width: 190px; max-height: 300px; overflow-y: auto; }
+.ql-snow .ql-picker.ql-sym .ql-picker-item:not([data-value]) { display: none; }
+.ql-snow .ql-picker.ql-sym .ql-picker-item { padding: 3px 4px; font-size: 14px; }
+.ql-snow .ql-picker.ql-sym .ql-picker-item.ar { direction: rtl; text-align: right; font-family: "KFGQPC Uthman Taha Naskh", "Noto Naskh Arabic", "Traditional Arabic", serif; font-size: 16px; }
+/* লেখার ভেতরের নতুন জিনিস (ওয়েবসাইটেও একই চেহারা — shop.css) */
+.desc-editor .ql-editor .ql-font-arabic { font-family: "KFGQPC Uthman Taha Naskh", "Noto Naskh Arabic", "Amiri", "Traditional Arabic", serif; font-size: 1.3em; line-height: 1.9; }
+.desc-editor .ql-editor hr { border: 0; border-top: 1px solid #d0d5db; margin: 10px 0; }
+.desc-editor .ql-editor .ql-box-ayah { background: #f0f7f2; border-right: 4px solid #198754; padding: 6px 12px; border-radius: 4px; }
+.desc-editor .ql-editor .ql-box-hadith { background: #fdf6ec; border-left: 4px solid #d98b2b; padding: 6px 12px; border-radius: 4px; }
+.desc-editor .ql-editor .ql-box-note { background: #eef4fb; border: 1px dashed #8bb3dd; padding: 6px 12px; border-radius: 4px; }
+.desc-editor .ql-editor img { max-width: 100%; height: auto; }
+.desc-editor .ql-editor .ql-video { width: 100%; max-width: 560px; aspect-ratio: 16/9; height: auto; }

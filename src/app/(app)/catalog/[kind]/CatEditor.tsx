@@ -233,7 +233,7 @@ export function CatEditor({
       {/* পরিচিতি */}
       <div className="card p-4">
         <label className="label">{isA ? (bn ? "লেখক পরিচিতি" : "Author bio") : bn ? "প্রকাশনী পরিচিতি" : "About the publisher"}</label>
-        <DescEditor initial={initial.bio} onChange={(html) => set({ bio: html === "<p><br></p>" ? "" : html })} />
+        <DescEditor folder="people" initial={initial.bio} onChange={(html) => set({ bio: html === "<p><br></p>" ? "" : html })} />
       </div>
 
       {state?.error && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{state.error}</p>}
