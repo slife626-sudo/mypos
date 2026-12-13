@@ -750,7 +750,7 @@
  .shop .mnav>a.on::after{content:"";position:absolute;top:-5px;left:30%;right:30%;height:3px;border-radius:0 0 3px 3px;background:var(--pr)}
  .shop .mnav>a.mof i{color:var(--ac)}
  .shop .mnav>a b{position:absolute;top:0;left:calc(50% + 4px);background:var(--ac);color:#fff;font-size:10.5px;border-radius:99px;min-width:17px;height:17px;display:grid;place-items:center;padding:0 4px;line-height:1}
- .shop .mwa{display:grid;place-items:center;position:fixed;left:14px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:69;width:52px;height:52px;border-radius:50%;background:#25d366;color:#fff!important;font-size:27px;box-shadow:0 6px 18px #25d36666;text-decoration:none}
+ .shop .mwa{display:grid;place-items:center;position:fixed;right:14px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:69;width:52px;height:52px;border-radius:50%;background:#25d366;color:#fff!important;font-size:27px;box-shadow:0 6px 18px #25d36666;text-decoration:none}
  /* নিচের বারের জন্য জায়গা */
  .shop{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
  .shop .toast2{top:auto;bottom:calc(80px + env(safe-area-inset-bottom))}
