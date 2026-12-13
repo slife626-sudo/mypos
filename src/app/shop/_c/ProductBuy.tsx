@@ -14,12 +14,15 @@ export function ProductBuy({
   base,
   variantLabel,
   excerpt,
+  pack,
 }: {
   p: { id: number; name: string; image: string | null; mrp: number; price: number; discount: number; inStock: boolean; preorder: boolean; upcoming: boolean; variants: ProductVariant[] };
   base: string;
   variantLabel: string;
   /** বিবরণের শুরুর অংশ (সাধারণ লেখা) */
   excerpt?: string;
+  /** প্যাকেজ: কয়টা বই, আলাদা কিনলে মোট কত */
+  pack?: { books: number; separate: number };
 }) {
   const router = useRouter();
   const vs = p.variants.length > 1 ? p.variants : [];
@@ -53,6 +56,19 @@ export function ProductBuy({
           </>
         )}
       </div>
+      {pack && disc > 0 && mrp > price && <div className="psave">আজ {tk(mrp - price)} মূল্যছাড় পাচ্ছেন ({disc}%)</div>}
+      {pack && (
+        <div className="ppk">
+          <i className="bi bi-box-seam" /> {pack.books.toLocaleString("bn-BD")}টি বইয়ের প্যাকেজ
+          {pack.separate > price && (
+            <>
+              {" "}
+              · আলাদা কিনলে {tk(pack.separate)} <b>— প্যাকেজে সাশ্রয় {tk(pack.separate - price)}</b>
+            </>
+          )}{" "}
+          <a href="#package">বইগুলো দেখুন</a>
+        </div>
+      )}
       {excerpt && (
         <div className="pexc">
           <p>{excerpt}</p>

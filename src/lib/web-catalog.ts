@@ -38,7 +38,13 @@ export type WebItem = {
 export const subtreeSql = (rootId: number) =>
   sql`(with recursive t(id) as (select ${rootId}::int union all select c.id from item_categories c join t on c.parent_id = t.id) select id from t)`;
 
-const STOCK = sql`coalesce((select sum(m.qty) from stock_movements m where m.item_id = i.id), 0)`;
+/** প্যাকেজের নিজের স্টক থাকে না (বিক্রিতে উপাদানগুলোর স্টক কমে) — তাই উপাদানগুলো দিয়ে কয়টা পুরো সেট হয় */
+export const pkgStockSql = (itemId: SQL) =>
+  sql`coalesce((select min(floor(coalesce((select sum(m.qty) from stock_movements m where m.item_id = pc.component_id), 0) / nullif(pc.qty, 0)))
+                from package_components pc where pc.package_id = ${itemId}), 0)`;
+/** ওয়েবসাইটের স্টক (প্যাকেজ হলে উপাদান থেকে) */
+export const WEB_STOCK = sql`(case when i.is_package then ${pkgStockSql(sql`i.id`)} else coalesce((select sum(m.qty) from stock_movements m where m.item_id = i.id), 0) end)`;
+const STOCK = WEB_STOCK;
 const SOLD90 = sql`coalesce((select sum(sl.qty) from sale_lines sl join sales s on s.id = sl.sale_id
                              where sl.item_id = i.id and s.status = 'posted' and s.doc_date >= current_date - 90), 0)`;
 /** সব বারকোড CLOSED এমন বই ওয়েবসাইটে দেখায় না */

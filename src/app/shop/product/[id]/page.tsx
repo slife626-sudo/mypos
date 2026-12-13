@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
+import { safeHtml } from "@/lib/safe-html";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { webItems, type WebItem } from "@/lib/web-catalog";
-import { catIndex, getProduct, getSite, shopBase, tk } from "@/lib/shop";
+import { catIndex, getProduct, getSite, packageParts, shopBase, tk } from "@/lib/shop";
+import { PackageParts } from "../../_c/PackageParts";
 import { BookCard, Cover, SecHead } from "../../_c/BookCard";
 import { Crumb } from "../../_c/Header";
 import { InfoTabs, ProductBuy, type InfoTab } from "../../_c/ProductBuy";
@@ -16,23 +18,6 @@ import { KIND_ICON } from "../../_c/CampSections";
 type P = { params: Promise<{ id: string }> };
 
 /** লেখা থেকে নিরাপদ HTML: আইটেমের বিবরণ সাধারণ লেখা হলে লাইন ভাঙা রাখি; HTML হলে স্ক্রিপ্ট/ইভেন্ট বাদ দিই */
-function safeHtml(s: string | null): string {
-  if (!s) return "";
-  const t = s.trim();
-  if (!/<[a-z][\s\S]*>/i.test(t))
-    return t
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .split(/\n{2,}/)
-      .map((p) => `<p>${p.replace(/\n/g, "<br>")}</p>`)
-      .join("");
-  return t
-    .replace(/<\s*(script|style|iframe|object|embed|form)[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
-    .replace(/<\s*(script|style|iframe|object|embed|form|input|button)[^>]*>/gi, "")
-    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/(href|src)\s*=\s*("|')\s*javascript:[^"']*\2/gi, "$1=\"#\"");
-}
 
 export async function generateMetadata({ params }: P): Promise<Metadata> {
   const p = await getProduct(Number((await params).id));
@@ -69,15 +54,24 @@ export default async function ProductPage({ params }: P) {
   const isBook = on("author") || on("publisher");
   const chain = cat ? idx.chain(cat.id) : [];
   const none = Promise.resolve({ items: [] as WebItem[], total: 0 });
-  const [rel, more] = await Promise.all([
+  const [rel, more, parts] = await Promise.all([
     cat ? webItems({ source: "category", categoryId: cat.id, excludeIds: [p.id], limit: 3, sortBy: "popularity" }) : none,
     p.publisher ? webItems({ source: "all", publicationId: p.publisher.id, excludeIds: [p.id], limit: 12 }) : none,
+    p.isPackage ? packageParts(p.id) : Promise.resolve([]),
   ]);
+  // প্যাকেজ: বইগুলো আলাদা কিনলে কত, প্যাকেজে কত সাশ্রয়; পৃষ্ঠা না দেওয়া থাকলে বইগুলোর যোগফল
+  const partBooks = parts.reduce((a, x) => a + x.qty, 0);
+  const partPages = parts.reduce((a, x) => a + (x.pages ?? 0) * x.qty, 0);
+  const sepTotal = Math.round(parts.reduce((a, x) => a + x.price * x.qty, 0));
 
   const specs: [string, string, string][] = [];
 
   const sv: Record<string, string | null> = {
-    pageCount: p.specs.pageCount ? `${p.specs.pageCount} পৃষ্ঠা` : null,
+    pageCount: p.specs.pageCount
+      ? `${p.specs.pageCount} পৃষ্ঠা`
+      : partPages > 0
+        ? `${partPages} পৃষ্ঠা (${partBooks.toLocaleString("bn-BD")}টি বই মিলিয়ে)`
+        : null,
     language: p.specs.language,
     binding: p.specs.binding,
     country: p.specs.country,
@@ -237,6 +231,7 @@ export default async function ProductPage({ params }: P) {
               base={base}
               variantLabel={isBook ? "সংস্করণ / বাঁধাই" : "ধরন / সাইজ"}
               excerpt={excerpt}
+              pack={parts.length ? { books: partBooks, separate: sepTotal } : undefined}
               p={{ id: p.id, name: p.name, image: p.image, mrp: p.mrp, price: p.price, discount: p.discount, inStock: p.inStock, preorder: p.preorder, upcoming: p.upcoming, variants: p.variants }}
             />
           </div>
@@ -274,6 +269,7 @@ export default async function ProductPage({ params }: P) {
             )}
           </div>
         </div>
+        {parts.length > 0 && <PackageParts parts={parts} base={base} price={p.price} />}
         <InfoTabs tabs={tabs} />
         {site.productTrust.length > 0 && (
           <div className="ptrust">

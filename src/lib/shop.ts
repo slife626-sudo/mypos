@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { ALL_BUILTIN, loadAllFields, type BuiltinKey, type FieldDef } from "./category-fields";
-import { DISC, NOT_ALL_CLOSED, ONLINE_PRICE, isItemSource } from "./web-catalog";
+import { DISC, NOT_ALL_CLOSED, ONLINE_PRICE, WEB_STOCK, isItemSource, pkgStockSql } from "./web-catalog";
 import { lookInside, youtubeId, type LookInside } from "./look-inside";
 import { sectionData, type SectionData, type SectionRow } from "./web-home";
 
@@ -244,6 +244,8 @@ export type Product = {
   variants: ProductVariant[];
   /** চলতি ক্যাম্পেইন (সবচেয়ে বড় ছাড়ের) — বইয়ের পাতায় অফারের লেবেল আর কাউন্টডাউন */
   camp: { title: string; slug: string; badge: string; color: string; kind: string; endsAt: string | null } | null;
+  /** প্যাকেজ/সেট — ভেতরের বইগুলো packageParts() দিয়ে */
+  isPackage: boolean;
 };
 
 export async function getProduct(id: number): Promise<Product | null> {
@@ -251,7 +253,7 @@ export async function getProduct(id: number): Promise<Product | null> {
   const r = await db.execute(sql`
     select i.id, i.sku, coalesce(nullif(i.name_bn, ''), i.name) as name, i.image_url, i.sale_price::float as mrp, ${DISC}::float as discount, ${ONLINE_PRICE}::float as price,
            i.description, i.sample_pdf_url, i.sample_drive_url, i.gallery, i.video_url, i.category_id, (select coalesce(array_agg(ec.category_id), '{}') from item_extra_categories ec where ec.item_id = i.id) as extra_cats, i.publication_id, i.language, i.binding, i.page_count, i.country, i.pub_year, i.weight_gm, i.isbn, i.attributes,
-           coalesce((select sum(m.qty) from stock_movements m where m.item_id = i.id), 0) > 0 as in_stock,
+           ${WEB_STOCK} > 0 as in_stock, i.is_package,
            exists (select 1 from item_variants v where v.item_id = i.id and v.status = 'PRE-ORDER') as preorder,
            exists (select 1 from item_variants v where v.item_id = i.id and v.status = 'UPCOMING') as upcoming,
            coalesce(a.name_bn, a.name) as a_name, coalesce(nullif(a.slug, ''), a.id::text) as a_slug, a.bio as a_bio, a.photo_url as a_img,
@@ -278,7 +280,8 @@ export async function getProduct(id: number): Promise<Product | null> {
   const vr = await db.execute(sql`
     select v.id, coalesce(nullif(v.description, ''), v.barcode) as label, v.price::float as mrp, v.status, v.launch_date::text as launch,
            case when (v.tiers ->> 'ecomm') ~ '^[0-9]+(\\.[0-9]+)?$' then least(90, (v.tiers ->> 'ecomm')::numeric) end::float as disc,
-           coalesce((select sum(m.qty) from stock_movements m where m.item_id = v.item_id and m.barcode = v.barcode), 0) > 0 as in_stock
+           (case when ${Boolean(x.is_package)}::boolean then ${pkgStockSql(sql`v.item_id`)}
+                 else coalesce((select sum(m.qty) from stock_movements m where m.item_id = v.item_id and m.barcode = v.barcode), 0) end) > 0 as in_stock
     from item_variants v where v.item_id = ${id} and v.status <> 'CLOSED' order by v.id`);
   type V = { id: number; label: string; mrp: number; status: string; disc: number | null; in_stock: boolean; launch: string | null };
   const itemDisc = Number(x.discount) || 0;
@@ -297,6 +300,7 @@ export async function getProduct(id: number): Promise<Product | null> {
   return {
     id: Number(x.id),
     sku: String(x.sku),
+    isPackage: Boolean(x.is_package),
     name: String(x.name),
     image: s("image_url"),
     mrp: Number(x.mrp),
@@ -400,3 +404,62 @@ export const shopCatCounts = unstable_cache(
   ["shop-cat-counts"],
   { revalidate: 300, tags: ["shop-catalog"] },
 );
+
+
+/** প্যাকেজের একেকটা বই — বইয়ের পাতার "এই প্যাকেজের বইসমূহ" সারণির জন্য */
+export type PackPart = {
+  id: number;
+  name: string;
+  image: string | null;
+  qty: number;
+  people: string[];
+  publisher: string | null;
+  pages: number | null;
+  binding: string | null;
+  mrp: number;
+  price: number;
+  discount: number;
+  /** ওয়েবসাইটে আলাদা পাতা আছে — তাহলে নামে লিংক */
+  onWeb: boolean;
+};
+
+export async function packageParts(id: number): Promise<PackPart[]> {
+  if (!Number.isInteger(id) || id <= 0) return [];
+  const r = await db.execute(sql`
+    select i.id, coalesce(nullif(i.name_bn, ''), i.name) as name, i.image_url, pc.qty::float as qty, i.page_count, i.binding,
+           i.sale_price::float as mrp, ${DISC}::float as discount, ${ONLINE_PRICE}::float as price,
+           (i.active and i.is_ecommerce and ${NOT_ALL_CLOSED}) as on_web,
+           coalesce(nullif(a.name_bn, ''), a.name) as a_name, coalesce(nullif(t.name_bn, ''), t.name) as t_name, coalesce(nullif(e.name_bn, ''), e.name) as e_name,
+           coalesce(nullif(p.name_bn, ''), p.name) as p_name
+    from package_components pc
+    join items i on i.id = pc.component_id
+    left join authors a on a.id = i.author_id
+    left join authors t on t.id = i.translator_id
+    left join authors e on e.id = i.editor_id
+    left join publications p on p.id = i.publication_id
+    where pc.package_id = ${id}
+    order by coalesce(nullif(i.name_bn, ''), i.name)`);
+  type R = Record<string, unknown>;
+  const str = (v: unknown) => (v === null || v === undefined || v === "" ? null : String(v));
+  // "১ম খণ্ড", "২য় খণ্ড" … নাম অনুযায়ী ঠিক ক্রমে (বাংলা/ইংরেজি অঙ্ক দুটোই)
+  const num = (n: string) => {
+    const m = n.replace(/[০-৯]/g, (d) => String("০১২৩৪৫৬৭৮৯".indexOf(d))).match(/(\d+)\s*[^\s\d()\-–]{0,4}\s*(?:খণ্ড|খন্ড|পর্ব|vol)/i);
+    return m ? Number(m[1]) : 9999;
+  };
+  return (r.rows as R[])
+    .map((x) => ({
+      id: Number(x.id),
+      name: String(x.name),
+      image: str(x.image_url),
+      qty: Number(x.qty) || 1,
+      people: [str(x.a_name), x.t_name ? `অনুবাদ: ${x.t_name}` : null, x.e_name ? `সম্পাদনা: ${x.e_name}` : null].filter((v): v is string => Boolean(v)),
+      publisher: str(x.p_name),
+      pages: x.page_count === null || x.page_count === undefined ? null : Number(x.page_count) || null,
+      binding: str(x.binding),
+      mrp: Number(x.mrp) || 0,
+      price: Number(x.price) || 0,
+      discount: Math.round(Number(x.discount) || 0),
+      onWeb: Boolean(x.on_web),
+    }))
+    .sort((a, b) => num(a.name) - num(b.name) || a.name.localeCompare(b.name, "bn"));
+}

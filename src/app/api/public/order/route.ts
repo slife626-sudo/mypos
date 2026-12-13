@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { customers, saleDrafts } from "@/db/schema";
 import { getSite } from "@/lib/shop";
+import { WEB_STOCK, pkgStockSql } from "@/lib/web-catalog";
 
 export const dynamic = "force-dynamic";
 
@@ -82,14 +83,16 @@ export async function POST(req: Request) {
              -- অর্ডার করা যাবে: বারকোড থাকলে অন্তত একটা প্রি-অর্ডার, বা STOCK-OUT/CLOSED নয় আর স্টক আছে; বারকোড না থাকলে স্টক আছে
              case when exists (select 1 from item_variants v where v.item_id = i.id)
                then exists (select 1 from item_variants v where v.item_id = i.id and (v.status = 'PRE-ORDER'
-                      or (v.status not in ('STOCK-OUT', 'CLOSED') and coalesce((select sum(m.qty) from stock_movements m where m.item_id = i.id and m.barcode = v.barcode), 0) > 0)))
-               else coalesce((select sum(m.qty) from stock_movements m where m.item_id = i.id), 0) > 0 end as orderable
+                      or (v.status not in ('STOCK-OUT', 'CLOSED') and (case when i.is_package then ${pkgStockSql(sql`i.id`)}
+                            else coalesce((select sum(m.qty) from stock_movements m where m.item_id = i.id and m.barcode = v.barcode), 0) end) > 0)))
+               else ${WEB_STOCK} > 0 end as orderable
       from items i where i.id in ${sql`(${sql.join(ids.map((x) => sql`${x}`), sql`, `)})`} and i.active and i.is_ecommerce`),
     vids.length
       ? db.execute(sql`
           select v.id, v.item_id, v.barcode, coalesce(nullif(v.description, ''), v.barcode) as label, v.price::float as mrp, ${pct("v.tiers")}::float as disc,
                  (v.status = 'PRE-ORDER' or (v.status not in ('STOCK-OUT', 'CLOSED')
-                   and coalesce((select sum(m.qty) from stock_movements m where m.item_id = v.item_id and m.barcode = v.barcode), 0) > 0)) as orderable
+                   and (case when (select it.is_package from items it where it.id = v.item_id) then ${pkgStockSql(sql`v.item_id`)}
+                        else coalesce((select sum(m.qty) from stock_movements m where m.item_id = v.item_id and m.barcode = v.barcode), 0) end) > 0)) as orderable
           from item_variants v where v.id in ${sql`(${sql.join(vids.map((x) => sql`${x}`), sql`, `)})`} and v.status <> 'CLOSED'`)
       : Promise.resolve({ rows: [] as unknown[] }),
     // একই নম্বর থেকে ঘণ্টায় ৫টার বেশি অর্ডার নয়
