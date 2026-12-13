@@ -269,8 +269,6 @@ export default async function ProductPage({ params }: P) {
             )}
           </div>
         </div>
-        {parts.length > 0 && <PackageParts parts={parts} base={base} price={p.price} />}
-        <InfoTabs tabs={tabs} />
         {site.productTrust.length > 0 && (
           <div className="ptrust">
             {site.productTrust.map((t, i) => (
@@ -286,6 +284,8 @@ export default async function ProductPage({ params }: P) {
             ))}
           </div>
         )}
+        {parts.length > 0 && <PackageParts parts={parts} base={base} price={p.price} />}
+        <InfoTabs tabs={tabs} />
         <Reviews itemId={p.id} data={rv} />
       </div>
       {more.items.length > 0 && (
