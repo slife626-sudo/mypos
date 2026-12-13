@@ -682,3 +682,76 @@
  .shop .qty input{font-size:16px}
  .shop .cl.wl{grid-template-columns:56px minmax(0,1fr) auto}.shop .cl.wl .wla{grid-column:2}.shop .cl.wl .cld{grid-column:3;grid-row:1}
 }
+
+/* ===== এডিটরের ফরম্যাট ওয়েবসাইটে (বিবরণ, পরিচিতি) ===== */
+.shop .ql-ui{display:none}
+.shop li[data-list=bullet]{list-style-type:disc}
+.shop li[data-list=ordered]{list-style-type:decimal}
+.shop li[data-list=checked],.shop li[data-list=unchecked]{list-style-type:none}
+.shop .ql-align-center{text-align:center!important}
+.shop .ql-align-right{text-align:right!important}
+.shop .ql-align-justify{text-align:justify!important}
+.shop .ql-align-left{text-align:left!important}
+.shop .ql-direction-rtl{direction:rtl;text-align:right}
+.shop .ql-indent-1{padding-left:2em}.shop .ql-indent-2{padding-left:4em}.shop .ql-indent-3{padding-left:6em}.shop .ql-indent-4{padding-left:8em}.shop .ql-indent-5{padding-left:10em}
+.shop li.ql-indent-1{margin-left:1.5em;padding-left:0}.shop li.ql-indent-2{margin-left:3em;padding-left:0}.shop li.ql-indent-3{margin-left:4.5em;padding-left:0}
+.shop .ql-direction-rtl.ql-indent-1{padding-left:0;padding-right:2em}.shop .ql-direction-rtl.ql-indent-2{padding-left:0;padding-right:4em}
+.shop .ql-size-small{font-size:.8em}
+.shop .ql-size-large{font-size:1.4em}
+.shop .ql-size-huge{font-size:2em;line-height:1.4}
+.shop .ql-font-serif{font-family:Georgia,"Times New Roman",serif}
+.shop .ql-font-monospace{font-family:ui-monospace,Consolas,monospace}
+.shop .ql-font-arabic{font-family:var(--font-ar),"KFGQPC Uthman Taha Naskh","Amiri","Traditional Arabic",serif;font-size:1.3em;line-height:2}
+.shop .ql-box-ayah,.shop .ql-box-hadith,.shop .ql-box-note{padding:8px 14px;border-radius:6px;margin:8px 0!important}
+.shop .ql-box-ayah{background:#f0f7f2;border-right:4px solid #198754}
+.shop .ql-box-hadith{background:#fdf6ec;border-left:4px solid #d98b2b}
+.shop .ql-box-note{background:#eef4fb;border:1px dashed #8bb3dd}
+.shop .tcb hr,.shop .bio hr{border:0;border-top:1px solid #d0d5db;margin:12px 0;opacity:1}
+.shop .tcb img,.shop .bio img{max-width:100%;height:auto;border-radius:4px}
+.shop .tcb .ql-video,.shop .bio .ql-video{display:block;width:100%;max-width:640px;aspect-ratio:16/9;height:auto;border:0;border-radius:8px;margin:10px auto}
+.shop .tcb blockquote,.shop .bio blockquote{border-left:4px solid #ced4da;margin:8px 0;padding:4px 14px;color:#4b5563}
+.shop .tcb .ql-code-block-container,.shop .bio .ql-code-block-container{background:#f6f8fa;border-radius:6px;padding:8px 12px;font-family:ui-monospace,Consolas,monospace;font-size:13px;white-space:pre-wrap;margin:8px 0}
+.shop .tcb h1,.shop .bio h1{font-size:1.5em;font-weight:700;margin:10px 0 6px}
+.shop .tcb h2,.shop .bio h2{font-size:1.3em;font-weight:700;margin:10px 0 6px}
+.shop .tcb h3,.shop .bio h3{font-size:1.15em;font-weight:700;margin:8px 0 5px}
+.shop .tcb h4,.shop .bio h4{font-size:1.05em;font-weight:700;margin:8px 0 4px}
+.shop .tcb ol,.shop .bio ol,.shop .tcb ul,.shop .bio ul{padding-left:1.6em;margin:4px 0 8px}
+.shop .tcb sub,.shop .tcb sup{font-size:.75em}
+
+/* ===== মোবাইলে অ্যাপের মতো চেহারা (শুধু ছোট পর্দা — কম্পিউটারের ডিজাইন অপরিবর্তিত) ===== */
+.shop .mnav,.shop .mwa{display:none}
+@media (max-width:640px){
+ /* উপরের বার: লোগো বাঁয়ে, ♡ ও কার্ট ডানে, নিচে পুরো চওড়া খোঁজ — স্ক্রল করলেও উপরে আটকে থাকে */
+ .shop .shead{display:contents}
+ .shop .hot{display:none}
+ .shop .hm{position:sticky;top:0;z-index:60;background:var(--pr);gap:8px 10px;padding:8px 12px 10px;box-shadow:0 2px 10px #0000002e;max-width:none}
+ .shop .hm .logo{color:#fff!important;min-width:0}
+ .shop .hm .logo img{height:34px!important;max-width:150px;object-fit:contain;background:#fff;border-radius:8px;padding:2px 6px}
+ .shop .hm .logo .lm{background:#fff;color:var(--pr)}
+ .shop .hm .lt{display:block;color:#fff;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:42vw}
+ .shop .hm .logo:has(img) .lt{display:none}
+ .shop .hm .hact{gap:4px}
+ .shop .hm .hb{color:#fff;min-width:40px;padding:4px 6px}
+ .shop .hm .hb i{font-size:23px}
+ .shop .hm .hb .bdg2{background:var(--ac);color:#fff;top:-2px;right:0;border:2px solid var(--pr);height:19px;min-width:19px}
+ .shop .hm .srch input{border-color:#fff;border-radius:10px 0 0 10px;padding:10px 14px;font-size:16px}
+ .shop .hm .srch button{background:var(--ac);border-color:var(--ac);border-radius:0 10px 10px 0;padding:0 16px}
+ /* বিষয়ের সারি — চিপসের মতো */
+ .shop .nav{box-shadow:none;border-top:0;border-bottom:1px solid #eef1f5}
+ .shop .nav .sc{gap:8px;padding:10px 12px}
+ .shop .nav .nl{border:1px solid #e3e7ec;border-radius:99px;background:#f7f9fb;padding:6px 13px;white-space:nowrap;font-size:13.5px}
+ .shop .nav .nl.hot2{background:#fff3ee;border-color:#ffd3c0}
+ /* নিচের বার */
+ .shop .mnav{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:70;background:#fff;border-top:1px solid #e5e7eb;box-shadow:0 -4px 16px #00000014;padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+ .shop .mnav>a{flex:1;display:flex;flex-direction:column;align-items:center;gap:1px;padding:5px 0 3px;color:#6b7280;text-decoration:none;position:relative;font-size:11.5px;-webkit-tap-highlight-color:transparent}
+ .shop .mnav>a i{font-size:21px;line-height:1.1}
+ .shop .mnav>a.on{color:var(--pr);font-weight:700}
+ .shop .mnav>a.on i::before{transform:translateY(-1px)}
+ .shop .mnav>a.on::after{content:"";position:absolute;top:-5px;left:30%;right:30%;height:3px;border-radius:0 0 3px 3px;background:var(--pr)}
+ .shop .mnav>a.mof i{color:var(--ac)}
+ .shop .mnav>a b{position:absolute;top:0;left:calc(50% + 4px);background:var(--ac);color:#fff;font-size:10.5px;border-radius:99px;min-width:17px;height:17px;display:grid;place-items:center;padding:0 4px;line-height:1}
+ .shop .mwa{display:grid;place-items:center;position:fixed;left:14px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:69;width:52px;height:52px;border-radius:50%;background:#25d366;color:#fff!important;font-size:27px;box-shadow:0 6px 18px #25d36666;text-decoration:none}
+ /* নিচের বারের জন্য জায়গা */
+ .shop{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+ .shop .toast2{top:auto;bottom:calc(80px + env(safe-area-inset-bottom))}
+}
