@@ -805,3 +805,17 @@
  .shop .pkgp::before{display:block}
  .shop .pkgtot{justify-content:space-between}
 }
+
+/* প্যাকেজের সারণি — হালকা, খোলামেলা; দাম এক লাইনে (কাটা দাম · দাম · ছাড়) */
+.shop .pkgt{border:0;border-radius:0;border-top:1px solid #eceef1}
+.shop .pkgr{grid-template-columns:minmax(0,2.2fr) minmax(0,1.4fr) 4.5rem minmax(11rem,auto) 7rem;padding:16px 6px;border-bottom:1px solid #eceef1;gap:18px}
+.shop .pkgr:nth-child(odd):not(.pkghd){background:none}
+.shop .pkghd{background:none;color:#1f2937;font-size:14.5px;font-weight:700;padding-top:12px;padding-bottom:12px}
+.shop .pkghd .c{text-align:left}
+.shop .pkgpg{text-align:left;color:#6b7280}
+.shop .pkgpr{text-align:left;flex-direction:row;align-items:baseline;gap:6px;flex-wrap:nowrap}
+.shop .pkgpr s{color:#a1a7b0;font-size:14px}
+.shop .pkgpr b{color:#1f2937;font-weight:700;font-size:15px}
+.shop .pkgpr em{color:#198754;font-size:12.5px;font-weight:600;margin-left:4px}
+.shop .pkgbd{color:#4b5563}
+@media (max-width:767px){.shop .pkgr{padding:14px 4px}.shop .pkgpr{flex-wrap:wrap}}

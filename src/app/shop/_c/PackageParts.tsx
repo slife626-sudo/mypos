@@ -27,10 +27,8 @@ export function PackageParts({ parts, base, price }: { parts: PackPart[]; base: 
           <div role="columnheader" className="c">
             পৃষ্ঠা
           </div>
-          <div role="columnheader" className="r">
-            মূল্য
-          </div>
-          <div role="columnheader">বাঁধাই</div>
+          <div role="columnheader">মূল্য</div>
+          <div role="columnheader">বইয়ের ধরণ</div>
         </div>
         {parts.map((x) => {
           const href = `${base}/product/${x.id}`;
@@ -65,7 +63,7 @@ export function PackageParts({ parts, base, price }: { parts: PackPart[]; base: 
                 <b>{tk(x.price * x.qty)}</b>
                 {x.discount > 0 && <em>({bn(x.discount)}% ছাড়ে)</em>}
               </div>
-              <div className="pkgbd" role="cell" data-l="বাঁধাই">
+              <div className="pkgbd" role="cell" data-l="বইয়ের ধরণ">
                 {x.binding || "—"}
               </div>
             </div>
