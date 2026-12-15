@@ -314,6 +314,10 @@ export function DocEditor({
 
   /* ───── স্টক যাচাই, রিফ্রেশ ও ড্রাফট (বিক্রয়) ───── */
   const shortLines = mode === "sale" ? lines.filter((l) => l.stock !== null && n(l.qty) > n(l.stock)) : [];
+  // ক্রয়মূল্যের কমে বিক্রি: লাইনের ছাড় আর নিচের অতিরিক্ত ছাড় দুটোই ধরে (আটকায় না, শুধু সতর্ক করে)
+  const keep = mode === "sale" && subtotal > 0 ? Math.max(0, 1 - n(discount) / subtotal) : 1;
+  const lossLines = mode === "sale" ? lines.filter((l) => belowCost(l, keep)) : [];
+  const loss = lossLines.reduce((a, l) => a + n(l.qty) * ((l.cost ?? 0) - rateOf(l) * keep), 0);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshedAt, setRefreshedAt] = useState<string>("");
   /** অন্য ট্যাবে স্টক ঠিক করা / নতুন আইটেম যোগের পরে: লাইনের স্টক ও তথ্য নতুন করে, খোঁজাও আবার */
@@ -463,6 +467,22 @@ export function DocEditor({
           </div>
         </div>
       )}
+      {lossLines.length > 0 && !blocked && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900" role="status">
+          <div className="font-semibold">⚠ {lang === "bn" ? `${lossLines.length.toLocaleString("bn-BD")}টি বই ক্রয়মূল্যের কমে যাচ্ছে` : `${lossLines.length} item(s) priced below cost`}</div>
+          <ul className="mt-1 list-disc pl-5 text-xs">
+            {lossLines.slice(0, 6).map((l, i) => (
+              <li key={`${l.itemId}-${i}`}>{l.name}</li>
+            ))}
+            {lossLines.length > 6 && <li>{lang === "bn" ? `আরও ${(lossLines.length - 6).toLocaleString("bn-BD")}টি` : `${lossLines.length - 6} more`}</li>}
+          </ul>
+          {/* কাস্টমার পর্দা দেখতে পারে — ক্ষতির অঙ্ক চাপলে তবেই */}
+          <details className="mt-1.5 text-xs">
+            <summary className="cursor-pointer">{lang === "bn" ? "কত ক্ষতি দেখুন" : "Show loss"}</summary>
+            <b>৳ {fmt(loss)}</b>
+          </details>
+        </div>
+      )}
       <button disabled={pending || lines.length === 0 || blocked} className={`btn-primary py-2.5 text-base disabled:opacity-50 ${hasMoney ? "w-full justify-center" : "px-6"}`}>
         {pending ? t.saving : t.save}
       </button>
@@ -508,7 +528,16 @@ export function DocEditor({
   );
 
   return (
-    <form ref={formRef} action={formAction} className="space-y-4" onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT" && e.preventDefault()}>
+    <form
+      ref={formRef}
+      action={formAction}
+      onSubmit={(e) => {
+        if (!lossLines.length) return;
+        const names = lossLines.slice(0, 5).map((l) => `• ${l.name}`).join("\n") + (lossLines.length > 5 ? "\n…" : "");
+        if (!window.confirm(lang === "bn" ? `এই বইগুলো ক্রয়মূল্যের কমে বিক্রি হচ্ছে:\n\n${names}\n\nতবু সেভ করবেন?` : `These items are priced below cost:\n\n${names}\n\nSave anyway?`)) e.preventDefault();
+      }}
+      className="space-y-4"
+      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT" && e.preventDefault()}>
       <div className={hasMoney ? "grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_360px]" : ""}>
       <div className="min-w-0 space-y-4">
       <input type="hidden" name="payload" value={payload} />
@@ -642,6 +671,7 @@ export function DocEditor({
           setLines={setLines}
           setLine={setLine}
           lineTotal={lineTotal}
+          keep={keep}
           onRefresh={refreshStock}
           refreshing={refreshing}
           refreshedAt={refreshedAt}
@@ -1151,6 +1181,9 @@ const rateOf = (l: EditorLine) => {
   return q > 0 ? Number(l.price) - Number(l.discount) / q : Number(l.price);
 };
 
+/** বিক্রির আসল একক দাম (keep = অতিরিক্ত ছাড়ের পরের অংশ) ক্রয়মূল্যের কম কি না; ক্রয়মূল্য জানা না থাকলে নয় */
+const belowCost = (l: EditorLine, keep: number) => (l.cost ?? 0) > 0 && Number(l.qty) > 0 && rateOf(l) * keep < (l.cost ?? 0) - 0.01;
+
 /** গণনা থেকে আসা মান — টাইপ করার সময় নিজের লেখা ধরে রাখে, বাইরে গেলে হিসাবের মান দেখায় */
 function CalcInput({ value, onValue, className, title }: { value: string; onValue: (v: string) => void; className?: string; title?: string }) {
   const [draft, setDraft] = useState<string | null>(null);
@@ -1181,6 +1214,7 @@ function MoneyLines({
   setLines,
   setLine,
   lineTotal,
+  keep,
   onRefresh,
   refreshing,
   refreshedAt,
@@ -1191,6 +1225,8 @@ function MoneyLines({
   setLines: React.Dispatch<React.SetStateAction<EditorLine[]>>;
   setLine: (i: number, patch: Partial<EditorLine>) => void;
   lineTotal: (l: EditorLine) => number;
+  /** অতিরিক্ত ছাড়ের পর দামের কত অংশ থাকে (১ = ছাড় নেই) */
+  keep: number;
   onRefresh: () => void;
   refreshing: boolean;
   refreshedAt: string;
@@ -1252,8 +1288,9 @@ function MoneyLines({
           {lines.map((l, i) => {
             const over = sale && l.stock !== null && Number(l.qty) > Number(l.stock);
             const rate = rateOf(l);
+            const low = sale && !over && belowCost(l, keep);
             return (
-              <tr key={`${l.itemId}|${l.barcode ?? ""}|${i}`} className={over ? "bg-red-50/60" : "hover:bg-gray-50"}>
+              <tr key={`${l.itemId}|${l.barcode ?? ""}|${i}`} className={over ? "bg-red-50/60" : low ? "bg-amber-50/70" : "hover:bg-gray-50"}>
                 <td className="pt-3 text-gray-500">#{i + 1}</td>
                 <td>
                   <div className="leading-snug font-medium">{l.name}</div>
@@ -1282,7 +1319,7 @@ function MoneyLines({
                 <td>
                   <CalcInput
                     value={r2(rate)}
-                    className={`${inp} text-right`}
+                    className={`${inp} text-right ${low ? "border-amber-500" : ""}`}
                     title={bn ? "ছাড়ের পরের একক দাম" : "Net unit rate"}
                     onValue={(v) => {
                       const r = Number(v);
@@ -1293,6 +1330,11 @@ function MoneyLines({
                     }}
                   />
                   {Number(l.discount) > 0 && <div className="mt-0.5 text-right text-[11px] text-gray-400 line-through">{fmtNum(Number(l.price))}</div>}
+                  {low && (
+                    <div className="mt-0.5 text-right text-[11px] leading-tight font-semibold text-amber-700">
+                      ⚠ {belowCost(l, 1) ? (bn ? "ক্রয়মূল্যের কম" : "Below cost") : bn ? "অতিরিক্ত ছাড়ে ক্রয়মূল্যের কম" : "Below cost after discount"}
+                    </div>
+                  )}
                 </td>
                 <td>
                   <div className="flex items-center gap-1.5">
