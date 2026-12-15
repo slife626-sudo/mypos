@@ -79,7 +79,7 @@ export function Header({ site, base, menu, q = "" }: { site: SiteSettings; base:
   );
 }
 
-export function Footer({ site, base }: { site: SiteSettings; base: string }) {
+export function Footer({ site, base, erp = "" }: { site: SiteSettings; base: string; erp?: string }) {
   return (
     <footer className="ft2">
       <div className="sc">
@@ -120,6 +120,11 @@ export function Footer({ site, base }: { site: SiteSettings; base: string }) {
       </div>
       <span className="cr">
         © {new Date().getFullYear()} {site.name}। সর্বস্বত্ব সংরক্ষিত।
+        {erp && (
+          <a className="erpl" href={erp} rel="nofollow" title="প্রতিষ্ঠানের কর্মীদের জন্য — ERP">
+            <i className="bi bi-shield-lock" /> স্টাফ লগইন
+          </a>
+        )}
       </span>
     </footer>
   );

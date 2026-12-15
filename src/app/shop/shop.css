@@ -819,3 +819,40 @@
 .shop .pkgpr em{color:#198754;font-size:12.5px;font-weight:600;margin-left:4px}
 .shop .pkgbd{color:#4b5563}
 @media (max-width:767px){.shop .pkgr{padding:14px 4px}.shop .pkgpr{flex-wrap:wrap}}
+
+/* ===== "এখনই কিনুন" যেন কখনো দুই লাইনে না ভাঙে ===== */
+.shop .acts button,.shop .acts .upc{white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.shop .acts .buy{flex:1.45}
+@media (max-width:420px){
+ .shop .acts{gap:3px}
+ .shop .acts .buy{font-size:12px;padding:6px 2px}
+ .shop .acts .cart{flex:0 0 36px;font-size:0;padding:5px 0}
+ .shop .acts .cart i{font-size:16px;margin:0}
+}
+/* ফুটারের "স্টাফ লগইন" (ছোট, চোখে না লাগে) */
+.shop .ft2 .cr .erpl{display:inline-block!important;margin:0 0 0 14px!important;color:#ffffff8c!important;font-size:12px;text-decoration:none}
+.shop .ft2 .cr .erpl:hover{color:#fff!important}
+.shop .ft2 .cr .erpl i{font-size:12px;margin-right:3px;color:inherit}
+/* মেনু পাতা */
+.shop .mnu{max-width:640px;padding-top:14px;padding-bottom:20px}
+.shop .mnh{display:flex;align-items:center;gap:14px;background:var(--pr);color:#fff;border-radius:16px;padding:18px}
+.shop .mnh img{height:54px;max-width:120px;object-fit:contain;background:#fff;border-radius:12px;padding:4px 8px}
+.shop .mnh .mnl{width:54px;height:54px;border-radius:50%;background:#ffffff26;border:2px solid #ffffff80;display:grid;place-items:center;font-size:24px;font-weight:700}
+.shop .mnh b{display:block;font-size:18px;color:#fff}
+.shop .mnh small{display:block;font-size:13px;opacity:.85;margin-top:2px}
+.shop .mnq{display:grid;grid-template-columns:repeat(3,1fr);background:#fff;border-radius:14px;box-shadow:0 2px 10px #0000000f;margin:12px 0 4px;padding:12px 0}
+.shop .mnq>a{display:flex;flex-direction:column;align-items:center;gap:4px;color:#4b5563;text-decoration:none;font-size:13px}
+.shop .mnq>a+a{border-left:1px solid #e5e7eb}
+.shop .mnq i{font-size:22px;color:var(--pr)}
+.shop .mnu h3{font-size:14px;font-weight:700;color:#374151;margin:18px 4px 8px}
+.shop .mng{background:#fff;border-radius:14px;box-shadow:0 2px 10px #0000000f;overflow:hidden}
+.shop .mnr{display:flex;align-items:center;gap:14px;width:100%;padding:11px 14px;border:0;background:none;color:#1f2937!important;text-decoration:none;font-size:15.5px;text-align:left}
+.shop .mnr+.mnr{border-top:1px solid #f0f1f3}
+.shop .mnr:active{background:#f6f8f6}
+.shop .mnr>span:nth-child(2){flex:1;min-width:0}
+.shop .mnr small{display:block;font-size:12px;color:#6b7280}
+.shop .mni{width:40px;height:40px;border-radius:50%;background:#eaf4ec;display:grid;place-items:center;flex:none}
+.shop .mni i{font-size:18px;color:var(--pr)}
+.shop .mnc{color:#9ca3af;font-size:14px}
+.shop .mnr.erp .mni{background:#eef2ff}.shop .mnr.erp .mni i{color:#3b5bdb}
+.shop .mnv{text-align:center;color:#9ca3af;font-size:12px;margin-top:18px}

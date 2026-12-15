@@ -16,6 +16,18 @@ export async function shopBase(): Promise<string> {
   return b === null ? "/shop" : b;
 }
 
+/**
+ * ওয়েবসাইট থেকে ERP-তে যাওয়ার ঠিকানা।
+ * ERP-র ভেতরের প্রিভিউতে (/shop) — একই সাইট, তাই "/"; দোকানের ডোমেইনে — Vercel-এর ERP_URL (যেমন https://sales.atturath.vercel.app)।
+ * কোনোটাই না থাকলে ফাঁকা — তখন লিংক দেখানো হয় না।
+ */
+export async function erpUrl(): Promise<string> {
+  const base = await shopBase();
+  if (base) return "/";
+  const u = (process.env.ERP_URL ?? "").trim().replace(/\/+$/, "");
+  return /^https?:\/\//i.test(u) ? u : "";
+}
+
 // ───────────────────────── সাইট সেটিং ─────────────────────────
 export type SiteSettings = {
   name: string;

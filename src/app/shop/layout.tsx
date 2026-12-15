@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import type { Metadata, Viewport } from "next";
 import { Noto_Naskh_Arabic, Noto_Serif_Bengali } from "next/font/google";
-import { catIndex, getSite, shopBase } from "@/lib/shop";
+import { catIndex, erpUrl, getSite, shopBase } from "@/lib/shop";
 import { Footer, Header } from "./_c/Header";
 import { MobileNav } from "./_c/MobileNav";
 import "./shop.css";
@@ -32,15 +32,15 @@ export async function generateViewport(): Promise<Viewport> {
 
 /** পাবলিক ওয়েবসাইট (দোকান) — ERP-র মেনু/লগইন ছাড়া আলাদা চেহারা */
 export default async function ShopLayout({ children }: { children: React.ReactNode }) {
-  const [site, base, idx] = await Promise.all([getSite(), shopBase(), catIndex()]);
+  const [site, base, idx, erp] = await Promise.all([getSite(), shopBase(), catIndex(), erpUrl()]);
   const menu = idx.cats.filter((c) => c.inMenu);
   return (
     <div className={`shop ${serif.variable} ${naskh.variable}`} style={{ "--pr": site.primaryColor, "--ac": site.accentColor } as CSSProperties}>
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" precedence="default" />
       <Header site={site} base={base} menu={menu} />
       <main>{children}</main>
-      <Footer site={site} base={base} />
-      <MobileNav base={base} hotline={site.hotline || ""} whatsapp={site.whatsapp || ""} />
+      <Footer site={site} base={base} erp={erp} />
+      <MobileNav base={base} whatsapp={site.whatsapp || ""} />
     </div>
   );
 }

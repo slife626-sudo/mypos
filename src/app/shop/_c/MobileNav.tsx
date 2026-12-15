@@ -7,9 +7,9 @@ import { cartCount, readCart } from "./cart";
 
 /**
  * মোবাইলে অ্যাপের মতো নিচের বার (কম্পিউটারে লুকানো — CSS-এ শুধু ছোট পর্দায় দেখায়)
- * হোম · বিষয় · অফার · কার্ট · কল/উইশলিস্ট — সাথে ভাসমান WhatsApp বাটন
+ * হোম · বিষয় · অফার · কার্ট · মেনু — সাথে ভাসমান WhatsApp বাটন
  */
-export function MobileNav({ base, hotline, whatsapp }: { base: string; hotline: string; whatsapp: string }) {
+export function MobileNav({ base, whatsapp }: { base: string; whatsapp: string }) {
   const path = usePathname() || "/";
   const [n, setN] = useState(0);
   useEffect(() => {
@@ -26,7 +26,6 @@ export function MobileNav({ base, hotline, whatsapp }: { base: string; hotline: 
   const rel = path.startsWith("/shop") ? path.slice(5) || "/" : path;
   const H = (p: string) => `${base}${p}` || "/";
   const on = (...ps: string[]) => (ps.some((p) => (p === "/" ? rel === "/" : rel === p || rel.startsWith(p + "/"))) ? "on" : "");
-  const tel = hotline.replace(/[^\d+]/g, "");
   const wa = whatsapp.replace(/\D/g, "");
 
   return (
@@ -54,17 +53,10 @@ export function MobileNav({ base, hotline, whatsapp }: { base: string; hotline: 
           {n > 0 && <b>{n > 99 ? "99+" : n}</b>}
           <span>কার্ট</span>
         </Link>
-        {tel ? (
-          <a href={`tel:${tel}`}>
-            <i className="bi bi-telephone" />
-            <span>কল</span>
-          </a>
-        ) : (
-          <Link href={H("/wishlist")} className={on("/wishlist")}>
-            <i className="bi bi-heart" />
-            <span>উইশলিস্ট</span>
-          </Link>
-        )}
+        <Link href={H("/menu")} className={on("/menu", "/wishlist")}>
+          <i className="bi bi-list" />
+          <span>মেনু</span>
+        </Link>
       </nav>
     </>
   );
