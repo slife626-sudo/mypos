@@ -99,6 +99,9 @@ export default async function SummaryPage({ searchParams }: { searchParams: Prom
   const years = Array.from({ length: 6 }, (_, i) => String(Number(today.slice(0, 4)) - i));
   const seg = (on: boolean) => `rounded-lg border px-3 py-1.5 text-sm ${on ? "border-brand bg-brand font-semibold text-white" : "border-gray-300 bg-white hover:bg-gray-50"}`;
 
+  // ক্রমিক নম্বর: যে অংশগুলো আসলে দেখাচ্ছে শুধু সেগুলোই গোনা (শাখা একটা হলে বা মাসিক রিপোর্টে কিছু অংশ থাকে না)
+  let secNo = 0;
+  const no = () => bnNum(++secNo);
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4 print:max-w-none print:space-y-2">
       {/* শিরোনাম */}
@@ -199,7 +202,7 @@ export default async function SummaryPage({ searchParams }: { searchParams: Prom
 
           <div className="grid gap-4 lg:grid-cols-2 print:grid-cols-2 print:gap-2">
             {/* ২. লেনদেনের সারাংশ */}
-            <Sec no="২" title="লেনদেনের সারাংশ">
+            <Sec no={no()} title="লেনদেনের সারাংশ">
               <table className="w-full text-sm print:text-[8.5pt]">
                 <thead>
                   <tr>
@@ -262,7 +265,7 @@ export default async function SummaryPage({ searchParams }: { searchParams: Prom
             </Sec>
 
             {/* ৩. ক্যাশ ফ্লো */}
-            <Sec no="৩" title="ক্যাশ ফ্লো (নগদ · মোবাইল ব্যাংকিং · ব্যাংক)" more={["বিস্তারিত", `/reports/cash-flow?${dr}`]}>
+            <Sec no={no()} title="ক্যাশ ফ্লো (নগদ · মোবাইল ব্যাংকিং · ব্যাংক)" more={["বিস্তারিত", `/reports/cash-flow?${dr}`]}>
               <div className="mb-2 grid grid-cols-4 gap-1 text-center text-xs">
                 <div className="rounded-lg bg-gray-50 p-2">
                   শুরুতে<div className="text-sm font-bold tabular-nums">{tks(S.cash.opening)}</div>
@@ -321,7 +324,7 @@ export default async function SummaryPage({ searchParams }: { searchParams: Prom
             </Sec>
 
             {/* ৪. দেনা-পাওনা */}
-            <Sec no="৪" title="দেনা-পাওনা" more={["বাকির তালিকা", `/reports/dues?${dr}`]}>
+            <Sec no={no()} title="দেনা-পাওনা" more={["বাকির তালিকা", `/reports/dues?${dr}`]}>
               <div className="grid grid-cols-2 gap-3">
                 {(
                   [
@@ -351,7 +354,7 @@ export default async function SummaryPage({ searchParams }: { searchParams: Prom
             </Sec>
 
             {/* ৫. লাভ-ক্ষতি ও খরচ */}
-            <Sec no="৫" title="লাভ-ক্ষতি ও খরচ" more={["লাভ-ক্ষতি", `/reports/profit-loss?${dr}`]}>
+            <Sec no={no()} title="লাভ-ক্ষতি ও খরচ" more={["লাভ-ক্ষতি", `/reports/profit-loss?${dr}`]}>
               <table className="w-full text-sm print:text-[8.5pt]">
                 <tbody>
                   <tr>
@@ -387,7 +390,7 @@ export default async function SummaryPage({ searchParams }: { searchParams: Prom
           </div>
 
           {/* ৬. স্টক */}
-          <Sec no="৬" title="স্টক (ক্রয়মূল্যে)" more={["স্টক", "/inventory"]}>
+          <Sec no={no()} title="স্টক (ক্রয়মূল্যে)" more={["স্টক", "/inventory"]}>
             <div className="grid gap-4 lg:grid-cols-3 print:grid-cols-3 print:gap-2">
               <div>
                 <table className="w-full text-sm print:text-[8.5pt]">
@@ -462,7 +465,7 @@ export default async function SummaryPage({ searchParams }: { searchParams: Prom
 
           {/* ৭. শাখা */}
           {(S.branches.length > 1 || S.transfers.length > 0) && (
-            <Sec no="৭" title="শাখা ও আন্তঃশাখা লেনদেন" more={["ট্রান্সফার", "/transfers"]}>
+            <Sec no={no()} title="শাখা ও আন্তঃশাখা লেনদেন" more={["ট্রান্সফার", "/transfers"]}>
               <div className="grid gap-4 lg:grid-cols-2 print:grid-cols-2 print:gap-2">
                 {S.branches.length > 1 && (
                   <table className="w-full text-sm print:text-[8.5pt]">
@@ -517,7 +520,7 @@ export default async function SummaryPage({ searchParams }: { searchParams: Prom
 
           {/* ৮. মাস অনুযায়ী (বার্ষিক) */}
           {S.months.length > 0 && (
-            <Sec no="৮" title={`মাস অনুযায়ী — ${bnNum(P.year)}`}>
+            <Sec no={no()} title={`মাস অনুযায়ী — ${bnNum(P.year)}`}>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm print:text-[8.5pt]">
                   <thead>
@@ -573,7 +576,7 @@ export default async function SummaryPage({ searchParams }: { searchParams: Prom
 
           {/* ৯. ওয়েবসাইট */}
           {(S.cur.webN > 0 || S.pendingWeb.count > 0) && (
-            <Sec no={S.months.length ? "৯" : "৮"} title="ওয়েবসাইটের অর্ডার" more={["অর্ডার বক্স", "/sales/drafts?src=ecommerce"]}>
+            <Sec no={no()} title="ওয়েবসাইটের অর্ডার" more={["অর্ডার বক্স", "/sales/drafts?src=ecommerce"]}>
               <div className="flex flex-wrap gap-6 text-sm">
                 <div>
                   এই সময়ে বিক্রয় হয়েছে: <b>{bnNum(S.cur.webN)}টা</b> · ৳ <b>{tk(S.cur.web)}</b>
