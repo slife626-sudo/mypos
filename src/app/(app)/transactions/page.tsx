@@ -1,3 +1,4 @@
+import { CostAlert } from "@/components/CostAlert";
 import Link from "next/link";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -176,6 +177,7 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
 
   return (
     <div className="space-y-3">
+      <CostAlert />
       {/* হেডার + তারিখ (এক কার্ডে, ঘন করে) */}
       <div className={`${box} space-y-2.5 border-t-[3px] border-t-[#4f46e5] px-4 py-3 print:hidden`}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

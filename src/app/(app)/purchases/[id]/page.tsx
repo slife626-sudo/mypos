@@ -7,6 +7,7 @@ import { purchaseLines, purchaseReturns, purchases, suppliers, users, warehouses
 import { requirePerm } from "@/lib/auth";
 import { barcodeDescs, docNo, fmtDate, itemInfo } from "@/lib/docs";
 import { getT, money } from "@/lib/i18n";
+import { CostAlert } from "@/components/CostAlert";
 import { DocLinesTable } from "@/components/DocLinesTable";
 import { Flash } from "@/components/Flash";
 import { PurchasePrintActions } from "@/components/print/PurchasePrintActions";
@@ -46,6 +47,7 @@ export default async function PurchaseView({
 
   return (
     <div className="space-y-4">
+      <CostAlert />
       <div className="no-print flex flex-wrap items-center gap-2">
         <Link href="/purchases" className="text-sm text-brand hover:underline">← {bn ? "ক্রয় তালিকা" : "Purchases"}</Link>
         <div className="ml-auto flex gap-2">
