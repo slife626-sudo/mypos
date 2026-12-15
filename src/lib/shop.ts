@@ -56,6 +56,8 @@ export type SiteSettings = {
   orderNote: string;
   /** বইয়ের পাতার নিচে ৩টা কার্ড: আইকন, ছোট লেখা, বড় লেখা */
   productTrust: { icon: string; top: string; title: string }[];
+  /** Facebook Pixel ID — ল্যান্ডিং পেইজে চলে (খালি = বন্ধ) */
+  fbPixel: string;
 };
 export const DEFAULT_SITE: SiteSettings = {
   name: "ওয়াহীদিয়া ইসলামিয়া লাইব্রেরী",
@@ -89,6 +91,7 @@ export const DEFAULT_SITE: SiteSettings = {
     { icon: "arrow-counterclockwise", top: "শুধুমাত্র ত্রুটিযুক্ত", title: "বই ফেরত যোগ্য" },
     { icon: "bookmark", top: "প্রতি অর্ডারে", title: "বুকমার্ক ফ্রি" },
   ],
+  fbPixel: "",
 };
 
 export const getSite = unstable_cache(

@@ -25,6 +25,19 @@ function normPhone(v: unknown) {
   return /^01[3-9]\d{8}$/.test(d) ? d : "";
 }
 
+/** কোন ল্যান্ডিং পেইজ থেকে অর্ডার (না থাকলে null — অর্ডার আটকায় না) */
+async function landingOf(slug: unknown): Promise<{ id: number; title: string } | null> {
+  const x = String(slug ?? "").slice(0, 120);
+  if (!/^[a-z0-9-]+$/.test(x)) return null;
+  try {
+    const r = await db.execute(sql`select id, title from web_landing_pages where slug = ${x} limit 1`);
+    const p = r.rows[0] as { id: number; title: string } | undefined;
+    return p ? { id: Number(p.id), title: p.title } : null;
+  } catch {
+    return null;
+  }
+}
+
 type InLine = { id: number; variantId: number | null; qty: number };
 type ItemRow = { id: number; sku: string; name: string; unit: string; mrp: number; disc: number; camp: number; freeship: boolean; orderable: boolean };
 type VarRow = { id: number; item_id: number; barcode: string; label: string; mrp: number | null; disc: number | null; orderable: boolean };
@@ -148,7 +161,9 @@ export async function POST(req: Request) {
   const charge = freeAll ? 0 : zone!.charge;
   const total = subtotal + charge;
   const payText = pay === "bkash" ? `বিকাশ/নগদ — TrxID: ${trx}` : "ক্যাশ অন ডেলিভারি";
-  const fullNote = [`🌐 ওয়েবসাইট অর্ডার · ${zone!.name} · ডেলিভারি ৳${charge}${campFree ? " (ফ্রি শিপিং অফার)" : ""} · ${payText}`, note && `কাস্টমারের নোট: ${note}`].filter(Boolean).join("\n");
+  // ল্যান্ডিং পেইজের ফর্ম থেকে এলে কোন পেইজ, তা নোটে থাকে
+  const lp = await landingOf(b.lp);
+  const fullNote = [`🌐 ওয়েবসাইট অর্ডার · ${zone!.name} · ডেলিভারি ৳${charge}${campFree ? " (ফ্রি শিপিং অফার)" : ""} · ${payText}`, lp && `🚀 ল্যান্ডিং পেইজ: ${lp.title}`, note && `কাস্টমারের নোট: ${note}`].filter(Boolean).join("\n");
   const contact = `${name}, ${phone}, ${address}`.slice(0, 200);
   // কাস্টমার: একই মোবাইলে আগে থেকে থাকলে সেটা (ঠিকানা খালি থাকলে ভরে দিই); না থাকলে নতুন কাস্টমার
   const found = cust.rows[0] as { id: number; address: string | null } | undefined;
@@ -194,6 +209,7 @@ export async function POST(req: Request) {
       createdBy: null,
     })
     .returning({ id: saleDrafts.id });
+  if (lp) await db.execute(sql`update web_landing_pages set orders = orders + 1 where id = ${lp.id}`).catch(() => {});
   revalidatePath("/sales/drafts");
   return NextResponse.json(
     { ok: true, id: r.id, subtotal, charge, total, saved: Math.max(0, Math.round(mrpTotal - subtotal)) },

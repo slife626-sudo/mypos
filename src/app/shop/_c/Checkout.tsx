@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 import { readCart, writeCart, type CartLine } from "./cart";
 import { coverStyle } from "./cover";
+import { trackOrder } from "../_lp/pixel";
 
 const tk = (n: number) => `৳ ${Math.round(n).toLocaleString("en-US")}`;
 const FORM_KEY = "shop_ck_v1";
@@ -120,6 +121,8 @@ export function Checkout({ base, cfg }: { base: string; cfg: Cfg }) {
       } catch {
         /* কিছু না */
       }
+      // ল্যান্ডিং পেইজ থেকে এসে থাকলে তবেই Facebook Pixel চালু থাকে
+      trackOrder(j.id, l, Number(j.subtotal) || sub);
       writeCart([]);
       setDone({ id: j.id, total: j.total, charge: j.charge, name: f.name, phone: f.phone, pay: f.pay === "bkash" ? "বিকাশ/নগদ" : "ক্যাশ অন ডেলিভারি" });
       window.scrollTo({ top: 0, behavior: "smooth" });

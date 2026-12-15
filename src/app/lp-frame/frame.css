@@ -1,0 +1,24 @@
+/* ক্যানভাসে বাছাই, টানা আর যোগ করার চিহ্ন — ওয়েবসাইটে এগুলো নেই */
+body{background:#fff!important}
+.lp-edit{min-height:100vh}
+.lp-edit .lp-an{animation:none}
+.lp-edit [data-e],.lp-edit [data-s],.lp-edit [data-c]{cursor:default}
+.lp-edit [data-e]:hover{outline:1.5px dashed #0d6efd;outline-offset:2px}
+.lp-edit .hide-d,.lp-edit .hide-m{display:flex}
+.lp-edit .lp-sec.hide-m,.lp-edit .lp-sec.hide-d{opacity:.45}
+.lp-edit .lp-el.hide-m,.lp-edit .lp-el.hide-d{display:block;opacity:.45}
+.lp-edit .lp-empty,.lp-edit .lp-hole{border:1.5px dashed color-mix(in srgb,currentColor 45%,transparent);border-radius:8px;padding:20px 12px;text-align:center;font-size:14px;opacity:.75;width:100%}
+.lp-edit .lp-bar{pointer-events:none}
+.lpx{position:absolute;z-index:80;pointer-events:none;font-family:var(--font-bengali),sans-serif}
+.lpx-box{border:2px solid #0d6efd;border-radius:3px}
+.lpx-box.c{border-style:dashed;border-color:#7c3aed}
+.lpx-box.s{border-color:#0f766e}
+.lpx-bar{pointer-events:auto;display:flex;align-items:center;background:#0d6efd;color:#fff;border-radius:6px;overflow:hidden;font-size:13px;line-height:1;box-shadow:0 4px 14px rgb(0 0 0/.25);white-space:nowrap}
+.lpx-bar.c{background:#7c3aed}.lpx-bar.s{background:#0f766e}
+.lpx-bar button,.lpx-bar .grip{border:0;background:none;color:inherit;padding:8px 9px;display:grid;place-items:center;font-size:14px;min-width:30px}
+.lpx-bar button:hover{background:rgb(255 255 255/.2)}
+.lpx-bar .grip{cursor:grab;padding:8px 10px;display:flex;gap:6px;align-items:center;font-size:13px}
+.lpx-line{background:#f97316;border-radius:3px;box-shadow:0 0 0 2px rgb(249 115 22/.25)}
+.lpx-ta{pointer-events:auto;resize:none;overflow:hidden;border:2px solid #f97316;border-radius:4px;background:#fff;color:#111;padding:0;margin:0;outline:none}
+.lpx-blank{display:grid;place-items:center;min-height:100vh;text-align:center;padding:24px;color:#64748b;font-family:var(--font-bengali),sans-serif;line-height:1.8}
+.lpx-blank b{display:block;font-size:20px;color:#1e293b}

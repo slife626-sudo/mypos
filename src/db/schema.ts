@@ -265,6 +265,30 @@ export const webSectionItems = pgTable("web_section_items", {
   sortOrder: integer("sort_order").default(0).notNull(),
 });
 
+/** sql/landing-pages.sql — ল্যান্ডিং পেইজ জেনারেটর (গঠন: lib/landing-shared.ts) */
+export const webLandingPages = pgTable("web_landing_pages", {
+  id: serial("id").primaryKey(),
+  title: varchar("title", { length: 150 }).notNull(),
+  slug: varchar("slug", { length: 120 }).notNull().unique("web_landing_pages_slug_key"),
+  draft: jsonb("draft").notNull(),
+  live: jsonb("live"),
+  active: boolean("active").default(true).notNull(),
+  rev: integer("rev").default(1).notNull(),
+  views: integer("views").default(0).notNull(),
+  orders: integer("orders").default(0).notNull(),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+  ...timestamps(),
+});
+
+/** sql/landing-pages.sql — "আমার লেআউট": নিজের বানানো সেকশন / পুরো পেইজ */
+export const webLandingLayouts = pgTable("web_landing_layouts", {
+  id: serial("id").primaryKey(),
+  name: varchar("name", { length: 120 }).notNull(),
+  kind: varchar("kind", { length: 10 }).default("section").notNull(),
+  data: jsonb("data").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const authors = pgTable(
   "authors",
   {

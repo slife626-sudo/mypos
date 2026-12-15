@@ -150,6 +150,12 @@ export function SiteEditor({ site, pages, action, shopUrl }: { site: SiteSetting
       </fieldset>
 
       <fieldset className="card grid gap-3">
+        <legend className="px-1 text-sm font-semibold">Facebook বিজ্ঞাপন</legend>
+        {T({ k: "fbPixel", label: "Facebook Pixel ID (খালি = বন্ধ)", ph: "123456789012345" })}
+        <p className="-mt-2 text-xs text-gray-500">Meta Events Manager → আপনার Pixel (Dataset) → Settings থেকে ID-টা কপি করুন। সব ল্যান্ডিং পেইজে চলবে; চাইলে বিল্ডারের &quot;পেইজ&quot; ট্যাবে কোনো পেইজে আলাদা ID দেওয়া যায়।</p>
+      </fieldset>
+
+      <fieldset className="card grid gap-3">
         <legend className="px-1 text-sm font-semibold">ফুটার</legend>
         <div>
           <label className="label">ফুটারের লেখা (খালি থাকলে এক লাইনের পরিচয়)</label>

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { requirePerm } from "@/lib/auth";
+import { pixelId } from "@/lib/landing-shared";
 import { DEFAULT_SITE, type SitePage, type SiteSettings } from "@/lib/shop";
 
 type State = { error?: string } | null;
@@ -42,6 +43,8 @@ export async function saveSite(_prev: State, fd: FormData): Promise<State> {
     .slice(0, 12)
     .map(([n, c]) => ({ name: n.slice(0, 80), charge: Math.max(0, Math.round(Number(String(c ?? "").replace(/[^\d.]/g, "")) || 0)) }));
   if (!shipZones.length) return { error: "অন্তত একটা ডেলিভারি এলাকা লিখুন (যেমন: রাজশাহী সিটির ভেতরে | 60)" };
+  const fbPixel = pixelId(p.fbPixel);
+  if (fbPixel === null) return { error: "Facebook Pixel ID শুধু সংখ্যা হবে (সাধারণত ১৫-১৬ অঙ্ক) — পুরো কোড নয়" };
   const site: SiteSettings = {
     name,
     shortName: s(p.shortName, 60) || name,
@@ -66,6 +69,7 @@ export async function saveSite(_prev: State, fd: FormData): Promise<State> {
       .slice(0, 3)
       .map((x) => ({ icon: String(x?.icon ?? "").replace(/[^a-z0-9-]/g, "").slice(0, 40) || "check2-circle", top: s(x?.top, 60), title: s(x?.title, 60) }))
       .filter((x) => x.title),
+    fbPixel,
   };
   const pagesIn = Array.isArray(p.pages) ? (p.pages as Record<string, unknown>[]) : [];
   const pages: SitePage[] = [];
