@@ -406,17 +406,24 @@ export const getPages = unstable_cache(
   { revalidate: 300, tags: ["shop-site"] },
 );
 
-/** প্রতিটা ক্যাটাগরিতে অনলাইনে দেখানো বই কয়টা (নিজের সরাসরি; সাবসহ যোগ পাতায় হয়) — ৫ মিনিট ক্যাশ */
+/**
+ * প্রতিটা ক্যাটাগরিতে অনলাইনে দেখানো বই কয়টা — সাব-ক্যাটাগরিসহ, মূল ও অতিরিক্ত দুই ক্যাটাগরি ধরে, একই বই একবার।
+ * [0] = মোট কয়টা বই। ৫ মিনিট ক্যাশ
+ */
 export const shopCatCounts = unstable_cache(
   async (): Promise<Record<number, number>> => {
     const r = await db.execute(sql`
-      select i.category_id as id, count(*)::int as n from items i
-      where i.active and i.is_ecommerce and i.category_id is not null and ${NOT_ALL_CLOSED} group by i.category_id`);
+      with recursive s(root, id) as (select id, id from item_categories union select s.root, k.id from item_categories k join s on k.parent_id = s.id),
+      it as (select i.id, i.category_id from items i where i.active and i.is_ecommerce and ${NOT_ALL_CLOSED}),
+      ic as (select id as item_id, category_id as cid from it where category_id is not null
+             union select it.id, e.category_id from it join item_extra_categories e on e.item_id = it.id)
+      select s.root as id, count(distinct ic.item_id)::int as n from ic join s on s.id = ic.cid group by s.root
+      union all select 0, count(distinct item_id)::int from ic`);
     const out: Record<number, number> = {};
     for (const x of r.rows as { id: number; n: number }[]) out[Number(x.id)] = Number(x.n);
     return out;
   },
-  ["shop-cat-counts"],
+  ["shop-cat-counts-v2"],
   { revalidate: 300, tags: ["shop-catalog"] },
 );
 

@@ -7,17 +7,10 @@ export const metadata: Metadata = { title: "সব বিষয়" };
 
 /** সব বিষয়: মূল ভাগ → তার ক্যাটাগরিগুলো কার্ডে → কার্ডের ভেতরে সাব-ক্যাটাগরি; বইয়ের সংখ্যাসহ, খোঁজা যায় */
 export default async function CategoriesPage() {
-  const [idx, base, direct] = await Promise.all([catIndex(), shopBase(), shopCatCounts()]);
-  const memo = new Map<number, number>();
-  const total = (id: number): number => {
-    if (memo.has(id)) return memo.get(id)!;
-    const v = (direct[id] ?? 0) + idx.kids(id).reduce((a, k) => a + total(k.id), 0);
-    memo.set(id, v);
-    return v;
-  };
+  const [idx, base, counts] = await Promise.all([catIndex(), shopBase(), shopCatCounts()]);
   const node = (id: number) => {
     const c = idx.byId.get(id)!;
-    return { id: c.id, name: c.name, slug: c.slug, image: c.image, count: total(c.id) };
+    return { id: c.id, name: c.name, slug: c.slug, image: c.image, count: counts[c.id] ?? 0 };
   };
   const groups: CbGroup[] = idx.kids(null).map((g) => ({
     ...node(g.id),
@@ -27,7 +20,7 @@ export default async function CategoriesPage() {
       subs: idx.kids(c.id).map((s) => ({ ...node(s.id), more: idx.kids(s.id).length })),
     })),
   }));
-  const allBooks = groups.reduce((a, g) => a + g.count, 0);
+  const allBooks = counts[0] ?? 0;
   const allCats = idx.cats.length;
   return (
     <>

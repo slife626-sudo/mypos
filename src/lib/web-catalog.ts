@@ -253,7 +253,7 @@ export type FacetOpt = { value: string; label: string; count: number };
 /**
  * ফিল্টারের সংখ্যা: প্রতিটা ঘরের জন্য বাকি সব ফিল্টার রেখে নিজেরটা বাদ দিয়ে গোনা
  * (তাই একটা লেখক টিক দিলেও অন্য লেখকেরা তালিকায় থাকে)।
- * subOf: এই ক্যাটাগরির সরাসরি সাব-ক্যাটাগরি অনুযায়ী গোনা; না দিলে বইয়ের মূল ক্যাটাগরি অনুযায়ী।
+ * subOf: এই ক্যাটাগরির সরাসরি সাব-ক্যাটাগরি অনুযায়ী গোনা; না দিলে বইয়ের সবচেয়ে ভেতরের ক্যাটাগরি অনুযায়ী (মূল + অতিরিক্ত)।
  */
 export async function webFacets(
   o: ItemQuery,
@@ -265,15 +265,29 @@ export async function webFacets(
   const jobs: Promise<void>[] = [];
   if (opts.categories) {
     const f = itemFilter({ ...o, categoryIds: [] });
-    const catExpr = opts.subOf
-      ? sql`(select t.id from item_categories t where t.parent_id = ${opts.subOf} and (i.category_id in ${sql`(with recursive s(id) as (select t.id union all select c.id from item_categories c join s on c.parent_id = s.id) select id from s)`}) limit 1)`
-      : sql`i.category_id`;
+    // বইয়ের সব ক্যাটাগরি = মূল + অতিরিক্ত (ওয়েবসাইটে দেখায় এমন)
+    const cte = sql`it as (select i.id, i.category_id from ${f.from} where ${f.where}),
+      ic as (select distinct m.item_id, m.cid
+             from (select id as item_id, category_id as cid from it union all
+                   select it.id, e.category_id from it join item_extra_categories e on e.item_id = it.id) m
+             join item_categories mc on mc.id = m.cid where mc.active and mc.show_on_web)`;
     jobs.push(
       db
         .execute(
-          sql`select x.cid::text as value, coalesce(c.name_bn, c.name) as label, x.n as count
-              from (select ${catExpr} as cid, count(*)::int as n from ${f.from} where ${f.where} group by 1) x
-              join item_categories c on c.id = x.cid where c.active and c.show_on_web order by x.n desc, label limit 60`,
+          opts.subOf
+            ? // প্রতিটা সরাসরি সাব-ক্যাটাগরি: তার ভেতরের যেকোনো স্তরে থাকা বই
+              sql`with recursive s(root, id) as (select t.id, t.id from item_categories t where t.parent_id = ${opts.subOf}
+                    union select s.root, k.id from item_categories k join s on k.parent_id = s.id), ${cte}
+                  select c.id::text as value, coalesce(c.name_bn, c.name) as label, count(distinct ic.item_id)::int as count
+                  from ic join s on s.id = ic.cid join item_categories c on c.id = s.root
+                  where c.active and c.show_on_web group by c.id, c.name_bn, c.name order by count desc, label limit 60`
+            : // একই বইয়ে উপরের আর ভেতরের দুটোই থাকলে শুধু ভেতরেরটা (যেমন "বই" + "অনূদিত হাদীস" → অনূদিত হাদীস)
+              sql`with recursive up(id, anc) as (select id, parent_id from item_categories where parent_id is not null
+                    union select up.id, p.parent_id from up join item_categories p on p.id = up.anc where p.parent_id is not null), ${cte}
+                  select c.id::text as value, coalesce(c.name_bn, c.name) as label, count(*)::int as count
+                  from ic join item_categories c on c.id = ic.cid
+                  where not exists (select 1 from ic d join up on up.id = d.cid and up.anc = ic.cid where d.item_id = ic.item_id)
+                  group by c.id, c.name_bn, c.name order by count desc, label limit 60`,
         )
         .then((r) => void (out.categories = conv(r))),
     );
