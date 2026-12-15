@@ -6,6 +6,7 @@ import { ConfirmButton } from "@/components/ConfirmButton";
 import { requirePerm } from "@/lib/auth";
 import { deleteCampaign, saveCampaign } from "../../campaign-actions";
 import { CampaignEditor } from "../CampaignEditor";
+import { campBooks } from "../books";
 import { campaignFormOptions } from "../opts";
 
 export const metadata = { title: "Edit campaign" };
@@ -17,11 +18,11 @@ export default async function EditCampaign({ params }: { params: Promise<{ id: s
   const canDel = me.perms.has("item-categories.delete");
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) notFound();
-  const [r, codes, sec, o] = await Promise.all([
+  const [r, li, sec, o] = await Promise.all([
     db.execute(sql`select *, discount_pct::float as pct,
       to_char(starts_at at time zone 'Asia/Dhaka', ${sql.raw(local)}) as s_at, to_char(ends_at at time zone 'Asia/Dhaka', ${sql.raw(local)}) as e_at
       from web_campaigns where id = ${id}`),
-    db.execute(sql`select i.sku, ci.discount_pct::float as pct from web_campaign_items ci join items i on i.id = ci.item_id where ci.campaign_id = ${id} order by ci.sort_order, i.id`),
+    db.execute(sql`select item_id as id, discount_pct::float as pct from web_campaign_items where campaign_id = ${id} order by sort_order, item_id`),
     db.execute(sql`select 1 from web_sections where source = 'campaign' and (settings ->> 'campaignId')::int = ${id} limit 1`),
     campaignFormOptions(),
   ]);
@@ -44,6 +45,8 @@ export default async function EditCampaign({ params }: { params: Promise<{ id: s
   };
   const c = r.rows[0] as C | undefined;
   if (!c) notFound();
+  const rows = li.rows as { id: number; pct: number | null }[];
+  const books = new Map((rows.length ? await campBooks(sql`i.id in (select item_id from web_campaign_items where campaign_id = ${id})`, sql`i.id`, 1000) : []).map((b) => [b.id, b]));
   return (
     <div className="max-w-4xl space-y-3">
       <Link href="/categories/campaigns" className="text-sm text-brand hover:underline">
@@ -66,7 +69,10 @@ export default async function EditCampaign({ params }: { params: Promise<{ id: s
           discountPct: c.pct ? String(c.pct) : "",
           scope: c.scope,
           scopeId: c.scope_id ? String(c.scope_id) : "",
-          codes: (codes.rows as { sku: string; pct: number | null }[]).map((x) => (x.pct !== null ? `${x.sku} | ${x.pct}` : x.sku)).join("\n"),
+          lines: rows.flatMap((x) => {
+            const book = books.get(Number(x.id));
+            return book ? [{ book, pct: x.pct === null ? "" : String(x.pct) }] : [];
+          }),
           imageUrl: c.image_url ?? "",
           bannerUrl: c.banner_url ?? "",
           startsAt: c.s_at ?? "",

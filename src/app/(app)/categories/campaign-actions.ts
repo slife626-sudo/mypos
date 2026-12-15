@@ -25,7 +25,7 @@ function bust() {
   revalidateTag("shop-catalog");
 }
 
-/** ক্যাম্পেইন সেভ: তথ্য, বই (কোড | %), হোমপেইজের সারি */
+/** ক্যাম্পেইন সেভ: তথ্য, বই ও তার ছাড়, হোমপেইজের সারি */
 export async function saveCampaign(id: number | null, _prev: State, fd: FormData): Promise<State> {
   await requirePerm(`item-categories.${id ? "edit" : "create"}`);
   let p: Record<string, unknown>;
@@ -47,32 +47,19 @@ export async function saveCampaign(id: number | null, _prev: State, fd: FormData
   if (startsAt && endsAt && endsAt <= startsAt) return { error: "শেষের সময় শুরুর পরে হতে হবে" };
   const color = /^#[0-9a-f]{6}$/i.test(String(p.color ?? "")) ? String(p.color) : "#dc3545";
 
-  // বই: প্রতি লাইনে "কোড" বা "কোড | ছাড়%"
-  const rows = String(p.codes ?? "")
-    .split("\n")
-    .map((ln) => ln.split("|").map((x) => x.trim()))
-    .filter(([c]) => c)
-    .slice(0, 500);
-  const codes = [...new Set(rows.map(([c]) => c))];
-  let lines: { itemId: number; pct: number | null }[] = [];
-  if (codes.length) {
-    const r = await db.execute(sql`
-      select distinct on (c.code) c.code, i.id from (values ${sql.join(codes.map((c) => sql`(${c}::text)`), sql`, `)}) as c(code)
-      join items i on i.sku = c.code or i.barcode = c.code or i.legacy_code = c.code
-         or exists (select 1 from item_variants v where v.item_id = i.id and v.barcode = c.code)
-      order by c.code, i.id`);
-    const by = new Map((r.rows as { code: string; id: number }[]).map((x) => [x.code, Number(x.id)]));
-    const miss = codes.filter((c) => !by.has(c));
-    if (miss.length) return { error: `এই কোডগুলো পাওয়া যায়নি: ${miss.slice(0, 10).join(", ")}` };
-    const seen = new Set<number>();
-    for (const [c, d] of rows) {
-      const itemId = by.get(c)!;
-      if (seen.has(itemId)) continue;
-      seen.add(itemId);
-      lines.push({ itemId, pct: d ? pct(d) : null });
-    }
+  // বই: [{ id, pct }] — pct খালি = ক্যাম্পেইনের সাধারণ ছাড়; যে ক্রমে আসে সেই ক্রমেই সাজানো
+  const want = new Map<number, number | null>();
+  for (const x of Array.isArray(p.lines) ? (p.lines as { id?: unknown; pct?: unknown }[]).slice(0, 500) : []) {
+    const itemId = Number(x?.id);
+    if (Number.isInteger(itemId) && itemId > 0 && !want.has(itemId)) want.set(itemId, String(x?.pct ?? "").trim() === "" ? null : pct(x.pct));
   }
-  if (scope === "items" && !lines.length) return { error: "ক্যাম্পেইনে অন্তত একটা বইয়ের কোড দিন (বা উপরে ক্যাটাগরি/প্রকাশনী/লেখক বাছুন)" };
+  let lines: { itemId: number; pct: number | null }[] = [];
+  if (want.size) {
+    const r = await db.execute(sql`select id from items where id in (${sql.join([...want.keys()].map((x) => sql`${x}`), sql`, `)})`);
+    const ok = new Set((r.rows as { id: number }[]).map((x) => Number(x.id)));
+    lines = [...want].filter(([itemId]) => ok.has(itemId)).map(([itemId, d]) => ({ itemId, pct: d }));
+  }
+  if (scope === "items" && !lines.length) return { error: "ক্যাম্পেইনে অন্তত একটা বই যোগ করুন (বা উপরে ক্যাটাগরি/প্রকাশনী/লেখক বাছুন)" };
   if (kind !== "freeship" && !disc && !lines.some((l) => l.pct)) return { error: "ছাড় কত % দেবেন লিখুন (ফ্রি শিপিং ছাড়া)" };
   if (scope === "all") lines = [];
 

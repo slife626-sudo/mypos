@@ -29,7 +29,7 @@ export default async function NewCampaign() {
           discountPct: "",
           scope: "items",
           scopeId: "",
-          codes: "",
+          lines: [],
           imageUrl: "",
           bannerUrl: "",
           startsAt: "",

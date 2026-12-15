@@ -4,6 +4,7 @@ import Link from "next/link";
 import { type RefObject, useActionState, useRef, useState } from "react";
 import { upload } from "@vercel/blob/client";
 import { SearchSelect, type SelOpt } from "@/components/SearchSelect";
+import { BookPicker, type CampLine } from "./BookPicker";
 
 type State = { error?: string } | null;
 export type CampaignValues = {
@@ -17,7 +18,7 @@ export type CampaignValues = {
   discountPct: string;
   scope: string;
   scopeId: string;
-  codes: string;
+  lines: CampLine[];
   imageUrl: string;
   bannerUrl: string;
   startsAt: string;
@@ -125,11 +126,10 @@ export function CampaignEditor({
   );
 
   const scopeOpts = v.scope === "category" ? cats : v.scope === "publisher" ? pubs : v.scope === "author" ? authors : [];
-  const codeCount = v.codes.split("\n").filter((x) => x.trim()).length;
 
   return (
     <form action={formAction} className="card max-w-4xl space-y-4">
-      <input type="hidden" name="payload" value={JSON.stringify(v)} />
+      <input type="hidden" name="payload" value={JSON.stringify({ ...v, lines: v.lines.map((l) => ({ id: l.book.id, pct: l.pct })) })} />
       {state?.error && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{state.error}</p>}
       {upErr && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{upErr}</p>}
 
@@ -151,7 +151,7 @@ export function CampaignEditor({
         </div>
       </div>
 
-      <fieldset className="rounded-lg border p-3">
+      <fieldset className="rounded-lg border border-gray-200 p-4">
         <legend className="px-1 text-sm font-semibold">ধরন</legend>
         <div className="grid gap-2 md:grid-cols-3">
           {KINDS.map((k) => (
@@ -166,7 +166,7 @@ export function CampaignEditor({
         </div>
       </fieldset>
 
-      <fieldset className="grid gap-3 rounded-lg border p-3 md:grid-cols-2">
+      <fieldset className="grid gap-3 rounded-lg border border-gray-200 p-4 md:grid-cols-2">
         <legend className="px-1 text-sm font-semibold">কোন বই, কত ছাড়</legend>
         <div>
           <label className="label">কোন বইগুলো</label>
@@ -193,17 +193,13 @@ export function CampaignEditor({
         </div>
         <div />
         {v.scope !== "all" && (
-          <div className="md:col-span-2">
-            <label className="label">
-              {v.scope === "items" ? "বইয়ের কোড / বারকোড *" : "বাড়তি বা আলাদা ছাড়ের বই (ঐচ্ছিক)"} — প্রতি লাইনে একটা; আলাদা ছাড় দিতে: কোড | % {codeCount > 0 && <b className="text-brand">({codeCount}টা)</b>}
-            </label>
-            <textarea value={v.codes} onChange={(e) => set({ codes: e.target.value })} rows={6} className="input w-full font-mono text-sm" placeholder={"MYB4020\nMYB2983 | 45\n9789849..."} />
-            <p className="mt-1 text-xs text-gray-500">যে ক্রমে লিখবেন, ওয়েবসাইটে সেভাবেই সাজানো থাকবে। % না দিলে উপরের ছাড়।</p>
+          <div className="border-t border-gray-200 pt-3 md:col-span-2">
+            <BookPicker lines={v.lines} onChange={(lines) => set({ lines })} pct={v.discountPct} optional={v.scope !== "items"} />
           </div>
         )}
       </fieldset>
 
-      <fieldset className="grid gap-3 rounded-lg border p-3 md:grid-cols-2">
+      <fieldset className="grid gap-3 rounded-lg border border-gray-200 p-4 md:grid-cols-2">
         <legend className="px-1 text-sm font-semibold">সময়</legend>
         <div>
           <label className="label">শুরু (খালি = এখনই)</label>
@@ -216,7 +212,7 @@ export function CampaignEditor({
         </div>
       </fieldset>
 
-      <fieldset className="grid gap-3 rounded-lg border p-3 md:grid-cols-2">
+      <fieldset className="grid gap-3 rounded-lg border border-gray-200 p-4 md:grid-cols-2">
         <legend className="px-1 text-sm font-semibold">দেখতে কেমন</legend>
         <div>
           <label className="label">কার্ডের লেবেল (খালি = {KINDS.find((k) => k.v === v.kind)?.t})</label>
@@ -243,7 +239,7 @@ export function CampaignEditor({
         {img("bannerUrl", "চওড়া ব্যানার (ক্যাম্পেইন পাতার উপরে, ঐচ্ছিক)", "যেমন ১৬০০×৪০০। না দিলে রঙিন হেডার দেখাবে।", banRef, "h-20 w-full")}
       </fieldset>
 
-      <div className="flex flex-wrap items-center gap-4 border-t pt-3">
+      <div className="flex flex-wrap items-center gap-4 border-t border-gray-200 pt-4">
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={v.active} onChange={(e) => set({ active: e.target.checked })} className="h-4 w-4" /> সক্রিয়
         </label>
