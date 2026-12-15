@@ -33,7 +33,9 @@ export default async function ResourceList({ params, searchParams }: Props) {
     redirect(`/contacts?type=${res.key === "customers" ? "customer" : "supplier"}${sp0.ok ? `&ok=${sp0.ok}` : ""}`);
   }
   const user = await requirePerm(`${res.key}.view`);
+  const canAdd = user.perms.has(`${res.key}.create`);
   const canEdit = user.perms.has(`${res.key}.edit`);
+  const canDel = user.perms.has(`${res.key}.delete`);
   const { lang, t } = await getT();
 
   const sp = await searchParams;
@@ -73,7 +75,7 @@ export default async function ResourceList({ params, searchParams }: Props) {
           <input name="q" defaultValue={q} placeholder={t("search")} className="input w-56" />
           <button className="btn-outline">{t("search")}</button>
         </form>
-        {canEdit && (
+        {canAdd && (
           <Link href={`/m/${res.key}/new`} className="btn-primary">
             + {t("add")}
           </Link>
@@ -92,7 +94,7 @@ export default async function ResourceList({ params, searchParams }: Props) {
                   {tr(f.label, lang)}
                 </th>
               ))}
-              {canEdit && <th />}
+              {(canEdit || canDel) && <th />}
             </tr>
           </thead>
           <tbody>
@@ -111,16 +113,20 @@ export default async function ResourceList({ params, searchParams }: Props) {
                     {cell(f, r[f.name])}
                   </td>
                 ))}
-                {canEdit && (
+                {(canEdit || canDel) && (
                   <td className="text-right whitespace-nowrap">
-                    <Link href={`/m/${res.key}/${r.id}`} className="text-brand hover:underline">
-                      ✏️ {t("edit")}
-                    </Link>
-                    <form action={deleteResource.bind(null, res.key, Number(r.id))} className="ml-3 inline">
-                      <ConfirmButton message={t("confirmDelete")} className="text-red-600 hover:underline">
-                        🗑 {t("delete")}
-                      </ConfirmButton>
-                    </form>
+                    {canEdit && (
+                      <Link href={`/m/${res.key}/${r.id}`} className="text-brand hover:underline">
+                        ✏️ {t("edit")}
+                      </Link>
+                    )}
+                    {canDel && (
+                      <form action={deleteResource.bind(null, res.key, Number(r.id))} className="ml-3 inline">
+                        <ConfirmButton message={t("confirmDelete")} className="text-red-600 hover:underline">
+                          🗑 {t("delete")}
+                        </ConfirmButton>
+                      </form>
+                    )}
                   </td>
                 )}
               </tr>

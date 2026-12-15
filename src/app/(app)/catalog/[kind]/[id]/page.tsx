@@ -19,6 +19,7 @@ export default async function EditCat({ params, searchParams }: { params: Promis
   if (!isCatKind(kind) || !Number.isInteger(id) || id <= 0) notFound();
   const user = await requirePerm(`${kind}.view`);
   const canEdit = user.perms.has(`${kind}.edit`);
+  const canDel = user.perms.has(`${kind}.delete`);
   const { lang } = await getT();
   const bn = lang === "bn";
   const C = CAT[kind];
@@ -40,7 +41,7 @@ export default async function EditCat({ params, searchParams }: { params: Promis
         coalesce((select sum(m.qty) from stock_movements m where m.item_id = i.id), 0)::float as stock
       from items i where i.${sql.raw(col)} = ${id} ${isA ? sql`or i.translator_id = ${id} or i.editor_id = ${id}` : sql``}
       order by i.name limit 12`),
-    canEdit
+    canDel
       ? db.execute(sql`select id, case when coalesce(name_bn, '') <> '' and name_bn <> name then name_bn || ' (' || name || ')' else name end as name
           from ${sql.raw(kind)} where id <> ${id} and active order by 2`)
       : Promise.resolve({ rows: [] }),
@@ -151,7 +152,7 @@ export default async function EditCat({ params, searchParams }: { params: Promis
             )}
           </div>
 
-          {canEdit && others.length > 0 && (
+          {canDel && others.length > 0 && (
             <div className="card space-y-2 border-amber-200 bg-amber-50/50 p-4 text-sm">
               <b>⇢ {bn ? "অন্যটার সাথে মিলিয়ে দিন (ডুপ্লিকেট)" : "Merge into another (duplicate)"}</b>
               <p className="text-xs text-gray-600">
@@ -163,7 +164,7 @@ export default async function EditCat({ params, searchParams }: { params: Promis
             </div>
           )}
 
-          {canEdit && (
+          {canDel && (
             <div className="card space-y-2 p-4 text-sm">
               <b>🗑 {bn ? "মুছে ফেলা" : "Delete"}</b>
               {total === 0 ? (

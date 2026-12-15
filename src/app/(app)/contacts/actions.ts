@@ -50,8 +50,11 @@ export async function saveContact(input: ContactInput, quick = false): Promise<C
   const wantCust = input.isCustomer || custId != null; // পুরনো ভূমিকা মুছে ফেলা হয় না
   const wantSupp = input.isSupplier || suppId != null;
   if (!wantCust && !wantSupp) return { ok: false, error: "কাস্টমার বা সাপ্লায়ার — অন্তত একটা টিক দিন" };
-  if (wantCust && !user.perms.has("customers.edit")) return { ok: false, error: "কাস্টমার যোগ/এডিটের অনুমতি নেই" };
-  if (wantSupp && !user.perms.has("suppliers.edit")) return { ok: false, error: "সাপ্লায়ার যোগ/এডিটের অনুমতি নেই" };
+  // নতুন হলে "নতুন যোগ", আগে থেকে থাকলে "এডিট" পারমিশন লাগে
+  if (wantCust && !user.perms.has(custId ? "customers.edit" : "customers.create"))
+    return { ok: false, error: custId ? "কাস্টমার এডিটের অনুমতি নেই" : "নতুন কাস্টমার যোগের অনুমতি নেই" };
+  if (wantSupp && !user.perms.has(suppId ? "suppliers.edit" : "suppliers.create"))
+    return { ok: false, error: suppId ? "সাপ্লায়ার এডিটের অনুমতি নেই" : "নতুন সাপ্লায়ার যোগের অনুমতি নেই" };
 
   const custOpening = money(input.custOpening);
   const creditLimit = money(input.creditLimit);

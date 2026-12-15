@@ -15,6 +15,7 @@ const lbl = (list: readonly { v: string; bn: string }[], v: string) => list.find
 export default async function SectionsPage({ searchParams }: { searchParams: Promise<{ ok?: string }> }) {
   const user = await requirePerm("item-categories.view");
   const canEdit = user.perms.has("item-categories.edit");
+  const canAdd = user.perms.has("item-categories.create");
   const sp = await searchParams;
   const res = await db.execute(sql`
     select s.*, coalesce(c.name_bn, c.name) as cat_name,
@@ -48,7 +49,7 @@ export default async function SectionsPage({ searchParams }: { searchParams: Pro
           <h1 className="text-xl font-bold">ওয়েবসাইট সেকশন</h1>
           <p className="text-sm text-gray-500">ওয়েবসাইটের হোমপেইজ ও ক্যাটাগরি পাতায় কোন অংশ (ব্যানার, ক্যাটাগরি গ্রিড, বইয়ের সারি, লেখক…) কোন ক্রমে দেখাবে — এখান থেকে ঠিক হয়।</p>
         </div>
-        {canEdit && (
+        {canAdd && (
           <Link href="/categories/sections/new" className="btn-primary ml-auto">
             ＋ নতুন সেকশন
           </Link>

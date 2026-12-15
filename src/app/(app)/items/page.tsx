@@ -99,6 +99,7 @@ export default async function ItemsManagement({ searchParams }: { searchParams: 
     return `/items${u.size ? "?" + u : ""}`;
   };
   const curStat = sp.stat ?? "";
+  const canAdd = user.perms.has("items.create");
   const canEdit = user.perms.has("items.edit");
 
   const card = ([stat, label, icon, cls]: [string, string, IconName, string]) => (
@@ -129,7 +130,7 @@ export default async function ItemsManagement({ searchParams }: { searchParams: 
         <h2 className="m-0 flex items-center gap-2 text-[1.75rem] font-medium">
           <Icon name="box" /> Items Management
         </h2>
-        {canEdit && (
+        {canAdd && (
           <div className="flex gap-2">
             <Link href="/items/import" className={`${bs.btn} ${bs.light}`}>
               ⇪ Import
@@ -242,14 +243,18 @@ export default async function ItemsManagement({ searchParams }: { searchParams: 
                   <td className="px-2 py-2 text-center"><YN v={d.look_inside} /></td>
                   <td className="px-2 py-2 text-center"><YN v={d.is_ecommerce} /></td>
                   <td className="px-2 py-2 text-center">
-                    {canEdit && (
+                    {(canEdit || canAdd) && (
                       <span className="inline-flex items-center gap-3">
-                        <Link href={href} className="text-[#6c757d] hover:text-[#0d6efd]" title="Edit">
-                          <Icon name="pencil" />
-                        </Link>
-                        <Link href={`/items/new?from=${d.id}`} className="text-[#6c757d] hover:text-[#198754]" title="ডুপ্লিকেট — এই আইটেমের কপি থেকে নতুন আইটেম">
+                        {canEdit && (
+                          <Link href={href} className="text-[#6c757d] hover:text-[#0d6efd]" title="Edit">
+                            <Icon name="pencil" />
+                          </Link>
+                        )}
+                        {canAdd && (
+                          <Link href={`/items/new?from=${d.id}`} className="text-[#6c757d] hover:text-[#198754]" title="ডুপ্লিকেট — এই আইটেমের কপি থেকে নতুন আইটেম">
                           <Icon name="copy" />
                         </Link>
+                        )}
                       </span>
                     )}
                   </td>

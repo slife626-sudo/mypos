@@ -19,7 +19,7 @@ const url = (v: unknown) => {
 /** নতুন / এডিট — ফর্ম থেকে JSON payload */
 export async function saveCat(kind: CatKind, id: number | null, _prev: State, fd: FormData): Promise<State> {
   if (!isCatKind(kind)) return { error: "?" };
-  await requirePerm(`${kind}.edit`);
+  await requirePerm(`${kind}.${id ? "edit" : "create"}`);
   let p: Record<string, unknown>;
   try {
     p = JSON.parse(String(fd.get("payload") ?? "{}"));
@@ -69,7 +69,7 @@ export async function saveCat(kind: CatKind, id: number | null, _prev: State, fd
 /** কোনো বইয়ে ব্যবহার না হলে মুছে ফেলা */
 export async function deleteCat(kind: CatKind, id: number) {
   if (!isCatKind(kind)) redirect("/dashboard");
-  await requirePerm(`${kind}.edit`);
+  await requirePerm(`${kind}.delete`);
   try {
     if (kind === "authors") await db.delete(authors).where(eq(authors.id, id));
     else await db.delete(publications).where(eq(publications.id, id));
@@ -84,7 +84,7 @@ export async function deleteCat(kind: CatKind, id: number) {
 /** মিলিয়ে দেওয়া: এর সব বই target-এর নামে, বিকল্প বানান হিসেবে এই নামটা target-এ যোগ, তারপর এটা মুছে যায় */
 export async function mergeCat(kind: CatKind, id: number, fd: FormData) {
   if (!isCatKind(kind)) redirect("/dashboard");
-  await requirePerm(`${kind}.edit`);
+  await requirePerm(`${kind}.delete`); // মেলালে এটা মুছে যায়
   const target = Number(fd.get("target"));
   if (!Number.isInteger(target) || target <= 0 || target === id) redirect(`/catalog/${kind}/${id}?err=mergeTarget`);
   const T = kind === "authors" ? authors : publications;

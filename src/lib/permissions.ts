@@ -34,20 +34,14 @@ const SPECIAL: FunctionDef[] = [
   { code: "reports.view", module: "report", name: { en: "Reports (ledger, P&L, balance sheet…)", bn: "রিপোর্ট (লেজার, লাভ-ক্ষতি, ব্যালান্স শিট…)" } },
 ];
 
-/** প্রতিটা রিসোর্সের জন্য দুটো ফাংশন: দেখা (.view) আর যোগ/এডিট/ডিলিট (.edit) */
+/** প্রতিটা রিসোর্সের জন্য চারটা আলাদা ফাংশন: দেখা (.view) · নতুন যোগ (.create) · এডিট (.edit) · ডিলিট (.delete) */
 export const FUNCTIONS: FunctionDef[] = [
   ...SPECIAL,
   ...RESOURCES.flatMap((r) => [
-    {
-      code: `${r.key}.view`,
-      module: r.menu,
-      name: { en: `${r.label.en} — view`, bn: `${r.label.bn} — দেখা` },
-    },
-    {
-      code: `${r.key}.edit`,
-      module: r.menu,
-      name: { en: `${r.label.en} — add/edit/delete`, bn: `${r.label.bn} — যোগ/এডিট/ডিলিট` },
-    },
+    { code: `${r.key}.view`, module: r.menu, name: { en: `${r.label.en} — view`, bn: `${r.label.bn} — দেখা` } },
+    { code: `${r.key}.create`, module: r.menu, name: { en: `${r.label.en} — add`, bn: `${r.label.bn} — নতুন যোগ` } },
+    { code: `${r.key}.edit`, module: r.menu, name: { en: `${r.label.en} — edit`, bn: `${r.label.bn} — এডিট` } },
+    { code: `${r.key}.delete`, module: r.menu, name: { en: `${r.label.en} — delete`, bn: `${r.label.bn} — ডিলিট` } },
   ]),
 ];
 

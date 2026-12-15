@@ -45,7 +45,7 @@ async function ensureNames(kind: "author" | "publication" | "category", names: s
  * - আগে ইমপোর্ট হওয়া (একই পুরনো কোড + একই নাম) সারি বাদ — তাই আবার চালালেও ডুপ্লিকেট হয় না
  */
 export async function importItemsChunk(input: { prefix: string; keepBarcode: boolean; rows: ImportRow[] }): Promise<ChunkResult> {
-  await requirePerm("items.edit");
+  await requirePerm("items.create");
   const prefix = clean(input.prefix, 10).replace(/[^A-Za-z0-9-]/g, "").toUpperCase();
   if (!prefix) return { ok: false, error: "কোডের প্রিফিক্স দিন (যেমন MYB)" };
   const raw = Array.isArray(input.rows) ? input.rows.slice(0, 500) : [];

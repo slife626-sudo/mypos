@@ -20,7 +20,7 @@ export default async function NewResource({
   if (res.key === "items") redirect("/items/new"); // আইটেমের নিজস্ব পেইজ
   if (res.key === "item-categories") redirect("/categories/new");
   if (res.key === "customers" || res.key === "suppliers") redirect(`/contacts/new?type=${res.key === "customers" ? "customer" : "supplier"}`);
-  await requirePerm(`${res.key}.edit`);
+  await requirePerm(`${res.key}.create`);
   const { lang, t } = await getT();
   const sp = await searchParams;
 

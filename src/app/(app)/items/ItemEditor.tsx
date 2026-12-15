@@ -157,6 +157,7 @@ export function ItemEditor({
   options,
   save,
   remove,
+  canDelete = true,
   shopUrl = "",
   copiedFrom,
 }: {
@@ -168,6 +169,8 @@ export function ItemEditor({
   copiedFrom?: { id: number; name: string };
   save: (prev: SaveResult, fd: FormData) => Promise<SaveResult>;
   remove: (id: number) => Promise<{ deleted: boolean; archived: boolean }>;
+  /** ডিলিটের পারমিশন না থাকলে মোছার বাটন লুকানো */
+  canDelete?: boolean;
 }) {
   const router = useRouter();
   const [f, setF] = useState<ItemFormData>(initial);
@@ -394,7 +397,7 @@ export function ItemEditor({
             <kbd className="rounded bg-[#212529] px-[.3rem] py-[.12rem] text-[.62rem] text-white">Ctrl</kbd>+
             <kbd className="rounded bg-[#212529] px-[.3rem] py-[.12rem] text-[.62rem] text-white">S</kbd> saves
           </span>
-          {!isNew && (
+          {!isNew && canDelete && (
             <button type="button" onClick={onDelete} className={`${bs.btn} ${bs.outDanger}`} title="Delete item">
               <Icon name="trash" />
             </button>

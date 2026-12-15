@@ -11,11 +11,11 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 }
 
 export default async function EditItem({ params }: { params: Promise<{ id: string }> }) {
-  await requirePerm("items.edit");
+  const me = await requirePerm("items.edit");
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) notFound();
   const [item, options] = await Promise.all([loadItem(id), loadOptions()]);
   if (!item) notFound();
   const shopHost = (process.env.SHOP_HOSTS ?? "").split(",")[0]?.trim();
-  return <ItemEditor initial={item} options={options} save={saveItem} remove={deleteItem} shopUrl={shopHost ? `https://${shopHost}` : ""} />;
+  return <ItemEditor initial={item} options={options} save={saveItem} remove={deleteItem} canDelete={me.perms.has("items.delete")} shopUrl={shopHost ? `https://${shopHost}` : ""} />;
 }

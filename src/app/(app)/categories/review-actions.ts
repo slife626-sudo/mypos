@@ -13,7 +13,7 @@ export async function setReviewStatus(id: number, status: "approved" | "hidden" 
 }
 
 export async function deleteReview(id: number) {
-  await requirePerm("item-categories.edit");
+  await requirePerm("item-categories.delete");
   await db.execute(sql`delete from product_reviews where id = ${id}`);
   revalidatePath("/categories/reviews");
 }

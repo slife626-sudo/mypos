@@ -15,6 +15,7 @@ const SCOPE: Record<string, string> = { items: "বাছাই করা বই
 export default async function CampaignsPage({ searchParams }: { searchParams: Promise<{ ok?: string }> }) {
   const user = await requirePerm("item-categories.view");
   const canEdit = user.perms.has("item-categories.edit");
+  const canAdd = user.perms.has("item-categories.create");
   const sp = await searchParams;
   let rows: R[] = [];
   let missing = false;
@@ -60,7 +61,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
           <h1 className="text-xl font-bold">ক্যাম্পেইন / অফার</h1>
           <p className="text-sm text-gray-500">ফ্ল্যাশ সেল, ফ্রি শিপিং, প্রকাশনী/লেখক/বিষয়ভিত্তিক ছাড় — সময় শেষ হলে নিজে থেকেই উঠে যায়। ছাড় শুধু ওয়েবসাইটে।</p>
         </div>
-        {canEdit && !missing && (
+        {canAdd && !missing && (
           <Link href="/categories/campaigns/new" className="btn-primary ml-auto">
             ＋ নতুন ক্যাম্পেইন
           </Link>
@@ -72,7 +73,7 @@ export default async function CampaignsPage({ searchParams }: { searchParams: Pr
       {!missing && rows.length === 0 && (
         <div className="card py-10 text-center text-gray-500">
           এখনো কোনো ক্যাম্পেইন নেই।{" "}
-          {canEdit && (
+          {canAdd && (
             <Link href="/categories/campaigns/new" className="text-brand underline">
               প্রথমটা বানান
             </Link>

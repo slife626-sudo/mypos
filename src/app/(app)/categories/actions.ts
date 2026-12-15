@@ -15,7 +15,7 @@ const s = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max) || n
 
 /** নতুন / এডিট — ফর্ম থেকে JSON payload */
 export async function saveCategory(id: number | null, _prev: State, fd: FormData): Promise<State> {
-  await requirePerm("item-categories.edit");
+  await requirePerm(`item-categories.${id ? "edit" : "create"}`);
   let p: Record<string, unknown>;
   try {
     p = JSON.parse(String(fd.get("payload") ?? "{}"));
@@ -82,7 +82,7 @@ export async function saveCategory(id: number | null, _prev: State, fd: FormData
 
 /** মোছা — সাব-ক্যাটাগরি বা বই থাকলে নয় */
 export async function deleteCategory(id: number) {
-  await requirePerm("item-categories.edit");
+  await requirePerm("item-categories.delete");
   const [kids, used] = await Promise.all([
     db.select({ id: itemCategories.id }).from(itemCategories).where(eq(itemCategories.parentId, id)).limit(1),
     db.execute(sql`select (exists (select 1 from items where category_id = ${id}) or exists (select 1 from item_extra_categories where category_id = ${id})) as u`),
@@ -101,7 +101,7 @@ export async function deleteCategory(id: number) {
 
 /** মিলিয়ে দেওয়া: সব বই আর সাব-ক্যাটাগরি অন্যটায় যায়, এটা মুছে যায় */
 export async function mergeCategory(id: number, fd: FormData) {
-  await requirePerm("item-categories.edit");
+  await requirePerm("item-categories.delete"); // মেলালে এটা মুছে যায়
   const target = Number(fd.get("target")) || 0;
   if (!target || target === id) redirect(`/categories/${id}?err=mergeTarget`);
   const { byId } = await loadCategoryTree();

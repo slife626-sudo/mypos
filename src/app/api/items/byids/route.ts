@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { getCurrentUser } from "@/lib/auth";
 import { hitStockCols } from "@/lib/item-hit-sql";
 
-const ALLOWED = ["items.edit", "sales.create", "sales.modify", "purchases.create", "purchases.view", "transfers.manage", "inventory.adjust", "inventory.view"];
+const ALLOWED = ["items.create", "items.edit", "sales.create", "sales.modify", "purchases.create", "purchases.view", "transfers.manage", "inventory.adjust", "inventory.view"];
 
 /**
  * GET /api/items/byids?ids=3,5&wh=1

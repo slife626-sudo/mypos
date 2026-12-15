@@ -19,7 +19,9 @@ export default async function CatalogList({ params, searchParams }: { params: Pr
   const { kind } = await params;
   if (!isCatKind(kind)) notFound();
   const user = await requirePerm(`${kind}.view`);
+  const canAdd = user.perms.has(`${kind}.create`);
   const canEdit = user.perms.has(`${kind}.edit`);
+  const canDel = user.perms.has(`${kind}.delete`);
   const { lang } = await getT();
   const bn = lang === "bn";
   const C = CAT[kind];
@@ -107,7 +109,7 @@ export default async function CatalogList({ params, searchParams }: { params: Pr
             {k.active.toLocaleString("en-IN")} {bn ? "সক্রিয়" : "active"} · {k.books.toLocaleString("en-IN")} {bn ? "বই" : "books"}
           </p>
         </div>
-        {canEdit && (
+        {canAdd && (
           <Link href={`/catalog/${kind}/new`} className="btn-primary ml-auto" style={{ background: C.color, borderColor: C.color }}>
             ＋ {bn ? `নতুন ${C.one.bn}` : `New ${C.one.en.toLowerCase()}`}
           </Link>
@@ -282,7 +284,7 @@ export default async function CatalogList({ params, searchParams }: { params: Pr
                         ✏️ {bn ? "এডিট" : "Edit"}
                       </Link>
                     )}
-                    {canEdit && total === 0 && (
+                    {canDel && total === 0 && (
                       <form action={deleteCat.bind(null, kind, r.id)} className="ml-3 inline">
                         <ConfirmButton message={bn ? `"${display}" মুছে ফেলবেন?` : `Delete "${display}"?`} className="text-red-600 hover:underline">
                           🗑 {bn ? "ডিলিট" : "Delete"}

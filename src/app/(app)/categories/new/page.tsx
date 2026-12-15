@@ -9,7 +9,7 @@ import { CategoryEditor } from "../CategoryEditor";
 export const metadata = { title: "New category" };
 
 export default async function NewCategory({ searchParams }: { searchParams: Promise<{ parent?: string; ok?: string }> }) {
-  await requirePerm("item-categories.edit");
+  await requirePerm("item-categories.create");
   const { lang } = await getT();
   const bn = lang === "bn";
   const sp = await searchParams;

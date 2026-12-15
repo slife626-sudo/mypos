@@ -9,8 +9,8 @@ export default async function NewContact({ searchParams }: { searchParams: Promi
   const user = await requireUser();
   const { lang } = await getT();
   const sp = await searchParams;
-  const canC = user.perms.has("customers.edit");
-  const canS = user.perms.has("suppliers.edit");
+  const canC = user.perms.has("customers.create");
+  const canS = user.perms.has("suppliers.create");
   const bn = lang === "bn";
   if (!canC && !canS) return <p className="card text-sm text-red-700">{bn ? "যোগ করার অনুমতি নেই" : "Not allowed"}</p>;
   const supp = sp.type === "supplier" ? canS : !canC;

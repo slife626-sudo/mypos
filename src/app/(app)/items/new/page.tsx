@@ -22,7 +22,7 @@ function newBarcode() {
  * স্টক, বিক্রয়, রিভিউ ইত্যাদি লেনদেনও কপি হয় না (এগুলো আইটেমের সাথে নয়, আলাদা থাকে)।
  */
 export default async function NewItem({ searchParams }: { searchParams: Promise<{ from?: string }> }) {
-  await requirePerm("items.edit");
+  await requirePerm("items.create");
   const fromId = Number((await searchParams).from) || 0;
   const [options, code, src] = await Promise.all([loadOptions(), nextItemCode(), fromId > 0 ? loadItem(fromId) : Promise.resolve(null)]);
   // কোডটা আগাম দেখানো হয়; সেভের সময় সার্ভার আবার নিশ্চিত করে (একসাথে দুজন যোগ করলেও আলাদা কোড পাবে)

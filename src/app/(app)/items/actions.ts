@@ -22,7 +22,7 @@ import {
   warehouses,
   stockMovements,
 } from "@/db/schema";
-import { requirePerm } from "@/lib/auth";
+import { requirePerm, requireUser } from "@/lib/auth";
 import { loadCategoryTree } from "@/lib/categories";
 import { cleanAttributes, loadFieldConfigs } from "@/lib/category-fields";
 import { moneyStr, parseMoney } from "@/lib/amount";
@@ -102,7 +102,7 @@ async function findCategory(tree: Awaited<ReturnType<typeof loadCategoryTree>>, 
 }
 
 export async function saveItem(_prev: SaveResult, fd: FormData): Promise<SaveResult> {
-  await requirePerm("items.edit");
+  await requireUser();
 
   let p: ItemFormData;
   try {
@@ -111,6 +111,8 @@ export async function saveItem(_prev: SaveResult, fd: FormData): Promise<SaveRes
     return { error: "ফর্ম পড়া যায়নি — পেইজ রিফ্রেশ করে আবার চেষ্টা করুন" };
   }
   const id = Number.isInteger(p.id) && (p.id as number) > 0 ? (p.id as number) : null;
+  // নতুন আইটেম = "নতুন যোগ", পুরনোটা বদলানো = "এডিট" — দুটো আলাদা পারমিশন
+  await requirePerm(id ? "items.edit" : "items.create");
 
   /* ───── যাচাই ───── */
   const name = str(p.name, 300);
@@ -353,7 +355,7 @@ export async function saveItem(_prev: SaveResult, fd: FormData): Promise<SaveRes
 
 /** আইটেম মুছে ফেলা — লেনদেন থাকলে মুছে না ফেলে বন্ধ (Closed) করা হয় */
 export async function deleteItem(id: number): Promise<{ deleted: boolean; archived: boolean }> {
-  await requirePerm("items.edit");
+  await requirePerm("items.delete");
   try {
     await db.delete(items).where(eq(items.id, id));
     revalidatePath("/items");

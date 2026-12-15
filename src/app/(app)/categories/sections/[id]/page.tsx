@@ -42,6 +42,7 @@ export default async function EditSection({ params }: { params: Promise<{ id: st
   });
   const pv = preview.items ?? [];
   const canEdit = user.perms.has("item-categories.edit");
+  const canDel = user.perms.has("item-categories.delete");
   return (
     <div className="space-y-3">
       <Link href="/categories/sections" className="text-sm text-brand hover:underline">
@@ -191,7 +192,7 @@ export default async function EditSection({ params }: { params: Promise<{ id: st
               </>
             )}
           </div>
-          {canEdit && (
+          {canDel && (
             <form action={deleteSection.bind(null, id)} className="card">
               <ConfirmButton message={`"${s.titleBn}" সেকশন মুছবেন? (বই মুছবে না)`}>🗑 সেকশন মুছুন</ConfirmButton>
             </form>

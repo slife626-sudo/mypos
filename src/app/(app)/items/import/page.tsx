@@ -9,7 +9,7 @@ export const metadata = { title: "Import items" };
 
 /** পুরনো সিস্টেমের সব আইটেম একবারে ইমপোর্ট */
 export default async function ImportItems() {
-  await requirePerm("items.edit");
+  await requirePerm("items.create");
   // প্রতিটা প্রিফিক্সের বর্তমান সর্বোচ্চ নম্বর (প্রিভিউতে পরের কোড দেখাতে)
   const res = await db.execute(sql`
     select upper(substring(sku from '^([A-Za-z-]+)[0-9]+$')) as p, max(substring(sku from '[0-9]+$')::bigint)::text as n

@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { deleteReview, replyReview, setReviewStatus } from "../review-actions";
 
 /** এক সারির বাটন: অনুমোদন, লুকানো, উত্তর, মোছা */
-export function ReviewActions({ id, status, reply }: { id: number; status: string; reply: string | null }) {
+export function ReviewActions({ id, status, reply, canDel = false }: { id: number; status: string; reply: string | null; canDel?: boolean }) {
   const [pending, start] = useTransition();
   const [open, setOpen] = useState(false);
   const btn = "rounded border px-2 py-1 text-xs disabled:opacity-40";
@@ -24,14 +24,16 @@ export function ReviewActions({ id, status, reply }: { id: number; status: strin
         <button type="button" onClick={() => setOpen((x) => !x)} className={`${btn} border-blue-300 text-blue-700`}>
           ↩ উত্তর
         </button>
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => confirm("রিভিউটি মুছে ফেলবেন?") && start(() => deleteReview(id))}
-          className={`${btn} border-red-300 text-red-600`}
-        >
-          🗑
-        </button>
+        {canDel && (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => confirm("রিভিউটি মুছে ফেলবেন?") && start(() => deleteReview(id))}
+            className={`${btn} border-red-300 text-red-600`}
+          >
+            🗑
+          </button>
+        )}
       </div>
       {open && (
         <form

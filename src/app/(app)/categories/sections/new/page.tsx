@@ -8,7 +8,7 @@ import { SectionEditor } from "../SectionEditor";
 export const metadata = { title: "New section" };
 
 export default async function NewSection({ searchParams }: { searchParams: Promise<{ category?: string }> }) {
-  await requirePerm("item-categories.edit");
+  await requirePerm("item-categories.create");
   const sp = await searchParams;
   const [{ list, byId }, camps] = await Promise.all([loadCategoryTree(), campaignOptions()]);
   const cat = byId.has(Number(sp.category)) ? String(Number(sp.category)) : "";

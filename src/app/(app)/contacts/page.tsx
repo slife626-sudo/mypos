@@ -19,7 +19,7 @@ export default async function Contacts({ searchParams }: { searchParams: Promise
   const user = await requireUser();
   const canCv = user.perms.has("customers.view"), canSv = user.perms.has("suppliers.view");
   if (!canCv && !canSv) redirect("/dashboard?denied=1");
-  const canAdd = user.perms.has("customers.edit") || user.perms.has("suppliers.edit");
+  const canAdd = user.perms.has("customers.create") || user.perms.has("suppliers.create");
   const { lang, t } = await getT();
   const bn = lang === "bn";
   const sp = await searchParams;

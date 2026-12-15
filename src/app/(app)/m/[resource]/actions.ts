@@ -12,7 +12,7 @@ import { getResource } from "@/lib/resources";
 export async function saveResource(key: string, id: number | null, formData: FormData) {
   const res = getResource(key);
   if (!res) redirect("/dashboard");
-  await requirePerm(`${res.key}.edit`);
+  await requirePerm(`${res.key}.${id ? "edit" : "create"}`);
 
   const back = id ? `/m/${res.key}/${id}` : `/m/${res.key}/new`;
   const parsed = parseResourceForm(res, formData);
@@ -44,7 +44,7 @@ export async function saveResource(key: string, id: number | null, formData: For
 export async function deleteResource(key: string, id: number) {
   const res = getResource(key);
   if (!res) redirect("/dashboard");
-  await requirePerm(`${res.key}.edit`);
+  await requirePerm(`${res.key}.delete`);
 
   if (res.noDeleteIf) {
     const [row] = await db.select().from(res.table).where(eq(res.table.id, id));
@@ -71,7 +71,8 @@ export async function deleteResource(key: string, id: number) {
  */
 export async function mergeResource(key: string, id: number, fd: FormData) {
   if (key !== "authors" && key !== "publications") redirect(`/m/${key}/${id}`);
-  await requirePerm(`${key}.edit`);
+  // মেলালে এটা মুছে যায় — তাই ডিলিটের অনুমতি লাগে
+  await requirePerm(`${key}.delete`);
   const target = Number(fd.get("target"));
   if (!Number.isInteger(target) || target <= 0 || target === id) redirect(`/m/${key}/${id}?err=mergeTarget`);
   const t = key === "authors" ? authors : publications;

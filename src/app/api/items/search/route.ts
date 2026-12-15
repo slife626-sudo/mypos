@@ -6,7 +6,7 @@ import { likeEscape } from "@/lib/crud";
 import type { ItemHit } from "@/lib/item-hit";
 import { hitStockCols } from "@/lib/item-hit-sql";
 
-const ALLOWED = ["items.edit", "sales.create", "sales.modify", "purchases.create", "transfers.manage", "requisitions.create", "requisitions.approve", "inventory.adjust", "inventory.view"];
+const ALLOWED = ["items.create", "items.edit", "sales.create", "sales.modify", "purchases.create", "transfers.manage", "requisitions.create", "requisitions.approve", "inventory.adjust", "inventory.view"];
 
 
 /**
@@ -44,7 +44,9 @@ export async function GET(req: NextRequest) {
       and (v.id is not null or i.barcode = ${q} or i.sku = ${q} or i.isbn = ${q}
            or i.name ilike ${like} or i.name_bn ilike ${like} or i.sku ilike ${like}
            -- বারকোডের বিবরণে মিল: একবারেই খুঁজে নেওয়া (প্রতিটা বইয়ের জন্য আলাদা খোঁজ নয় — তাতে ধীর হত)
-           or i.id in (select v4.item_id from item_variants v4 where v4.status <> 'CLOSED' and v4.description ilike ${like}))
+           or i.id in (select v4.item_id from item_variants v4 where v4.status <> 'CLOSED' and v4.description ilike ${like})
+           -- ট্যাগে মিল (যেমন "রিয়াদুস সালেহীন" লিখলে "শারহু রিয়াযিস সালিহীন")
+           or i.id in (select tg.item_id from item_tags tg where tg.tag ilike ${like}))
     order by (v.id is not null or i.barcode = ${q} or i.sku = ${q} or i.isbn = ${q}) desc nulls last, i.name
     limit 20
   `);

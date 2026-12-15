@@ -18,6 +18,7 @@ export default async function EditBanner({ params }: { params: Promise<{ id: str
   const [[b], tree] = await Promise.all([db.select().from(webBanners).where(eq(webBanners.id, id)), loadCategoryTree()]);
   if (!b) notFound();
   const canEdit = user.perms.has("item-categories.edit");
+  const canDel = user.perms.has("item-categories.delete");
   return (
     <div className="max-w-4xl space-y-3">
       <Link href="/categories/banners" className="text-sm text-brand hover:underline">
@@ -47,9 +48,11 @@ export default async function EditBanner({ params }: { params: Promise<{ id: str
               active: b.active,
             }}
           />
-          <form action={deleteBanner.bind(null, id)} className="card">
-            <ConfirmButton message={`"${b.titleBn}" ব্যানার মুছবেন?`}>🗑 ব্যানার মুছুন</ConfirmButton>
-          </form>
+          {canDel && (
+            <form action={deleteBanner.bind(null, id)} className="card">
+              <ConfirmButton message={`"${b.titleBn}" ব্যানার মুছবেন?`}>🗑 ব্যানার মুছুন</ConfirmButton>
+            </form>
+          )}
         </>
       ) : (
         <div className="card text-sm">{b.titleBn}</div>

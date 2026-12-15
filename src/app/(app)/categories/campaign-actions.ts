@@ -27,7 +27,7 @@ function bust() {
 
 /** ক্যাম্পেইন সেভ: তথ্য, বই (কোড | %), হোমপেইজের সারি */
 export async function saveCampaign(id: number | null, _prev: State, fd: FormData): Promise<State> {
-  await requirePerm("item-categories.edit");
+  await requirePerm(`item-categories.${id ? "edit" : "create"}`);
   let p: Record<string, unknown>;
   try {
     p = JSON.parse(String(fd.get("payload") ?? "{}"));
@@ -113,7 +113,7 @@ export async function saveCampaign(id: number | null, _prev: State, fd: FormData
 }
 
 export async function deleteCampaign(id: number) {
-  await requirePerm("item-categories.edit");
+  await requirePerm("item-categories.delete");
   await db.execute(sql`delete from web_sections where source = 'campaign' and (settings ->> 'campaignId')::int = ${id}`);
   await db.execute(sql`delete from web_campaigns where id = ${id}`);
   bust();

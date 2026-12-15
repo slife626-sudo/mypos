@@ -7,7 +7,7 @@ import { BannerEditor } from "../BannerEditor";
 export const metadata = { title: "New banner" };
 
 export default async function NewBanner({ searchParams }: { searchParams: Promise<{ category?: string }> }) {
-  await requirePerm("item-categories.edit");
+  await requirePerm("item-categories.create");
   const sp = await searchParams;
   const { list, byId } = await loadCategoryTree();
   const cat = byId.has(Number(sp.category)) ? String(Number(sp.category)) : "";

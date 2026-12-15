@@ -13,7 +13,8 @@ export const metadata = { title: "Edit campaign" };
 const local = `'YYYY-MM-DD"T"HH24:MI'`;
 
 export default async function EditCampaign({ params }: { params: Promise<{ id: string }> }) {
-  await requirePerm("item-categories.edit");
+  const me = await requirePerm("item-categories.edit");
+  const canDel = me.perms.has("item-categories.delete");
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) notFound();
   const [r, codes, sec, o] = await Promise.all([
@@ -74,9 +75,11 @@ export default async function EditCampaign({ params }: { params: Promise<{ id: s
           showHome: sec.rows.length > 0,
         }}
       />
-      <form action={deleteCampaign.bind(null, id)} className="card">
-        <ConfirmButton message={`"${c.title}" ক্যাম্পেইন মুছবেন? বইগুলোর দাম আগের মতো হয়ে যাবে।`}>🗑 ক্যাম্পেইন মুছুন</ConfirmButton>
-      </form>
+      {canDel && (
+        <form action={deleteCampaign.bind(null, id)} className="card">
+          <ConfirmButton message={`"${c.title}" ক্যাম্পেইন মুছবেন? বইগুলোর দাম আগের মতো হয়ে যাবে।`}>🗑 ক্যাম্পেইন মুছুন</ConfirmButton>
+        </form>
+      )}
     </div>
   );
 }

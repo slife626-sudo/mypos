@@ -17,6 +17,7 @@ const TABS = [
 export default async function ReviewsPage({ searchParams }: { searchParams: Promise<{ s?: string }> }) {
   const user = await requirePerm("item-categories.view");
   const canEdit = user.perms.has("item-categories.edit");
+  const canDel = user.perms.has("item-categories.delete");
   const sp = await searchParams;
   const st = TABS.some(([k]) => k === sp.s) ? sp.s! : "pending";
   type R = { id: number; item_id: number; item: string; name: string; phone: string | null; rating: number; body: string; reply: string | null; status: string; at: string };
@@ -84,7 +85,7 @@ export default async function ReviewsPage({ searchParams }: { searchParams: Prom
                     <p className="mt-1 text-sm whitespace-pre-line text-gray-800">{r.body}</p>
                     {r.reply && <p className="mt-1 rounded bg-green-50 px-2 py-1 text-xs text-green-800">↩ {r.reply}</p>}
                   </div>
-                  {canEdit && <ReviewActions id={r.id} status={r.status} reply={r.reply} />}
+                  {canEdit && <ReviewActions id={r.id} status={r.status} reply={r.reply} canDel={canDel} />}
                 </div>
               ))}
             </div>

@@ -7,7 +7,7 @@ import { campaignFormOptions } from "../opts";
 export const metadata = { title: "New campaign" };
 
 export default async function NewCampaign() {
-  await requirePerm("item-categories.edit");
+  await requirePerm("item-categories.create");
   const o = await campaignFormOptions();
   return (
     <div className="max-w-4xl space-y-3">

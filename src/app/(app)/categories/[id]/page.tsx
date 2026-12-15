@@ -33,6 +33,7 @@ export default async function EditCategory({ params, searchParams }: { params: P
   const ownKeys = new Set(own.map((f) => f.key));
   const me = byId.get(id)!;
   const canEdit = user.perms.has("item-categories.edit");
+  const canDel = user.perms.has("item-categories.delete");
   const inside = new Set(subtreeIds(byId, id));
   const books = await db.execute(sql`
     select i.id, i.name, i.sku, (i.category_id = ${id}) as main
@@ -180,7 +181,7 @@ export default async function EditCategory({ params, searchParams }: { params: P
             )}
           </div>
 
-          {canEdit && (
+          {canDel && (
             <div className="card space-y-2 border-amber-200">
               <div className="text-sm font-semibold text-amber-800">{bn ? "অন্য ক্যাটাগরির সাথে মিলিয়ে দিন" : "Merge into another"}</div>
               <p className="text-xs text-gray-500">
@@ -192,7 +193,7 @@ export default async function EditCategory({ params, searchParams }: { params: P
             </div>
           )}
 
-          {canEdit && (
+          {canDel && (
             <div className="card space-y-2 border-red-200">
               <div className="text-sm font-semibold text-red-700">{bn ? "মুছে ফেলা" : "Delete"}</div>
               {me.childIds.length === 0 && me.direct === 0 ? (

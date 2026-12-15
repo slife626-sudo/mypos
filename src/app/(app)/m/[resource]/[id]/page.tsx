@@ -28,7 +28,8 @@ export default async function EditResource({
   if (res.key === "items") redirect(`/items/${id}`);
   if (res.key === "item-categories") redirect(`/categories/${id}`);
   if ((res.key === "customers" || res.key === "suppliers") && !(await searchParams).err) redirect(`/contacts/edit?${res.key === "customers" ? "c" : "s"}=${id}`);
-  await requirePerm(`${res.key}.edit`);
+  const me = await requirePerm(`${res.key}.edit`);
+  const canDel = me.perms.has(`${res.key}.delete`);
   const { lang, t } = await getT();
   const sp = await searchParams;
 
@@ -36,7 +37,7 @@ export default async function EditResource({
   if (!row) notFound();
   const bn = lang === "bn";
   const usage = await usageOf(res.key, id);
-  const canMerge = (["authors", "publications"] as string[]).includes(res.key);
+  const canMerge = canDel && (["authors", "publications"] as string[]).includes(res.key);
   const others = canMerge
     ? (
         (await db.execute(sql`select id, case when name_bn is not null and name_bn <> '' and name_bn <> name then name_bn || ' (' || name || ')' else name end as name
@@ -52,7 +53,7 @@ export default async function EditResource({
         <h1 className="text-xl font-bold">
           {tr(res.label, lang)} — {t("edit")} #{id}
         </h1>
-        {usage.length === 0 && (
+        {canDel && usage.length === 0 && (
           <form action={deleteResource.bind(null, res.key, id)} className="ml-auto">
             <ConfirmButton message={t("confirmDelete")}>🗑 {t("delete")}</ConfirmButton>
           </form>

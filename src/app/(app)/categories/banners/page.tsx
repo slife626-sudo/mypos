@@ -12,6 +12,7 @@ export const metadata = { title: "Website banners" };
 export default async function BannersPage({ searchParams }: { searchParams: Promise<{ ok?: string }> }) {
   const user = await requirePerm("item-categories.view");
   const canEdit = user.perms.has("item-categories.edit");
+  const canAdd = user.perms.has("item-categories.create");
   const sp = await searchParams;
   const res = await db.execute(sql`
     select b.*, coalesce(c.name_bn, c.name) as cat_name
@@ -48,7 +49,7 @@ export default async function BannersPage({ searchParams }: { searchParams: Prom
           <h1 className="text-xl font-bold">ওয়েবসাইটের ব্যানার</h1>
           <p className="text-sm text-gray-500">হোমপেইজের বড় স্লাইডার আর ক্যাটাগরি পাতার উপরের ব্যানার — অফার, নতুন বই, মৌসুমি প্রচার। শেষ তারিখ দিলে নিজে থেকেই সরে যায়।</p>
         </div>
-        {canEdit && (
+        {canAdd && (
           <Link href="/categories/banners/new" className="btn-primary ml-auto">
             ＋ নতুন ব্যানার
           </Link>
@@ -60,7 +61,7 @@ export default async function BannersPage({ searchParams }: { searchParams: Prom
       {groups.size === 0 && (
         <div className="card py-10 text-center text-gray-500">
           এখনো কোনো ব্যানার নেই।{" "}
-          {canEdit && (
+          {canAdd && (
             <Link href="/categories/banners/new" className="text-brand underline">
               প্রথমটা যোগ করুন
             </Link>

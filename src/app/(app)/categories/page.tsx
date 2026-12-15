@@ -15,6 +15,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
   const bn = lang === "bn";
   const sp = await searchParams;
   const canEdit = user.perms.has("item-categories.edit");
+  const canAdd = user.perms.has("item-categories.create");
   const { list } = await loadCategoryTree();
 
   const rows: TreeRow[] = list.map((c) => ({
@@ -60,7 +61,7 @@ export default async function CategoriesPage({ searchParams }: { searchParams: P
               : "Categories as a tree — books can sit at any level. Click a count to list its books (incl. sub-categories)."}
           </p>
         </div>
-        {canEdit && (
+        {canAdd && (
           <Link href="/categories/new" className="btn-primary ml-auto">
             ＋ {bn ? "নতুন ক্যাটাগরি" : "New category"}
           </Link>

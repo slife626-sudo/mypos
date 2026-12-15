@@ -11,7 +11,7 @@ export const metadata = { title: "New" };
 export default async function NewCat({ params }: { params: Promise<{ kind: string }> }) {
   const { kind } = await params;
   if (!isCatKind(kind)) notFound();
-  await requirePerm(`${kind}.edit`);
+  await requirePerm(`${kind}.create`);
   const { lang } = await getT();
   const bn = lang === "bn";
   const C = CAT[kind];

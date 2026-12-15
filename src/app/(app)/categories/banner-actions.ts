@@ -19,7 +19,7 @@ const url = (v: unknown, max: number) => {
 
 /** ব্যানার সেভ — হোমপেইজের স্লাইডার বা কোনো ক্যাটাগরি পাতার উপরে */
 export async function saveBanner(id: number | null, _prev: State, fd: FormData): Promise<State> {
-  await requirePerm("item-categories.edit");
+  await requirePerm(`item-categories.${id ? "edit" : "create"}`);
   let p: Record<string, unknown>;
   try {
     p = JSON.parse(String(fd.get("payload") ?? "{}"));
@@ -63,7 +63,7 @@ export async function saveBanner(id: number | null, _prev: State, fd: FormData):
 }
 
 export async function deleteBanner(id: number) {
-  await requirePerm("item-categories.edit");
+  await requirePerm("item-categories.delete");
   await db.delete(webBanners).where(eq(webBanners.id, id));
   revalidatePath("/categories/banners");
   revalidateTag("shop-home");

@@ -16,7 +16,7 @@ const pick = <T extends { v: string }>(list: readonly T[], v: unknown, d: string
 const date = (v: unknown) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? "")) ? String(v) : null);
 
 export async function saveSection(id: number | null, _prev: State, fd: FormData): Promise<State> {
-  await requirePerm("item-categories.edit");
+  await requirePerm(`item-categories.${id ? "edit" : "create"}`);
   let p: Record<string, unknown>;
   try {
     p = JSON.parse(String(fd.get("payload") ?? "{}"));
@@ -103,7 +103,7 @@ export async function saveSection(id: number | null, _prev: State, fd: FormData)
 }
 
 export async function deleteSection(id: number) {
-  await requirePerm("item-categories.edit");
+  await requirePerm("item-categories.delete");
   await db.delete(webSections).where(eq(webSections.id, id));
   revalidatePath("/categories/sections");
   revalidateTag("shop-home");
