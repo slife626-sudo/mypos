@@ -794,7 +794,7 @@
 .shop .pkgtot b{color:var(--pr)}
 @media (max-width:767px){
  .shop .pkgc{padding:14px 12px}
- .shop .pkghd{display:none}
+ .shop .pkgr.pkghd{display:none}
  .shop .pkgr{grid-template-columns:1fr 1fr;gap:5px 12px;padding:12px}
  .shop .pkgb{grid-column:1/-1;margin-bottom:3px}
  .shop .pkgp{grid-column:1/-1}
@@ -856,3 +856,28 @@
 .shop .mnc{color:#9ca3af;font-size:14px}
 .shop .mnr.erp .mni{background:#eef2ff}.shop .mnr.erp .mni i{color:#3b5bdb}
 .shop .mnv{text-align:center;color:#9ca3af;font-size:12px;margin-top:18px}
+/* প্যাকেজের বইসমূহ — মোবাইলে প্রতিটা বই আলাদা কার্ড: বাঁয়ে প্রচ্ছদ, ডানে নাম · লেখক · পৃষ্ঠা · দাম (কম্পিউটারে আগের সারণি) */
+@media (max-width:767px){
+ .shop .pkgt{border-top:0}
+ .shop .pkgr.pkghd{display:none}
+ .shop .pkgr{display:grid;grid-template-columns:78px minmax(0,1fr);gap:3px 14px;align-items:start;padding:12px;margin-bottom:12px;border:1px solid #e5e7eb!important;border-radius:10px;background:#fff!important}
+ .shop .pkgb{display:contents}
+ .shop .pkgcv{grid-column:1;grid-row:1/span 5;width:78px}
+ .shop .pkgcv img,.shop .pkgcv .pcv{width:78px!important;height:110px!important}
+ .shop .pkgb>div{grid-column:2;min-width:0}
+ .shop .pkgtt{font-size:15.5px;font-weight:700;-webkit-line-clamp:2}
+ .shop .pkgb small{display:none}
+ .shop .pkgp,.shop .pkgpg,.shop .pkgpr{grid-column:2;text-align:left;font-size:14.5px}
+ .shop .pkgp::before,.shop .pkgpr::before,.shop .pkgbd::before{content:none!important}
+ .shop .pkgp{color:#4b5563}
+ .shop .pkgp>div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .shop .pkgp>div+div{display:none}
+ .shop .pkgpg{color:#4b5563}
+ .shop .pkgpg::before{content:"পৃষ্ঠা: "!important;color:#4b5563}
+ .shop .pkgbd{display:none}
+ .shop .pkgpr{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px;margin-top:4px}
+ .shop .pkgpr s{font-size:14px}
+ .shop .pkgpr b{font-size:16px}
+ .shop .pkgpr em{margin:0;background:#e8f6ee;color:#198754;border-radius:6px;padding:1px 8px;font-size:12.5px}
+ .shop .pkgtot{gap:4px 14px;font-size:14px}
+}
