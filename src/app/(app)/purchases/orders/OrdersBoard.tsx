@@ -387,7 +387,7 @@ export function OrdersBoard({
 
       {/* নিচে স্থির বার: বাছাই → পরবর্তী */}
       {selRows.length > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t bg-white/95 px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,.08)] backdrop-blur">
+        <div className="fixed inset-x-0 bottom-[calc(58px+env(safe-area-inset-bottom))] z-40 md:bottom-0 border-t bg-white/95 px-4 py-3 shadow-[0_-4px_12px_rgba(0,0,0,.08)] backdrop-blur">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3">
             <span className="text-sm">
               <b>{selRows.length}</b> {bn ? "টি সারি বাছাই" : "selected"} · {fq(selQty)} {bn ? "কপি" : "copies"} · ৳ {fmt(selVal)}

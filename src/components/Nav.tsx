@@ -5,6 +5,7 @@ import { tr, type Lang } from "@/lib/i18n-core";
 import type { CurrentUser } from "@/lib/auth";
 import { logoutAction } from "@/app/actions";
 import { LangSwitch } from "./LangSwitch";
+import { MobileShell, type MobileTab } from "./MobileShell";
 import { NavMenu, type NavGroup } from "./NavMenu";
 
 export function Nav({ user, lang, logoutLabel, dashLabel }: { user: CurrentUser; lang: Lang; logoutLabel: string; dashLabel: string }) {
@@ -15,8 +16,22 @@ export function Nav({ user, lang, logoutLabel, dashLabel }: { user: CurrentUser;
     items: g.items.filter((i) => user.perms.has(i.perm)).map((i) => ({ href: i.href, label: tr(i.label, lang) })),
   })).filter((g) => g.items.length > 0);
 
+  // মোবাইলের নিচের ট্যাব — পারমিশন অনুযায়ী সবচেয়ে বেশি লাগে এমন ৪টা
+  const bn = lang === "bn";
+  const p = user.perms;
+  const cand: (MobileTab | false)[] = [
+    { href: "/dashboard", label: bn ? "হোম" : "Home", icon: "home" },
+    p.has("sales.create") ? { href: "/sales/new", label: bn ? "বিক্রয়" : "Sale", icon: "sale" } : p.has("sales.view") && { href: "/sales", label: bn ? "বিক্রয়" : "Sales", icon: "sale" },
+    p.has("inventory.view") && { href: "/inventory", label: bn ? "স্টক" : "Stock", icon: "stock" },
+    p.has("items.view") && { href: "/items", label: bn ? "আইটেম" : "Items", icon: "items" },
+    p.has("reports.view") && { href: "/reports/summary", label: bn ? "রিপোর্ট" : "Reports", icon: "report" },
+  ];
+  const tabs = cand.filter((x): x is MobileTab => Boolean(x)).slice(0, 4);
+
   return (
-    <nav className="bg-gray-900 text-gray-100">
+    <>
+    <MobileShell groups={groups} tabs={tabs} userName={user.fullName} lang={lang} logoutLabel={logoutLabel} shopHref="/shop" />
+    <nav className="hidden bg-gray-900 text-gray-100 md:block">
       <div className="flex flex-wrap items-center gap-1 px-4 py-2">
         <Link href="/dashboard" className="mr-4 font-bold text-white">
           MY ERP
@@ -36,5 +51,6 @@ export function Nav({ user, lang, logoutLabel, dashLabel }: { user: CurrentUser;
         </div>
       </div>
     </nav>
+    </>
   );
 }
