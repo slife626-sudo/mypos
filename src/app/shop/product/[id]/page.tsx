@@ -139,6 +139,11 @@ export default async function ProductPage({ params }: P) {
           />
           <div className="pdx">
             <h1>{p.name}</h1>
+            {p.bestseller && (
+              <span className="bsb in">
+                <i className="bi bi-fire" /> বেস্ট সেলার
+              </span>
+            )}
             {rv.count > 0 && (
               <a href="#reviews" className="prate">
                 <Stars v={rv.avg} size={14} /> <b>{rv.avg.toFixed(1)}</b> <span>({rv.count}টি রিভিউ)</span>

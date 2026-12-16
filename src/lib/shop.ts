@@ -261,6 +261,8 @@ export type Product = {
   camp: { title: string; slug: string; badge: string; color: string; kind: string; endsAt: string | null } | null;
   /** প্যাকেজ/সেট — ভেতরের বইগুলো packageParts() দিয়ে */
   isPackage: boolean;
+  /** "বেস্ট সেলার ব্যাজ" সুইচ */
+  bestseller: boolean;
 };
 
 export async function getProduct(id: number): Promise<Product | null> {
@@ -268,7 +270,7 @@ export async function getProduct(id: number): Promise<Product | null> {
   const r = await db.execute(sql`
     select i.id, i.sku, coalesce(nullif(i.name_bn, ''), i.name) as name, i.image_url, i.sale_price::float as mrp, ${DISC}::float as discount, ${ONLINE_PRICE}::float as price,
            i.description, i.sample_pdf_url, i.sample_drive_url, i.gallery, i.video_url, i.category_id, (select coalesce(array_agg(ec.category_id), '{}') from item_extra_categories ec where ec.item_id = i.id) as extra_cats, i.publication_id, i.language, i.binding, i.page_count, i.country, i.pub_year, i.weight_gm, i.isbn, i.attributes,
-           ${WEB_STOCK} > 0 as in_stock, i.is_package,
+           ${WEB_STOCK} > 0 as in_stock, i.is_package, i.is_bestseller,
            exists (select 1 from item_variants v where v.item_id = i.id and v.status = 'PRE-ORDER') as preorder,
            exists (select 1 from item_variants v where v.item_id = i.id and v.status = 'UPCOMING') as upcoming,
            coalesce(a.name_bn, a.name) as a_name, coalesce(nullif(a.slug, ''), a.id::text) as a_slug, a.bio as a_bio, a.photo_url as a_img,
@@ -316,6 +318,7 @@ export async function getProduct(id: number): Promise<Product | null> {
     id: Number(x.id),
     sku: String(x.sku),
     isPackage: Boolean(x.is_package),
+    bestseller: Boolean(x.is_bestseller),
     name: String(x.name),
     image: s("image_url"),
     mrp: Number(x.mrp),

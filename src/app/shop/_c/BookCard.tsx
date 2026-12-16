@@ -47,6 +47,11 @@ export function BookCard({ b, base, flash = false }: { b: WebItem; base: string;
         <Link href={href} className="pcvl">
           <Cover id={b.id} name={name} image={b.image} />
         </Link>
+        {b.bestseller && (
+          <span className="bsb">
+            <i className="bi bi-fire" /> বেস্ট সেলার
+          </span>
+        )}
         <WishHeart item={{ id: b.id, name, price: b.price, mrp: b.mrp, image: b.image, author: b.author, variantCount: b.variantCount, inStock: b.inStock, preorder: b.preorder, upcoming: b.upcoming }} />
       </div>
       <div className="pcb">

@@ -32,6 +32,8 @@ export type WebItem = {
   stock: number;
   /** চলতি ক্যাম্পেইনের লেবেল (কার্ডের কোণে) */
   badge: { text: string; color: string; kind: string } | null;
+  /** আইটেমের "বেস্ট সেলার ব্যাজ" সুইচ */
+  bestseller: boolean;
 };
 
 /** একটা ক্যাটাগরি আর তার সব সাব-ক্যাটাগরির id (SQL সাবকোয়েরি) */
@@ -115,7 +117,8 @@ export function itemFilter(o: ItemQuery): { from: SQL; where: SQL; order: SQL } 
   else if (o.source === "preorder") conds.push(sql`(${PRE} or ${UPC})`);
   else if (o.source === "bestseller") {
     conds.push(sql`(i.is_bestseller or ${SOLD90} > 0)`);
-    if (!o.sortBy || o.sortBy === "newest") order = ORDER.bestseller;
+    // সুইচ অন করা বই আগে, তারপর বিক্রি অনুযায়ী
+    if (!o.sortBy || o.sortBy === "newest" || o.sortBy === "bestseller") order = sql`i.is_bestseller desc, ${ORDER.bestseller}`;
   } else if (o.source === "manual" && o.sectionId) {
     from = sql`items i join web_section_items wsi on wsi.item_id = i.id and wsi.section_id = ${o.sectionId}`;
     if (!o.sortBy || o.sortBy === "manual") order = sql`wsi.sort_order, i.id`;
@@ -183,7 +186,7 @@ const SELECT = sql`
   coalesce(c.name_bn, c.name) as category, c.slug as category_slug,
   ${STOCK}::float as stock_n, ${PRE} as preorder, ${UPC} as upcoming,
   (select count(*) from item_variants v where v.item_id = i.id and v.status <> 'CLOSED')::int as variant_count,
-  i.attributes,
+  i.attributes, i.is_bestseller,
   (select jsonb_build_object('text', coalesce(nullif(x.badge, ''), case x.kind when 'flash' then 'ফ্ল্যাশ সেল' when 'freeship' then 'ফ্রি শিপিং' else 'অফার' end), 'color', x.color, 'kind', x.kind)
      from web_item_camps(i.id) x order by x.disc desc, x.id limit 1) as badge`;
 const JOINS = sql`
@@ -212,6 +215,7 @@ type Row = {
   variant_count: number;
   attributes: Record<string, unknown> | null;
   badge: { text: string; color: string; kind: string } | null;
+  is_bestseller: boolean;
 };
 export const toWebItem = (r: Row): WebItem => ({
   id: Number(r.id),
@@ -235,6 +239,7 @@ export const toWebItem = (r: Row): WebItem => ({
   attributes: r.attributes ?? {},
   stock: Math.max(0, Math.floor(Number(r.stock_n) || 0)),
   badge: r.badge ?? null,
+  bestseller: Boolean(r.is_bestseller),
 });
 
 /** ওয়েবসাইটে দেখানোর মতো বই (অনলাইনে দেখাবে টিক + সক্রিয়) */
