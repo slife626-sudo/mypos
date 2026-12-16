@@ -1139,6 +1139,10 @@ export const productionOrders = pgTable(
     /** running | done | cancelled */
     status: varchar("status", { length: 12 }).default("running").notNull(),
     version: integer("version").default(1).notNull(),
+    /** থাকলে ক্লায়েন্টের কাজ (sql/production-3.sql) */
+    customerId: integer("customer_id").references(() => customers.id, { onDelete: "restrict" }),
+    title: varchar("title", { length: 200 }),
+    quoteId: integer("quote_id").references((): AnyPgColumn => productionQuotes.id, { onDelete: "set null" }),
     createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
     ...timestamps(),
   },
@@ -1158,6 +1162,8 @@ export const productionSteps = pgTable(
     /** plate | print | work | bind */
     kind: varchar("kind", { length: 6 }).notNull(),
     name: varchar("name", { length: 60 }).notNull(),
+    /** প্লেট আগে থেকেই বানানো আছে (sql/production-2.sql) */
+    ready: boolean("ready").default(false).notNull(),
   },
   (t) => [index("production_steps_order_idx").on(t.orderId)],
 );
@@ -1212,8 +1218,10 @@ export const productionCosts = pgTable(
     docDate: date("doc_date").notNull(),
     supplierId: integer("supplier_id").references(() => suppliers.id, { onDelete: "restrict" }),
     amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
-    /** due = বাকি, নাহলে cash | bkash | … | acc:<id> */
+    /** due = বাকি, stock = গুদামের কাগজ, নাহলে cash | bkash | … | acc:<id> */
     method: varchar("method", { length: 20 }).default("due").notNull(),
+    stockItemId: integer("stock_item_id").references(() => items.id, { onDelete: "restrict" }),
+    stockQty: numeric("stock_qty", { precision: 14, scale: 3 }),
     note: text("note"),
     ...createdOnly(),
   },
@@ -1233,6 +1241,8 @@ export const productionDeliveries = pgTable(
       .references(() => warehouses.id, { onDelete: "restrict" }),
     qty: integer("qty").notNull(),
     unitCost: numeric("unit_cost", { precision: 14, scale: 2 }).notNull(),
+    /** ক্লায়েন্টের কাজ হলে তার বিল */
+    saleId: integer("sale_id").references(() => sales.id, { onDelete: "restrict" }),
     note: text("note"),
     ...createdOnly(),
   },
@@ -1243,7 +1253,7 @@ export const productionMoves = pgTable(
   "production_moves",
   {
     id: serial("id").primaryKey(),
-    /** carry = অন্য অর্ডারে | loss = নষ্ট/বাদ | diff = বন্ধের সময় অবশিষ্ট খরচ */
+    /** carry = অন্য অর্ডারে | loss = নষ্ট/বাদ | diff = বন্ধের সময় অবশিষ্ট খরচ | open = আগের মজুদ */
     kind: varchar("kind", { length: 6 }).notNull(),
     orderId: integer("order_id")
       .notNull()
@@ -1258,4 +1268,50 @@ export const productionMoves = pgTable(
     ...createdOnly(),
   },
   (t) => [index("production_moves_order_idx").on(t.orderId), index("production_moves_to_idx").on(t.toOrderId)],
+);
+
+/** আগাম খরচের হিসাব ও কোটেশন (sql/production-3.sql) */
+export const productionQuotes = pgTable(
+  "production_quotes",
+  {
+    id: serial("id").primaryKey(),
+    docDate: date("doc_date").notNull(),
+    /** client | own */
+    kind: varchar("kind", { length: 6 }).default("client").notNull(),
+    /** book | flat */
+    shape: varchar("shape", { length: 4 }).default("book").notNull(),
+    title: varchar("title", { length: 200 }).notNull(),
+    spec: text("spec"),
+    itemId: integer("item_id").references(() => items.id, { onDelete: "restrict" }),
+    customerId: integer("customer_id").references(() => customers.id, { onDelete: "restrict" }),
+    customerName: varchar("customer_name", { length: 200 }),
+    customerPhone: varchar("customer_phone", { length: 50 }),
+    qty: integer("qty").notNull(),
+    pages: integer("pages").default(0).notNull(),
+    formaPages: integer("forma_pages").default(16).notNull(),
+    lines: jsonb("lines").$type<unknown[]>().default([]).notNull(),
+    opts: jsonb("opts").$type<Record<string, unknown>>().default({}).notNull(),
+    costTotal: numeric("cost_total", { precision: 14, scale: 2 }).default("0").notNull(),
+    priceTotal: numeric("price_total", { precision: 14, scale: 2 }).default("0").notNull(),
+    /** open | accepted | lost */
+    status: varchar("status", { length: 8 }).default("open").notNull(),
+    orderId: integer("order_id").references((): AnyPgColumn => productionOrders.id, { onDelete: "set null" }),
+    note: text("note"),
+    createdBy: integer("created_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps(),
+  },
+  (t) => [index("production_quotes_date_idx").on(t.docDate)],
+);
+
+export const productionRateSets = pgTable(
+  "production_rate_sets",
+  {
+    id: serial("id").primaryKey(),
+    name: varchar("name", { length: 80 }).notNull(),
+    shape: varchar("shape", { length: 4 }).default("book").notNull(),
+    formaPages: integer("forma_pages").default(16).notNull(),
+    lines: jsonb("lines").$type<unknown[]>().default([]).notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("production_rate_sets_name_uq").on(t.name)],
 );

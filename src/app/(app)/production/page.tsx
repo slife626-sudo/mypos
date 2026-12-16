@@ -21,20 +21,22 @@ export default async function ProductionList({ searchParams }: { searchParams: P
   const no = Number(q.replace(/^PO-0*/i, ""));
   const where = sql`true
     ${st ? sql`and o.status = ${st}` : sql``} ${isDate(sp.from) ? sql`and o.doc_date >= ${sp.from}` : sql``} ${isDate(sp.to) ? sql`and o.doc_date <= ${sp.to}` : sql``}
-    ${q ? sql`and (i.name ilike ${like} or i.name_bn ilike ${like} or i.sku ilike ${like} or o.edition ilike ${like} ${Number.isInteger(no) && no > 0 && no < 2e9 ? sql`or o.id = ${no}` : sql``})` : sql``}`;
+    ${q ? sql`and (i.name ilike ${like} or i.name_bn ilike ${like} or i.sku ilike ${like} or o.edition ilike ${like} or o.title ilike ${like} or cu.name ilike ${like} or cu.phone ilike ${like} ${Number.isInteger(no) && no > 0 && no < 2e9 ? sql`or o.id = ${no}` : sql``})` : sql``}`;
   const [rows, active] = await Promise.all([loadProduction(where), loadProduction(sql`o.status <> 'cancelled'`)]);
   const sum = (f: (r: (typeof active)[number]) => number) => active.reduce((a, r) => a + f(r), 0);
   const cards: [string, string, string][] = [
     ["চলমান অর্ডার", num(active.filter((r) => r.order.status === "running").length), ""],
     ["এখনই বাঁধাই করা যাবে", `${num(sum((r) => r.calc.canBind))} কপি`, "ভিতর ও কভার দুটোই তৈরি"],
-    ["গুদামে পাঠানো বাকি", `${num(sum((r) => r.calc.bind.wait))} কপি`, "বাঁধাই শেষ"],
+    ["গুদামে বা ক্লায়েন্টকে দেওয়া বাকি", `${num(sum((r) => r.calc.bind.wait))} কপি`, "কাজ শেষ"],
     ["প্রোডাকশনে আটকে থাকা টাকা", money(sum((r) => r.calc.wip)), "মধ্যবর্তী স্টকের মূল্য"],
   ];
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="mr-auto text-xl font-bold">বই প্রোডাকশন</h1>
+        <h1 className="mr-auto text-xl font-bold">প্রোডাকশন</h1>
+        {user.perms.has("production.quote") && <Link href="/production/quotes" className="btn-outline">খরচের হিসাব ও কোটেশন</Link>}
+        {user.perms.has("production.work") && <Link href="/production/opening" className="btn-outline">আগের প্লেট ও মাল তোলা</Link>}
         <Link href="/production/stock" className="btn-outline">মধ্যবর্তী স্টক</Link>
         {user.perms.has("production.work") && <Link href="/production/new" className="btn-primary">+ নতুন অর্ডার</Link>}
       </div>
@@ -60,16 +62,16 @@ export default async function ProductionList({ searchParams }: { searchParams: P
       <div className="card overflow-x-auto p-0">
         <table className="data-table">
           <thead>
-            <tr><th>অর্ডার</th><th>বই</th><th className="text-right">ভিতর তৈরি</th><th className="text-right">কভার তৈরি</th><th className="text-right">গুদামে গেছে</th><th className="text-right">প্রতি কপি খরচ</th><th className="text-right">আটকে আছে</th><th>অবস্থা</th></tr>
+            <tr><th>অর্ডার</th><th>বই</th><th className="text-right">ভিতর / কাজ তৈরি</th><th className="text-right">কভার তৈরি</th><th className="text-right">দেওয়া হয়েছে</th><th className="text-right">প্রতি কপি খরচ</th><th className="text-right">আটকে আছে</th><th>অবস্থা</th></tr>
           </thead>
           <tbody>
             {!rows.length && <tr><td colSpan={8} className="py-10 text-center text-gray-600">{q || st || sp.from || sp.to ? "এই খোঁজে কোনো অর্ডার নেই" : "এখনো কোনো অর্ডার নেই। \"নতুন অর্ডার\" দিয়ে শুরু করুন।"}</td></tr>}
             {rows.map(({ order: o, calc: c }) => (
               <tr key={o.id}>
                 <td className="whitespace-nowrap"><Link href={`/production/${o.id}`} className="font-semibold text-brand hover:underline">{poNo(o.id)}</Link><div className="text-xs text-gray-600">{fmtDate(o.date, "bn")}</div></td>
-                <td className="min-w-48"><Link href={`/production/${o.id}`} className="font-medium hover:underline">{o.title}</Link>{o.edition && <div className="text-xs text-gray-600">{o.edition}</div>}</td>
+                <td className="min-w-48"><Link href={`/production/${o.id}`} className="font-medium hover:underline">{o.title}</Link>{(o.customer || o.edition) && <div className="text-xs text-gray-600">{[o.customer && `ক্লায়েন্ট: ${o.customer}`, o.edition].filter(Boolean).join(" · ")}</div>}</td>
                 {[c.innerEnd, c.coverEnd].map((e, i) => (
-                  <td key={i} className="text-right tabular-nums">{num((e?.good ?? 0) + (e?.carried ?? 0))} {(i ? o.coverQty : o.innerQty) > 0 && <span className="text-gray-500">/ {num(i ? o.coverQty : o.innerQty)}</span>}<div className="text-xs text-gray-600">জমা {num(e?.wait ?? 0)}</div></td>
+                  <td key={i} className="text-right tabular-nums">{!e ? "—" : <>{num((e?.good ?? 0) + (e?.carried ?? 0))} {(i ? o.coverQty : o.innerQty) > 0 && <span className="text-gray-500">/ {num(i ? o.coverQty : o.innerQty)}</span>}<div className="text-xs text-gray-600">জমা {num(e?.wait ?? 0)}</div></>}</td>
                 ))}
                 <td className="text-right font-semibold tabular-nums">{num(c.sent)}</td>
                 <td className="text-right tabular-nums">{c.bind.unit ? money(c.bind.unit, 2) : "—"}</td>

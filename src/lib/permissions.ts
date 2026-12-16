@@ -34,6 +34,7 @@ const SPECIAL: FunctionDef[] = [
   // বই প্রোডাকশন (sql/production.sql)
   { code: "production.view", module: "production", name: { en: "Production — view", bn: "প্রোডাকশন — দেখা" } },
   { code: "production.work", module: "production", name: { en: "Production — orders, jobs and bills", bn: "প্রোডাকশন — অর্ডার, কাজ ও বিল লেখা" } },
+  { code: "production.quote", module: "production", name: { en: "Production — cost estimate and quotation", bn: "প্রোডাকশন — খরচের হিসাব ও কোটেশন" } },
   { code: "production.send", module: "production", name: { en: "Production — send books to warehouse", bn: "প্রোডাকশন — বই গুদামে পাঠানো" } },
   { code: "production.delete", module: "production", name: { en: "Production — delete entries / close orders", bn: "প্রোডাকশন — লেখা মোছা ও অর্ডার বন্ধ" } },
   { code: "reports.view", module: "report", name: { en: "Reports (ledger, P&L, balance sheet…)", bn: "রিপোর্ট (লেজার, লাভ-ক্ষতি, ব্যালান্স শিট…)" } },
@@ -123,7 +124,9 @@ export const MENU: MenuGroup[] = [
     label: MODULE_LABELS.production,
     items: [
       { href: "/production", perm: "production.view", label: { en: "Production Orders", bn: "প্রোডাকশন অর্ডার" } },
+      { href: "/production/quotes", perm: "production.quote", label: { en: "Estimates & Quotations", bn: "খরচের হিসাব ও কোটেশন" } },
       { href: "/production/new", perm: "production.work", label: { en: "New Production Order", bn: "নতুন অর্ডার" } },
+      { href: "/production/opening", perm: "production.work", label: { en: "Opening Plates & Parts", bn: "আগের প্লেট ও জমা মাল তোলা" } },
       { href: "/production/stock", perm: "production.view", label: { en: "Work-in-progress Stock", bn: "মধ্যবর্তী স্টক (ভিতর, কভার)" } },
     ],
   },

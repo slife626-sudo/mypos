@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { requirePerm } from "@/lib/auth";
 import { loadOrder, productionReady } from "@/lib/production";
-import { poNo } from "@/lib/production-calc";
+import { isFlat, poNo } from "@/lib/production-calc";
 import { searchProdBooks } from "../../actions";
 import { NotReady } from "../../NotReady";
 import { OrderForm } from "../../OrderForm";
@@ -24,7 +24,7 @@ export default async function EditProduction({ params }: { params: Promise<{ id:
       <h1 className="text-xl font-bold">{poNo(id)} এডিট</h1>
       <OrderForm
         init={{
-          id, version: o.version, date: o.date, book: book ?? { id: o.itemId, name: o.title, who: "", sku: o.sku, pages: o.pages, image: o.image, variants: [] }, barcode: o.barcode ?? "", edition: o.edition ?? "",
+          id, version: o.version, date: o.date, client: o.customerId ? { title: o.title, customer: o.customer ?? "", flat: isFlat(p.steps), lastStep: p.steps.find((s) => s.kind === "bind")?.name ?? "" } : null, book: book ?? { id: o.itemId, name: o.title, who: "", sku: o.sku, pages: o.pages, image: o.image, variants: [] }, barcode: o.barcode ?? "", edition: o.edition ?? "",
           pages: o.pages ? String(o.pages) : "", formaPages: String(o.formaPages), innerQty: String(o.innerQty), coverQty: String(o.coverQty), note: o.note ?? "", inner: rows("inner"), cover: rows("cover"),
         }}
       />

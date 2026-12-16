@@ -8,10 +8,10 @@
  */
 export type Lane = "inner" | "cover" | "final";
 export type StepKind = "plate" | "print" | "work" | "bind";
-export type PStep = { id: number; lane: Lane; seq: number; kind: StepKind; name: string };
+export type PStep = { id: number; lane: Lane; seq: number; kind: StepKind; name: string; ready?: boolean };
 export type PJob = { id: number; stepId: number; qty: number; good: number; waste: number };
 export type PCost = { stepId: number; kind: "work" | "paper" | "other"; amount: number };
-export type PMove = { kind: "carry" | "loss" | "diff"; dir: "out" | "in"; stepId: number | null; qty: number; value: number };
+export type PMove = { kind: "carry" | "loss" | "diff" | "open"; dir: "out" | "in"; stepId: number | null; qty: number; value: number };
 export type PDelivery = { qty: number; unitCost: number };
 export type PData = { steps: PStep[]; jobs: PJob[]; costs: PCost[]; moves: PMove[]; deliveries: PDelivery[] };
 
@@ -24,7 +24,7 @@ export type StepCalc = {
   good: number;
   waste: number;
   out: number;
-  /** অন্য অর্ডার থেকে আনা */
+  /** অন্য অর্ডার থেকে আনা + আগের মজুদ */
   carried: number;
   /** এই ধাপ শেষ হয়ে জমা আছে (পরের ধাপে যায়নি) */
   wait: number;
@@ -66,9 +66,15 @@ export const residualLabel = (c: Calc): [string, string] =>
 const r2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 export const LANE_BN: Record<Lane, string> = { inner: "ভিতর", cover: "কভার", final: "বাঁধাই" };
 
+/** কভার ছাড়া এক লাইনের কাজ (ক্যালেন্ডার, লিফলেট, ব্যাগ…) */
+export const isFlat = (steps: PStep[]) => steps.length > 0 && !steps.some((s) => s.lane === "cover");
+/** "ভিতর: ছাপা" — এক লাইনের কাজে শুধু "ছাপা" */
+export const stepTitle = (steps: PStep[], lane: Lane, name: string) => (lane === "final" || isFlat(steps) ? name : `${LANE_BN[lane]}: ${name}`);
+
 /** ওই ধাপ শেষ হওয়ার পর মালটার নাম */
 export function partName(steps: PStep[], s: PStep): string {
-  if (s.lane === "final") return "বাঁধাই করা বই";
+  if (s.lane === "final") return isFlat(steps) ? `${s.name} শেষ` : "বাঁধাই করা বই";
+  if (isFlat(steps)) return `${s.name} শেষ`;
   const last = steps.filter((x) => x.lane === s.lane).sort((a, b) => a.seq - b.seq).at(-1)?.id === s.id;
   if (last) return s.lane === "inner" ? `তৈরি ভিতর (${s.name} শেষ)` : s.kind === "print" ? "ছাপা কভার" : `তৈরি কভার (${s.name} শেষ)`;
   if (s.kind === "print") return s.lane === "inner" ? "ছাপা ফর্মার সেট" : "ছাপা কভার";
@@ -91,7 +97,6 @@ export function calcProduction(d: PData): Calc {
     const ins = d.moves.filter((m) => m.dir === "in" && m.stepId === step.id);
     const outs = d.moves.filter((m) => m.dir === "out" && m.stepId === step.id);
     const carried = sumBy(ins, (m) => m.qty);
-    const inV = sumBy(ins, (m) => m.value);
     const own = given - waste;
     const den = own + carried;
     const heads: Head[] = [];
@@ -107,7 +112,7 @@ export function calcProduction(d: PData): Calc {
         for (const p of pending) add(step.lane, p.name, p.v / den);
         for (const c of costs) add(step.lane, c.kind === "paper" ? "কাগজ" : c.kind === "other" ? "অন্যান্য" : step.name, c.amount / den);
       }
-      add(step.lane, "আগের অর্ডারের মাল", inV / den);
+      for (const m of ins) add(step.lane, m.kind === "open" ? "আগের মজুদ" : "আগের অর্ডারের মাল", m.value / den);
     }
     if (jobs.some((j) => j.good + j.waste > j.qty)) out.ok = false;
     return { step, given, good, waste, out: own - good, carried, wait: good + carried - sumBy(outs, (m) => m.qty), cost: sumBy(costs, (c) => c.amount), unit: sumBy(heads, (h) => h.v), heads };
@@ -144,7 +149,8 @@ export function calcProduction(d: PData): Calc {
   out.sentValue = r2(sumBy(d.deliveries, (x) => r2(x.qty * x.unitCost)));
   bind.wait -= out.sent;
   for (const s of out.steps.values()) if (s.wait < 0 || s.out < 0) out.ok = false;
-  out.canBind = Math.max(0, Math.min(out.innerEnd?.wait ?? 0, out.coverEnd?.wait ?? 0));
+  const ends = [out.innerEnd, out.coverEnd].filter((e): e is StepCalc => e !== null);
+  out.canBind = ends.length ? Math.max(0, Math.min(...ends.map((e) => e.wait))) : 0;
 
   out.spend = r2(sumBy(d.costs, (c) => c.amount));
   out.carriedIn = r2(sumBy(d.moves.filter((m) => m.dir === "in"), (m) => m.value));
@@ -156,7 +162,7 @@ export function calcProduction(d: PData): Calc {
     if (s.step.kind === "plate") continue;
     const name = partName(d.steps, s.step);
     if (s.wait) out.lefts.push({ key: `w${s.step.id}`, lane: s.step.lane, stepId: s.step.id, name, atWorker: false, qty: s.wait, value: s.wait * s.unit });
-    if (s.out) out.lefts.push({ key: `o${s.step.id}`, lane: s.step.lane, stepId: s.step.id, name: `${s.step.lane === "final" ? "" : LANE_BN[s.step.lane] + ": "}${s.step.name} চলছে`, atWorker: true, qty: s.out, value: s.out * s.unit });
+    if (s.out) out.lefts.push({ key: `o${s.step.id}`, lane: s.step.lane, stepId: s.step.id, name: `${stepTitle(d.steps, s.step.lane, s.step.name)} চলছে`, atWorker: true, qty: s.out, value: s.out * s.unit });
   }
   out.residual = r2(out.wip - sumBy(out.lefts, (l) => l.value));
   if (Math.abs(out.residual) < 0.5) out.residual = 0;
@@ -181,3 +187,5 @@ export const formas = (pages: number, per: number) => (pages > 0 && per > 0 ? Ma
 export const poNo = (id: number) => `PO-${String(id).padStart(6, "0")}`;
 export const money = (n: number, d = 0) => `৳ ${(Math.abs(n) < 0.005 ? 0 : n).toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d })}`;
 export const num = (n: number) => n.toLocaleString("en-IN");
+/** যে ধাপগুলো সব অর্ডারে নিজে থেকেই থাকে, তাই আলাদা করে যোগ করা যায় না */
+export const isFixedStep = (name: string) => /^(ছাপা|ছাপানো|প্রিন্ট|প্রিন্টিং|প্লেট|প্লেট\s*\(?ctp\)?|ctp|বাঁধাই)$/i.test(name.trim());

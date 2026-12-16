@@ -1,11 +1,14 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { productionQuotes } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
 import { allowedWarehouses, fmtDate, partyOptions, todayDhaka } from "@/lib/docs";
 import { payMethods } from "@/lib/pay-methods";
 import { loadOrder, loadProduction, productionReady } from "@/lib/production";
-import { formas, num, poNo } from "@/lib/production-calc";
+import { formas, isFlat, num, poNo } from "@/lib/production-calc";
+import { cleanLines } from "@/lib/quote-calc";
 import { Flash } from "@/components/Flash";
 import { NotReady } from "../NotReady";
 import { Board } from "./Board";
@@ -22,16 +25,17 @@ export default async function ProductionOrder({ params, searchParams }: { params
   if (!p) notFound();
   const { order: o, calc: _calc, ...data } = p;
   const [others, sup, methods, whs] = await Promise.all([
-    loadProduction(sql`o.item_id = ${o.itemId} and o.id <> ${id} and o.status <> 'cancelled'`, sql`o.id desc`, 30),
+    o.customerId ? Promise.resolve([]) : loadProduction(sql`o.customer_id is null and o.item_id = ${o.itemId} and o.id <> ${id} and o.status <> 'cancelled'`, sql`o.id desc`, 30),
     partyOptions("supplier"),
     payMethods("bn"),
     allowedWarehouses(user),
   ]);
   const ok = (await searchParams).ok ?? "";
   const fresh = !p.jobs.length && !p.costs.length;
-  const can = { work: user.perms.has("production.work"), send: user.perms.has("production.send"), del: user.perms.has("production.delete"), addSupplier: user.perms.has("suppliers.edit") };
+  const can = { work: user.perms.has("production.work"), send: user.perms.has("production.send"), del: user.perms.has("production.delete"), addSupplier: user.perms.has("suppliers.edit"), bill: user.perms.has("sales.create"), receive: user.perms.has("vouchers.create") };
+  const [q] = o.quoteId ? await db.select().from(productionQuotes).where(eq(productionQuotes.id, o.quoteId)) : [];
   const fm = formas(o.pages, o.formaPages);
-  const meta = [poNo(id), o.edition, fmtDate(o.date, "bn"), fm ? `${num(o.pages)} পৃষ্ঠা, ${num(fm)} ফর্মা` : null, `পরিকল্পনা: ভিতর ${num(o.innerQty)}, কভার ${num(o.coverQty)}`, o.by].filter(Boolean).join(" · ");
+  const meta = [poNo(id), o.customer ? `ক্লায়েন্ট: ${o.customer}${o.customerPhone ? ` (${o.customerPhone})` : ""}` : null, o.edition, fmtDate(o.date, "bn"), fm ? `${num(o.pages)} পৃষ্ঠা, ${num(fm)} ফর্মা` : null, isFlat(p.steps) ? `পরিমাণ ${num(o.innerQty)}` : `পরিকল্পনা: ভিতর ${num(o.innerQty)}, কভার ${num(o.coverQty)}`, o.by].filter(Boolean).join(" · ");
 
   return (
     <div className="space-y-4">
@@ -48,7 +52,8 @@ export default async function ProductionOrder({ params, searchParams }: { params
       </div>
       <Board
         key={o.version}
-        order={{ id, version: o.version, status: o.status, formas: fm, innerQty: o.innerQty, coverQty: o.coverQty }}
+        order={{ id, version: o.version, status: o.status, formas: fm, innerQty: o.innerQty, coverQty: o.coverQty, client: o.customerId ? { id: o.customerId, name: o.customer ?? "", phone: o.customerPhone } : null }}
+        quote={q ? { id: q.id, qty: q.qty, price: Number(q.priceTotal), own: q.kind === "own", formas: formas(q.pages, q.formaPages), lines: cleanLines(q.lines).lines } : null}
         data={data}
         can={can}
         today={todayDhaka()}

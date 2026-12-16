@@ -158,6 +158,7 @@ async function stockFlow(f: string, t: string, wh: number[]) {
     purchase: "ক্রয়",
     purchase_return: "ক্রয় ফেরত",
     production: "প্রোডাকশন থেকে এসেছে",
+    production_use: "প্রোডাকশনে লেগেছে (কাগজ)",
     sale: "বিক্রয়",
     sale_return: "বিক্রয় ফেরত",
     transfer: "শাখা ট্রান্সফার",
@@ -178,7 +179,7 @@ async function topAndDead(f: string, t: string, wh: number[]) {
     db.execute(sql`select i.id, coalesce(nullif(i.name_bn, ''), i.name) as name, sum(sl.qty)::float as q, sum(sl.line_total)::float as amt,
         sum(sl.line_total - sl.unit_cost * sl.qty)::float as gp
       from sale_lines sl join sales s on s.id = sl.sale_id join items i on i.id = sl.item_id
-      where s.status = 'posted' and s.doc_date between ${f} and ${t} and s.warehouse_id in (${inList(wh)})
+      where s.status = 'posted' and i.sku <> 'PRINT-JOB' and s.doc_date between ${f} and ${t} and s.warehouse_id in (${inList(wh)})
       group by i.id order by amt desc limit 10`),
     db.execute(sql`with st as (
         select item_id, sum(qty) as q, sum(qty * unit_cost) as v from stock_movements

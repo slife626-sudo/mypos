@@ -212,6 +212,10 @@ export function refLink(refType: string, refId: number, extra?: { saleId?: numbe
       return { href: `/production/go?c=${refId}`, no: pad("PC") };
     case "production":
       return { href: `/production/go?d=${refId}`, no: pad("PD") };
+    case "production_sale":
+      return { href: `/production/go?d=${refId}`, no: pad("PD") };
+    case "production_open":
+      return { href: `/production/go?m=${refId}`, no: pad("PB") };
     case "production_loss":
       return { href: `/production/go?m=${refId}`, no: pad("PL") };
     default:
@@ -229,6 +233,8 @@ export const REF_LABEL: Record<string, L> = {
   manual: { en: "Journal", bn: "জার্নাল" },
   production_cost: { en: "Production cost", bn: "প্রোডাকশন খরচ" },
   production: { en: "Production received", bn: "প্রোডাকশন থেকে গুদামে" },
+  production_sale: { en: "Client job cost", bn: "ক্লায়েন্টের কাজের খরচ" },
+  production_open: { en: "Opening work in progress", bn: "প্রোডাকশনে আগের মজুদ" },
   production_loss: { en: "Production loss", bn: "প্রোডাকশনে নষ্ট" },
   opening_customer: { en: "Opening balance", bn: "প্রারম্ভিক বকেয়া" },
   opening_supplier: { en: "Opening balance", bn: "প্রারম্ভিক দেনা" },

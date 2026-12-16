@@ -240,6 +240,7 @@ src/
 ## পরের ধাপগুলো
 
 - **ধাপ ২-এর বাকি অংশ**: রিকুইজিশন, স্টক কাউন্ট শিট, দুই ধাপের ট্রান্সফার (Send/Receive), Sales/Purchase Order
+- **বই প্রোডাকশন** (হয়েছে): `sql/production.sql` , `sql/production-2.sql`, `sql/production-3.sql`, `/production`। অর্ডার → ভিতর ও কভারের ধাপ → বাঁধাই → গুদাম। হিসাব: `src/lib/production-calc.ts`, খাত `wip`।
 - **ধাপ ৪**: HR (ZKTeco অ্যাটেনডেন্স, শিফট, ছুটি, পে-রোল), Manufacturing (BOM, প্রোডাকশন অর্ডার)
 
 প্রোডাকশনে ডেটা জমা শুরু হওয়ার পর `db:push`-এর বদলে `db:generate` + `db:migrate` ব্যবহার করুন,

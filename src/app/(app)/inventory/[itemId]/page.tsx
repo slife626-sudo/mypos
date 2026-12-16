@@ -32,6 +32,7 @@ const TYPE: Record<string, { bn: string; en: string; tone: string }> = {
   purchase: { bn: "ক্রয়", en: "Purchase", tone: "bg-[#f1ecfe] text-[#6741d9]" },
   purchase_return: { bn: "ক্রয় ফেরত", en: "Purchase return", tone: "bg-[#fdf0e7] text-[#b4561b]" },
   production: { bn: "প্রোডাকশন", en: "Production", tone: "bg-[#fff1e6] text-[#b83c00]" },
+  production_use: { bn: "প্রোডাকশনে খরচ", en: "Used in production", tone: "bg-[#fff1e6] text-[#b83c00]" },
   transfer: { bn: "ট্রান্সফার", en: "Transfer", tone: "bg-[#eceef1] text-[#4a5562]" },
   adjust: { bn: "স্টক সমন্বয়", en: "Adjustment", tone: "bg-[#eceef1] text-[#4a5562]" },
   opening: { bn: "প্রারম্ভিক স্টক", en: "Opening stock", tone: "bg-[#eef0ff] text-[#4f46e5]" },
@@ -115,6 +116,8 @@ export default async function ItemLedger({ params, searchParams }: { params: Pro
         return { href: `/purchases/${m.purchase_id}`, no: docNo("PR", m.ref_id) };
       case "production":
         return { href: `/production/go?d=${m.ref_id}`, no: docNo("PD", m.ref_id) };
+      case "production_use":
+        return { href: `/production/go?c=${m.ref_id}`, no: docNo("PC", m.ref_id) };
       case "transfer":
         return { href: `/transfers/${m.ref_id}`, no: docNo("T", m.ref_id) };
       default:

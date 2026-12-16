@@ -1,19 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, useTransition } from "react";
-import { formas, num } from "@/lib/production-calc";
-import { saveOrder, searchProdBooks, type BookHit, type OrderInput } from "./actions";
+import { useRef, useState, useTransition } from "react";
+import { formas, isFixedStep, num } from "@/lib/production-calc";
+import { saveOrder, type BookHit, type OrderInput } from "./actions";
+import { BookSearch } from "./BookSearch";
 
-type Row = { key: string; id?: number; name: string };
-export type FormInit = Omit<OrderInput, "inner" | "cover" | "itemId"> & { book: BookHit | null; inner: { id?: number; name: string; used?: boolean }[]; cover: { id?: number; name: string; used?: boolean }[] };
+export type Row = { key: string; id?: number; name: string };
+export type FormInit = Omit<OrderInput, "inner" | "cover" | "itemId"> & { book: BookHit | null; client?: { title: string; customer: string; flat: boolean; lastStep: string } | null; inner: { id?: number; name: string; used?: boolean }[]; cover: { id?: number; name: string; used?: boolean }[] };
 
-const toNum = (s: string) => Number(s.replace(/[০-৯]/g, (d) => String("০১২৩৪৫৬৭৮৯".indexOf(d))).replace(/[,\s]/g, "")) || 0;
-const COVER_HINTS = ["লেমিনেশন (গ্লসি)", "লেমিনেশন (ম্যাট)", "স্পট ইউভি", "ফয়েল", "এমবোস", "ডাই কাট", "বোর্ড লাগানো"];
-const INNER_HINTS = ["ফর্মা ভাঁজ", "সেলাই", "গেদারিং"];
+export const toNum = (s: string) => Number(s.replace(/[০-৯]/g, (d) => String("০১২৩৪৫৬৭৮৯".indexOf(d))).replace(/[,\s]/g, "")) || 0;
+export const COVER_HINTS = ["লেমিনেশন (গ্লসি)", "লেমিনেশন (ম্যাট)", "স্পট ইউভি", "ফয়েল", "এমবোস", "ডাই কাট", "বোর্ড লাগানো"];
+export const INNER_HINTS = ["ফর্মা ভাঁজ", "সেলাই", "গেদারিং"];
 
 /** ধাপের তালিকা: নাম বদলানো, উপরে-নিচে, যোগ, বাদ */
-function Steps({ title, fixed, rows, set, hints, locked }: { title: string; fixed: string; rows: Row[]; set: (r: Row[]) => void; hints: string[]; locked: Set<number> }) {
+export function Steps({ title, rows, set, hints, locked }: { title: string; rows: Row[]; set: (r: Row[]) => void; hints: string[]; locked: Set<number> }) {
   const n = useRef(0);
   const add = (name: string) => set([...rows, { key: `n${n.current++}${name}`, name }]);
   const move = (i: number, d: number) => {
@@ -26,14 +27,16 @@ function Steps({ title, fixed, rows, set, hints, locked }: { title: string; fixe
   return (
     <fieldset className="rounded-lg border border-gray-200 p-3">
       <legend className="px-1 font-semibold">{title}</legend>
-      <p className="mb-2 text-sm text-gray-600">{fixed}, তারপর:</p>
+      <p className="mb-2 text-sm text-gray-600">প্লেট ও ছাপা সব বইয়ে নিজে থেকেই থাকে। এর পরের কাজগুলো এখানে সাজান।</p>
       <ol className="space-y-2">
+        {["প্লেট (CTP)", "ছাপা"].map((n) => <li key={n} className="rounded-lg bg-gray-100 px-3 py-2 text-gray-600">{n}</li>)}
         {rows.map((r, i) => (
-          <li key={r.key} className="flex gap-1.5">
-            <input aria-label={`${title}: ধাপ ${i + 1}`} value={r.name} maxLength={60} onChange={(e) => set(rows.map((x) => (x.key === r.key ? { ...x, name: e.target.value } : x)))} className="input" />
+          <li key={r.key} className="flex flex-wrap gap-1.5">
+            <input aria-label={`${title}: ধাপ ${i + 1}`} value={r.name} maxLength={60} onChange={(e) => set(rows.map((x) => (x.key === r.key ? { ...x, name: e.target.value } : x)))} className={`input min-w-0 flex-1 ${isFixedStep(r.name) ? "border-red-400" : ""}`} />
             <button type="button" className={sq} disabled={!i} onClick={() => move(i, -1)} aria-label={`${r.name} উপরে নিন`}>↑</button>
             <button type="button" className={sq} disabled={i === rows.length - 1} onClick={() => move(i, 1)} aria-label={`${r.name} নিচে নিন`}>↓</button>
             <button type="button" className={sq} disabled={Boolean(r.id && locked.has(r.id))} title={r.id && locked.has(r.id) ? "এই ধাপে কাজ লেখা আছে" : "বাদ দিন"} onClick={() => set(rows.filter((x) => x.key !== r.key))} aria-label={`${r.name} বাদ দিন`}>×</button>
+            {isFixedStep(r.name) && <span className="w-full text-sm text-red-700">এই ধাপ উপরে আগে থেকেই আছে। × চেপে বাদ দিন।</span>}
           </li>
         ))}
       </ol>
@@ -53,33 +56,20 @@ export function OrderForm({ init }: { init: FormInit }) {
   const [inner, setInner] = useState<Row[]>(init.inner.map((x, i) => ({ ...x, key: `i${i}` })));
   const [cover, setCover] = useState<Row[]>(init.cover.map((x, i) => ({ ...x, key: `c${i}` })));
   const locked = new Set([...init.inner, ...init.cover].filter((x) => x.used && x.id).map((x) => x.id!));
-  const [q, setQ] = useState("");
-  const [hits, setHits] = useState<BookHit[] | null>(null);
+  const [cl, setCl] = useState(init.client ?? null);
   const [err, setErr] = useState("");
   const [busy, go] = useTransition();
   const up = (k: keyof FormInit) => (e: { target: { value: string } }) => setF((o) => ({ ...o, [k]: e.target.value }));
 
-  useEffect(() => {
-    if (!q.trim()) return setHits(null);
-    let on = true;
-    const t = setTimeout(() => searchProdBooks(q).then((r) => on && setHits(r)).catch(() => on && setHits([])), 250);
-    return () => {
-      on = false;
-      clearTimeout(t);
-    };
-  }, [q]);
-
   const pick = (b: BookHit) => {
     setBook(b);
-    setQ("");
-    setHits(null);
     setF((o) => ({ ...o, barcode: b.variants[0]?.barcode ?? "", pages: b.pages ? String(b.pages) : o.pages }));
   };
   const fm = formas(toNum(f.pages), toNum(f.formaPages));
   const save = () => {
     setErr("");
     go(async () => {
-      const r = await saveOrder({ ...f, itemId: book?.id ?? 0, inner: inner.map(({ id, name }) => ({ id, name })), cover: cover.map(({ id, name }) => ({ id, name })) });
+      const r = await saveOrder({ ...f, title: cl?.title, lastStep: cl?.lastStep, itemId: book?.id ?? 0, inner: inner.map(({ id, name }) => ({ id, name })), cover: cover.map(({ id, name }) => ({ id, name })) });
       if (r?.error) setErr(r.error);
     });
   };
@@ -92,7 +82,13 @@ export function OrderForm({ init }: { init: FormInit }) {
       }}
       className="card space-y-4"
     >
-      <div>
+      {cl && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label><span className="label">কাজের নাম</span><input value={cl.title} maxLength={200} onChange={(e) => setCl({ ...cl, title: e.target.value })} className="input" /></label>
+          <div><span className="label">ক্লায়েন্ট</span><p className="rounded-lg bg-gray-100 px-3 py-2">{cl.customer}</p></div>
+        </div>
+      )}
+      {!cl && <div>
         <label className="label" htmlFor="bq">কোন বই</label>
         {book ? (
           <div className="flex items-center gap-3 rounded-lg border border-gray-200 bg-gray-50 p-2.5">
@@ -104,30 +100,11 @@ export function OrderForm({ init }: { init: FormInit }) {
             <button type="button" className="btn-outline" onClick={() => setBook(null)}>বদলান</button>
           </div>
         ) : (
-          <div className="relative">
-            <input id="bq" autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (hits?.[0]) pick(hits[0]); } }} className="input" placeholder="বইয়ের নাম, লেখক, কোড বা বারকোড লিখুন" autoComplete="off" />
-            {hits && (
-              <ul className="absolute z-30 mt-1 max-h-80 w-full overflow-auto rounded-lg border border-gray-200 bg-white py-1 shadow-lg">
-                {hits.map((b) => (
-                  <li key={b.id}>
-                    <button type="button" onClick={() => pick(b)} className="block w-full px-3 py-2 text-left hover:bg-brand-light">
-                      <span className="font-medium">{b.name}</span>
-                      <span className="block text-sm text-gray-600">{[b.sku, b.who].filter(Boolean).join(" · ")}</span>
-                    </button>
-                  </li>
-                ))}
-                {!hits.length && (
-                  <li className="px-3 py-2 text-sm text-gray-600">
-                    এই নামে বই নেই। নতুন বই হলে আগে <Link href="/items/new" className="text-brand underline">আইটেমে যোগ করুন</Link>।
-                  </li>
-                )}
-              </ul>
-            )}
-          </div>
+          <BookSearch id="bq" autoFocus onPick={pick} />
         )}
-      </div>
+      </div>}
 
-      {book && book.variants.length > 1 && (
+      {!cl && book && book.variants.length > 1 && (
         <label className="block">
           <span className="label">কোন সংস্করণ / বারকোড</span>
           <select value={f.barcode} onChange={up("barcode")} className="input">
@@ -137,8 +114,8 @@ export function OrderForm({ init }: { init: FormInit }) {
       )}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <label><span className="label">ভিতর কত কপি ছাপবেন</span><input inputMode="numeric" value={f.innerQty} onChange={up("innerQty")} className="input" placeholder="যেমন 1000" /></label>
-        <label><span className="label">কভার কত কপি ছাপবেন</span><input inputMode="numeric" value={f.coverQty} onChange={up("coverQty")} className="input" placeholder="যেমন 3000" /></label>
+        <label><span className="label">{cl?.flat ? "কত কপি ছাপবেন" : "ভিতর কত কপি ছাপবেন"}</span><input inputMode="numeric" value={f.innerQty} onChange={up("innerQty")} className="input" placeholder="যেমন 1000" /></label>
+        {!cl?.flat && <label><span className="label">কভার কত কপি ছাপবেন</span><input inputMode="numeric" value={f.coverQty} onChange={up("coverQty")} className="input" placeholder="যেমন 3000" /></label>}
         <label><span className="label">মুদ্রণ</span><input value={f.edition} maxLength={60} onChange={up("edition")} className="input" placeholder="যেমন ২য় মুদ্রণ" /></label>
         <label><span className="label">মোট পৃষ্ঠা</span><input inputMode="numeric" value={f.pages} onChange={up("pages")} className="input" /></label>
         <label><span className="label">এক ফর্মায় কয় পৃষ্ঠা</span><input inputMode="numeric" value={f.formaPages} onChange={up("formaPages")} className="input" /></label>
@@ -151,8 +128,9 @@ export function OrderForm({ init }: { init: FormInit }) {
       )}
 
       <div className="grid gap-3 lg:grid-cols-2">
-        <Steps title="ভিতরের ধাপ" fixed="প্লেট, ছাপা" rows={inner} set={setInner} hints={INNER_HINTS} locked={locked} />
-        <Steps title="কভারের ধাপ" fixed="প্লেট, ছাপা" rows={cover} set={setCover} hints={COVER_HINTS} locked={locked} />
+        <Steps title={cl?.flat ? "কাজের ধাপ" : "ভিতরের ধাপ"} rows={inner} set={setInner} hints={INNER_HINTS} locked={locked} />
+        {!cl?.flat && <Steps title="কভারের ধাপ" rows={cover} set={setCover} hints={COVER_HINTS} locked={locked} />}
+        {cl?.flat && <label className="block"><span className="label">শেষ ধাপের নাম</span><input value={cl.lastStep} maxLength={60} onChange={(e) => setCl({ ...cl, lastStep: e.target.value })} className="input" /></label>}
       </div>
       <label className="block"><span className="label">নোট</span><textarea rows={2} value={f.note} onChange={up("note")} className="input" /></label>
 

@@ -459,7 +459,7 @@ export function ItemEditor({
                     <label className={bs.label}>Unit</label>
                     <select value={f.unit} onChange={(e) => up({ unit: e.target.value })} className={bs.select}>
                       {UNITS.map((u) => (
-                        <option key={u} value={u}>{u[0].toUpperCase() + u.slice(1)}</option>
+                        <option key={u} value={u}>{u[0].toUpperCase() + u.slice(1)}{u === "ream" ? " (রিম)" : u === "sheet" ? " (শিট)" : ""}</option>
                       ))}
                     </select>
                   </div>

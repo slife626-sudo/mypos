@@ -12,7 +12,7 @@ export const metadata = { title: "আগের প্লেট ও জমা ম
 export default async function Opening() {
   await requirePerm("production.work");
   if (!(await productionReady())) return <NotReady />;
-  const [last] = await loadProduction(sql`o.status <> 'cancelled'`, sql`o.id desc`, 1);
+  const [last] = await loadProduction(sql`o.status <> 'cancelled' and o.customer_id is null`, sql`o.id desc`, 1);
   const names = (lane: string, def: string[]) => {
     const l = last?.steps.filter((s) => s.lane === lane && s.kind === "work" && !isFixedStep(s.name)).map((s) => s.name) ?? [];
     return l.length ? l : def;

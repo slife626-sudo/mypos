@@ -75,7 +75,7 @@ export type ItemFormOptions = {
 
 export type SaveResult = { error: string } | { ok: true; id: number; sku: string; created: boolean } | null;
 
-export const UNITS = ["pcs", "set", "kg", "gm"] as const;
+export const UNITS = ["pcs", "set", "kg", "gm", "ream", "sheet"] as const;
 export const LANGUAGES = ["আরবী-বাংলা", "বাংলা", "আরবী", "ইংরেজি", "উর্দু"];
 export const BINDINGS = ["হার্ডকভার", "পেপারব্যাক", "বোর্ড বাঁধাই"];
 export const COUNTRIES = ["বাংলাদেশ", "ভারত", "পাকিস্তান", "সৌদি আরব", "লেবানন", "মিশর"];

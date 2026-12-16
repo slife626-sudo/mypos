@@ -215,7 +215,7 @@ export async function loadDashboard(opts: { range: Range; wh: number[]; allWh: {
 
   /* ── সেরা বই, প্রকাশনী, শাখা ── */
   const lineBase = sql`from sale_lines sl join sales s on s.id = sl.sale_id join items i on i.id = sl.item_id
-    left join publications p on p.id = i.publication_id where ${salesWhere(P.from, P.to, wh, null)}`;
+    left join publications p on p.id = i.publication_id where i.sku <> 'PRINT-JOB' and ${salesWhere(P.from, P.to, wh, null)}`;
   const [topRes, pubRes, brRes] = await Promise.all([
     db.execute(sql`select i.id, i.name, coalesce(p.name, '') as pub, sum(sl.qty)::float as q, sum(sl.line_total)::float as amt ${lineBase}
       group by i.id, i.name, p.name order by amt desc limit 8`),
