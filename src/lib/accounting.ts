@@ -208,6 +208,12 @@ export function refLink(refType: string, refId: number, extra?: { saleId?: numbe
       return { href: `/vouchers/${refId}`, no: pad(isVoucherKind(extra?.kind) ? VOUCHER_KINDS[extra!.kind as VoucherKind].prefix : "V") };
     case "manual":
       return { href: `/journals/${refId}`, no: pad("JV") };
+    case "production_cost":
+      return { href: `/production/go?c=${refId}`, no: pad("PC") };
+    case "production":
+      return { href: `/production/go?d=${refId}`, no: pad("PD") };
+    case "production_loss":
+      return { href: `/production/go?m=${refId}`, no: pad("PL") };
     default:
       return { href: "#", no: refType.startsWith("opening") ? "Opening" : pad("J") };
   }
@@ -221,6 +227,9 @@ export const REF_LABEL: Record<string, L> = {
   adjust: { en: "Stock adjustment", bn: "স্টক সমন্বয়" },
   voucher: { en: "Voucher", bn: "ভাউচার" },
   manual: { en: "Journal", bn: "জার্নাল" },
+  production_cost: { en: "Production cost", bn: "প্রোডাকশন খরচ" },
+  production: { en: "Production received", bn: "প্রোডাকশন থেকে গুদামে" },
+  production_loss: { en: "Production loss", bn: "প্রোডাকশনে নষ্ট" },
   opening_customer: { en: "Opening balance", bn: "প্রারম্ভিক বকেয়া" },
   opening_supplier: { en: "Opening balance", bn: "প্রারম্ভিক দেনা" },
 };

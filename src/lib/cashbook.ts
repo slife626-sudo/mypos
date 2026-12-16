@@ -28,6 +28,7 @@ const C: Record<string, [L, CfSec]> = {
   collect: [{ en: "Customer collections", bn: "কাস্টমারের বাকি আদায়" }, "operating"],
   supp_back: [{ en: "Refunds from suppliers", bn: "সাপ্লায়ার থেকে ফেরত" }, "operating"],
   purchase: [{ en: "Paid at purchase", bn: "ক্রয়ে নগদ পরিশোধ" }, "operating"],
+  production: [{ en: "Paid for book production", bn: "বই প্রোডাকশনে নগদ খরচ" }, "operating"],
   supp_pay: [{ en: "Supplier payments", bn: "সাপ্লায়ারকে পরিশোধ" }, "operating"],
   cust_back: [{ en: "Returns / refunds to customers", bn: "কাস্টমারকে ফেরত (বিক্রয় ফেরত / রিফান্ড)" }, "operating"],
   op_other: [{ en: "Other operating", bn: "অন্যান্য ব্যবসায়িক" }, "operating"],
@@ -80,6 +81,8 @@ function categorize(r: Raw): { cat: string; label: L; sec: CfSec } {
       return pick("cust_back");
     case "purchase":
       return pick("purchase");
+    case "production_cost":
+      return pick("production");
     case "payment":
       return pick("supp_pay");
     case "purchase_return":

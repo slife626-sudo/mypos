@@ -1,0 +1,65 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { sql } from "drizzle-orm";
+import { requirePerm } from "@/lib/auth";
+import { allowedWarehouses, fmtDate, partyOptions, todayDhaka } from "@/lib/docs";
+import { payMethods } from "@/lib/pay-methods";
+import { loadOrder, loadProduction, productionReady } from "@/lib/production";
+import { formas, num, poNo } from "@/lib/production-calc";
+import { Flash } from "@/components/Flash";
+import { NotReady } from "../NotReady";
+import { Board } from "./Board";
+
+export const metadata = { title: "প্রোডাকশন অর্ডার" };
+
+const OK: Record<string, string> = { new: "অর্ডার তৈরি হয়েছে। এখন প্লেট বা ছাপার ধাপে চাপ দিয়ে কাজ লিখুন।", saved: "সেভ হয়েছে" };
+
+export default async function ProductionOrder({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string }> }) {
+  const user = await requirePerm("production.view");
+  if (!(await productionReady())) return <NotReady />;
+  const id = Number((await params).id);
+  const p = Number.isInteger(id) && id > 0 && id < 2e9 ? await loadOrder(id) : null;
+  if (!p) notFound();
+  const { order: o, calc: _calc, ...data } = p;
+  const [others, sup, methods, whs] = await Promise.all([
+    loadProduction(sql`o.item_id = ${o.itemId} and o.id <> ${id} and o.status <> 'cancelled'`, sql`o.id desc`, 30),
+    partyOptions("supplier"),
+    payMethods("bn"),
+    allowedWarehouses(user),
+  ]);
+  const ok = (await searchParams).ok ?? "";
+  const fresh = !p.jobs.length && !p.costs.length;
+  const can = { work: user.perms.has("production.work"), send: user.perms.has("production.send"), del: user.perms.has("production.delete"), addSupplier: user.perms.has("suppliers.edit") };
+  const fm = formas(o.pages, o.formaPages);
+  const meta = [poNo(id), o.edition, fmtDate(o.date, "bn"), fm ? `${num(o.pages)} পৃষ্ঠা, ${num(fm)} ফর্মা` : null, `পরিকল্পনা: ভিতর ${num(o.innerQty)}, কভার ${num(o.coverQty)}`, o.by].filter(Boolean).join(" · ");
+
+  return (
+    <div className="space-y-4">
+      <Flash ok={ok === "new" && !fresh ? undefined : OK[ok]} />
+      <div className="flex flex-wrap items-start gap-3">
+        {o.image && <img src={o.image} alt="" className="h-16 w-12 rounded object-cover shadow-sm" />}
+        <div className="mr-auto min-w-0">
+          <h1 className="text-xl leading-tight font-bold">{o.title}</h1>
+          <p className="mt-1 text-sm text-gray-600">{meta}</p>
+          {o.note && <p className="mt-1 text-sm whitespace-pre-line text-gray-700">{o.note}</p>}
+        </div>
+        <Link href="/production" className="btn-outline">সব অর্ডার</Link>
+        {can.work && o.status === "running" && <Link href={`/production/${id}/edit`} className="btn-outline">অর্ডার এডিট</Link>}
+      </div>
+      <Board
+        key={o.version}
+        order={{ id, version: o.version, status: o.status, formas: fm, innerQty: o.innerQty, coverQty: o.coverQty }}
+        data={data}
+        can={can}
+        today={todayDhaka()}
+        suppliers={sup.map((s) => ({ id: s.id, name: s.phone ? `${s.name} (${s.phone})` : s.name }))}
+        methods={methods.filter((m) => m.active).map((m) => ({ v: m.v, label: m.label }))}
+        allMethods={methods.map((m) => ({ v: m.v, label: m.label }))}
+        warehouses={whs}
+        others={others
+          .map((x) => ({ id: x.order.id, version: x.order.version, edition: x.order.edition, inner: x.calc.innerEnd ? { wait: x.calc.innerEnd.wait, unit: x.calc.innerEnd.unit } : null, cover: x.calc.coverEnd ? { wait: x.calc.coverEnd.wait, unit: x.calc.coverEnd.unit } : null }))
+          .filter((x) => (x.inner?.wait ?? 0) > 0 || (x.cover?.wait ?? 0) > 0)}
+      />
+    </div>
+  );
+}

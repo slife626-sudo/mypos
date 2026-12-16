@@ -11,6 +11,7 @@ const LBL: Record<string, L> = {
   collect: { en: "Collections from customers (dues)", bn: "কাস্টমারের বাকি আদায়" },
   cust_back: { en: "Refunds to customers (returns / refunds)", bn: "কাস্টমারকে ফেরত (বিক্রয় ফেরত ও রিফান্ড)" },
   purchase: { en: "Paid at purchase", bn: "ক্রয়ের সময় পরিশোধ" },
+  production: { en: "Paid for book production", bn: "বই প্রোডাকশনে নগদ খরচ" },
   supp_pay: { en: "Payments to suppliers / publishers", bn: "সাপ্লায়ার / প্রকাশনীকে পরিশোধ" },
   supp_back: { en: "Refunds from suppliers", bn: "সাপ্লায়ার থেকে ফেরত পাওয়া টাকা" },
   op_other: { en: "Other operating items", bn: "অন্যান্য ব্যবসায়িক লেনদেন" },
@@ -76,6 +77,7 @@ export async function cashFlow(from: string, to: string) {
       case "receive": add("operating", "collect", net, n); continue;
       case "sale_return": case "refund_customer": add("operating", "cust_back", net, n); continue;
       case "purchase": add("operating", "purchase", net, n); continue;
+      case "production_cost": add("operating", "production", net, n); continue;
       case "payment": add("operating", "supp_pay", net, n); continue;
       case "purchase_return": case "refund_supplier": add("operating", "supp_back", net, n); continue;
       case "expense": add("operating", "exp:" + r.acc_id, net, n, head, r.acc_id ?? undefined); continue;
@@ -101,7 +103,7 @@ export async function cashFlow(from: string, to: string) {
     else add("operating", "op_other", net, n);
   }
 
-  const ORDER = ["sale", "collect", "cust_back", "purchase", "supp_pay", "supp_back", "exp:", "inc:", "op_other", "loan_give", "loan_collect", "asset", "loan_take", "loan_repay", "capital", "opening", "fin_other"];
+  const ORDER = ["sale", "collect", "cust_back", "purchase", "production", "supp_pay", "supp_back", "exp:", "inc:", "op_other", "loan_give", "loan_collect", "asset", "loan_take", "loan_repay", "capital", "opening", "fin_other"];
   const rank = (k: string) => {
     const i = ORDER.findIndex((o) => (o.endsWith(":") ? k.startsWith(o) : k === o));
     return i < 0 ? 99 : i;

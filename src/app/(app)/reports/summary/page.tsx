@@ -424,6 +424,12 @@ export default async function SummaryPage({ searchParams }: { searchParams: Prom
                     </tr>
                   </tbody>
                 </table>
+                {Math.abs(S.wip) >= 1 && (
+                  <Link href="/production/stock" className="mt-2 flex justify-between rounded-lg bg-orange-50 px-2 py-1.5 text-xs text-orange-900 hover:underline">
+                    <span>এর বাইরে প্রোডাকশনে আটকে আছে (অসম্পূর্ণ বই)</span>
+                    <b className="tabular-nums">৳ {tk(S.wip)}</b>
+                  </Link>
+                )}
               </div>
               <div>
                 <div className="mb-1 text-xs font-semibold text-gray-600">সবচেয়ে বেশি বিক্রি</div>

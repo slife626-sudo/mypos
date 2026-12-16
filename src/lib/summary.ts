@@ -1,3 +1,4 @@
+import { wipBalance } from "./production";
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { VOUCHER_KINDS, isVoucherKind } from "./accounting";
@@ -156,6 +157,7 @@ async function stockFlow(f: string, t: string, wh: number[]) {
   const L: Record<string, string> = {
     purchase: "ক্রয়",
     purchase_return: "ক্রয় ফেরত",
+    production: "প্রোডাকশন থেকে এসেছে",
     sale: "বিক্রয়",
     sale_return: "বিক্রয় ফেরত",
     transfer: "শাখা ট্রান্সফার",
@@ -293,7 +295,7 @@ async function duesBlock(f: string, t: string) {
 export type Summary = Awaited<ReturnType<typeof loadSummary>>;
 
 export async function loadSummary(P: SumPeriod, wh: number[], allWh: boolean) {
-  const [cur, prev, pl, plPrev, vouchers, cash, dues, stock, td, transfers, branches, months, pendingWeb] = await Promise.all([
+  const [cur, prev, pl, plPrev, vouchers, cash, dues, stock, td, transfers, branches, months, pendingWeb, wip] = await Promise.all([
     docTotals(P.from, P.to, wh),
     docTotals(P.pFrom, P.pTo, wh),
     plTotals(P.from, P.to),
@@ -310,6 +312,7 @@ export async function loadSummary(P: SumPeriod, wh: number[], allWh: boolean) {
       .execute(sql`select count(*)::int as c, coalesce(sum(total), 0)::float as v from sale_drafts where source = 'ecommerce'`)
       .then((r) => r.rows[0] as { c: number; v: number })
       .catch(() => ({ c: 0, v: 0 })),
+    wipBalance(P.to),
   ]);
   return {
     cur,
@@ -335,6 +338,8 @@ export async function loadSummary(P: SumPeriod, wh: number[], allWh: boolean) {
     transfers,
     branches,
     months,
+    /** প্রোডাকশনে আটকে থাকা টাকা (উৎপাদনাধীন মাল) */
+    wip,
     pendingWeb: { count: n(pendingWeb.c), value: n(pendingWeb.v) },
   };
 }

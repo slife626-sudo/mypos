@@ -16,6 +16,7 @@ const TXN_TYPES: { key: string; en: string; bn: string; tone: string; icon: stri
   { key: "sale_return", en: "Sale Return", bn: "বিক্রয় ফেরত", tone: "bg-[#fdf0e7] text-[#b4561b]", icon: "M9 14 4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3" },
   { key: "purchase", en: "Purchase", bn: "ক্রয়", tone: "bg-[#f1ecfe] text-[#6741d9]", icon: "M6 7h12l-1 13H7zM9 7a3 3 0 0 1 6 0" },
   { key: "purchase_return", en: "Purchase Return", bn: "ক্রয় ফেরত", tone: "bg-[#fdf0e7] text-[#b4561b]", icon: "M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3" },
+  { key: "production", en: "Production", bn: "প্রোডাকশন", tone: "bg-[#fff1e6] text-[#b83c00]", icon: "M3 21V9l6 4V9l6 4V4h6v17zM7 17h2M12 17h2M17 17h1" },
   { key: "receive", en: "Receive", bn: "আদায়", tone: "bg-[#e7f6ec] text-[#0f6b25]", icon: "M12 3v12M7 10l5 5 5-5M4 21h16" },
   { key: "payment", en: "Payment", bn: "পরিশোধ", tone: "bg-[#fdecec] text-[#a52121]", icon: "M3 6h18v12H3zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6" },
   { key: "expense", en: "Expense", bn: "খরচ", tone: "bg-[#fdecec] text-[#a52121]", icon: "M3 7h18v12H3zM3 7l2-3h14l2 3" },
@@ -41,6 +42,7 @@ const TKEY = sql.raw(`case
   when e.ref_type = 'voucher' then case when v.kind like 'loan%' then 'loan' when v.kind like 'refund%' then 'refund' else v.kind end
   when e.ref_type = 'manual' then 'journal'
   when e.ref_type like 'opening%' then 'opening'
+  when e.ref_type like 'production%' then 'production'
   else e.ref_type end`);
 
 const BASE = sql.raw(`
@@ -63,6 +65,7 @@ const BASE = sql.raw(`
       when e.ref_type = 'purchase' then p.supplier_id
       when e.ref_type = 'purchase_return' then p2.supplier_id
       when e.ref_type = 'voucher' and v.party_type = 'supplier' then v.party_id
+      when e.ref_type = 'production_cost' then (select l.party_id from journal_lines l where l.entry_id = e.id and l.party_type = 'supplier' limit 1)
       when e.ref_type = 'opening_supplier' then e.ref_id end`);
 
 export default async function Transactions({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; type?: string; ok?: string; err?: string }> }) {
@@ -100,7 +103,7 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
       select * from (
         select e.id, e.doc_date::text as d, e.ref_type, e.ref_id, e.memo, ${TKEY} as tkey,
                coalesce(s.total, sr.total, p.total, pr.total, v.amount,
-                 (select sum(l.debit) from journal_lines l where l.entry_id = e.id), 0)::float as amt,
+                 (select sum(l.debit) filter (where not (e.ref_type = 'production_cost' and l.party_type is not null)) from journal_lines l where l.entry_id = e.id), 0)::float as amt,
                v.kind, v.note as vnote, s.legacy_no, sr.sale_id, pr.purchase_id, mj.memo as jmemo,
                coalesce(c.name, su.name) as party, coalesce(c.phone, su.phone) as phone, c.address,
                coalesce(ca.name_bn, ca.name) as counter
@@ -111,7 +114,7 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
       order by x.d desc, x.id desc
       limit 3000`),
     db.execute(sql`select ${TKEY} as tkey, count(*)::int as n,
-        sum(coalesce(s.total, sr.total, p.total, pr.total, v.amount, (select sum(l.debit) from journal_lines l where l.entry_id = e.id), 0))::float as amt
+        sum(coalesce(s.total, sr.total, p.total, pr.total, v.amount, (select sum(l.debit) filter (where not (e.ref_type = 'production_cost' and l.party_type is not null)) from journal_lines l where l.entry_id = e.id), 0))::float as amt
       ${BASE} where e.doc_date between ${from} and ${to} group by 1`),
     // নগদ/ব্যাংকে টাকা আসা-যাওয়া (একই হিসাবের মধ্যে ট্রান্সফার বাদে)
     db.execute(sql`
@@ -133,7 +136,7 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
   };
   const viewPerm: Record<string, string> = {
     sale: "sales.view", sale_return: "sales.view", purchase: "purchases.view", purchase_return: "purchases.view",
-    adjust: "inventory.adjust", journal: "journals.manage", opening: "",
+    production: "production.view", adjust: "inventory.adjust", journal: "journals.manage", opening: "",
   };
   const rows: TxnRow[] = (listRes.rows as Raw[]).map((r) => {
     const link = refLink(r.ref_type, Number(r.ref_id), { saleId: r.sale_id, purchaseId: r.purchase_id, kind: r.kind });
@@ -145,6 +148,8 @@ export default async function Transactions({ searchParams }: { searchParams: Pro
           ? (r.jmemo ?? r.memo ?? "")
           : r.ref_type === "voucher"
             ? [r.party ?? r.counter, r.vnote].filter(Boolean).join(" — ")
+            : r.ref_type.startsWith("production")
+              ? [r.party, r.memo].filter(Boolean).join(" — ")
             : r.party
               ? [r.party, r.phone].filter(Boolean).join(", ")
               : (r.memo ?? "");

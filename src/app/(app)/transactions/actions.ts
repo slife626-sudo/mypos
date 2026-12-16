@@ -17,13 +17,13 @@ const restoreCost = (purchaseId: number) =>
   db
     .update(items)
     .set({
-      purchasePrice: sql`coalesce((select m.unit_cost from stock_movements m where m.ref_type = 'purchase' and m.item_id = ${items.id} order by m.doc_date desc, m.ref_id desc limit 1), ${items.purchasePrice})`,
+      purchasePrice: sql`coalesce((select m.unit_cost from stock_movements m where m.ref_type in ('purchase', 'production') and m.item_id = ${items.id} order by m.doc_date desc, m.id desc limit 1), ${items.purchasePrice})`,
       updatedAt: new Date(),
     })
     .where(
       and(
         inArray(items.id, db.select({ id: purchaseLines.itemId }).from(purchaseLines).where(eq(purchaseLines.purchaseId, purchaseId))),
-        sql`not exists (select 1 from stock_movements m where m.ref_type = 'purchase' and m.item_id = ${items.id} and m.unit_cost = ${items.purchasePrice})`,
+        sql`not exists (select 1 from stock_movements m where m.ref_type in ('purchase', 'production') and m.item_id = ${items.id} and m.unit_cost = ${items.purchasePrice})`,
       ),
     );
 

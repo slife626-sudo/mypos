@@ -31,6 +31,11 @@ const SPECIAL: FunctionDef[] = [
   { code: "journals.manage", module: "accounting", name: { en: "Manual journal / opening balances", bn: "ম্যানুয়াল জার্নাল / শুরুর ব্যালান্স" } },
   { code: "installments.view", module: "accounting", name: { en: "Installments — view", bn: "কিস্তি — দেখা" } },
   { code: "installments.manage", module: "accounting", name: { en: "Installments — create / close", bn: "কিস্তি — তৈরি / বন্ধ" } },
+  // বই প্রোডাকশন (sql/production.sql)
+  { code: "production.view", module: "production", name: { en: "Production — view", bn: "প্রোডাকশন — দেখা" } },
+  { code: "production.work", module: "production", name: { en: "Production — orders, jobs and bills", bn: "প্রোডাকশন — অর্ডার, কাজ ও বিল লেখা" } },
+  { code: "production.send", module: "production", name: { en: "Production — send books to warehouse", bn: "প্রোডাকশন — বই গুদামে পাঠানো" } },
+  { code: "production.delete", module: "production", name: { en: "Production — delete entries / close orders", bn: "প্রোডাকশন — লেখা মোছা ও অর্ডার বন্ধ" } },
   { code: "reports.view", module: "report", name: { en: "Reports (ledger, P&L, balance sheet…)", bn: "রিপোর্ট (লেজার, লাভ-ক্ষতি, ব্যালান্স শিট…)" } },
 ];
 
@@ -52,6 +57,7 @@ export const MODULE_LABELS: Record<string, L> = {
   config: { en: "Config", bn: "কনফিগ" },
   accounting: { en: "Accounting", bn: "হিসাব" },
   purchase: { en: "Purchase", bn: "ক্রয়" },
+  production: { en: "Production", bn: "প্রোডাকশন" },
   inventory: { en: "Inventory", bn: "ইনভেন্টরি" },
   sale: { en: "Sale", bn: "বিক্রয়" },
   report: { en: "Report", bn: "রিপোর্ট" },
@@ -110,6 +116,15 @@ export const MENU: MenuGroup[] = [
       { href: "/purchases/orders", perm: "purchases.view", label: { en: "Purchase Demand List", bn: "ক্রয়ের চাহিদা তালিকা" } },
       { href: "/purchases/returns", perm: "purchases.view", label: { en: "Purchase Returns", bn: "ক্রয় ফেরত তালিকা" } },
       { href: "/purchases/returns/supplier", perm: "purchases.return", label: { en: "Supplier Return (multi-purchase)", bn: "সাপ্লায়ার ধরে ফেরত" } },
+    ],
+  },
+  {
+    key: "production",
+    label: MODULE_LABELS.production,
+    items: [
+      { href: "/production", perm: "production.view", label: { en: "Production Orders", bn: "প্রোডাকশন অর্ডার" } },
+      { href: "/production/new", perm: "production.work", label: { en: "New Production Order", bn: "নতুন অর্ডার" } },
+      { href: "/production/stock", perm: "production.view", label: { en: "Work-in-progress Stock", bn: "মধ্যবর্তী স্টক (ভিতর, কভার)" } },
     ],
   },
   {

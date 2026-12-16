@@ -21,8 +21,8 @@ export type CostMismatch = {
   options: { cost: string; qty: number; last: string }[];
 };
 
-/** স্টকে যে দরে ঢুকেছে: ক্রয়, আর যোগ করা সমন্বয় / ওপেনিং স্টক */
-const IN = sql`(b.ref_type = 'purchase' or (b.ref_type in ('adjust', 'opening') and b.qty > 0))`;
+/** স্টকে যে দরে ঢুকেছে: ক্রয়, নিজেদের প্রোডাকশন, আর যোগ করা সমন্বয় / ওপেনিং স্টক */
+const IN = sql`(b.ref_type in ('purchase', 'production') or (b.ref_type in ('adjust', 'opening') and b.qty > 0))`;
 
 export async function costMismatches(warehouseIds: number[]): Promise<CostMismatch[]> {
   if (!warehouseIds.length) return [];
@@ -32,7 +32,7 @@ export async function costMismatches(warehouseIds: number[]): Promise<CostMismat
       select m.item_id, m.unit_cost, -sum(m.qty) as q, count(distinct m.ref_id) filter (where m.ref_type = 'sale') as n, min(m.doc_date) as d1, max(m.doc_date) as d2
       from stock_movements m
       where m.ref_type in ('sale', 'sale_return') and m.warehouse_id in (${wh})
-        and exists (select 1 from stock_movements b where b.item_id = m.item_id and b.ref_type = 'purchase')
+        and exists (select 1 from stock_movements b where b.item_id = m.item_id and b.ref_type in ('purchase', 'production'))
         and not exists (select 1 from stock_movements b where b.item_id = m.item_id and b.unit_cost = m.unit_cost and ${IN})
       group by 1, 2)
     select bad.item_id, bad.unit_cost::text as cost, bad.q::float as q, bad.n::int as n, bad.d1::text as d1, bad.d2::text as d2,
