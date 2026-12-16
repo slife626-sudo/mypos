@@ -32,8 +32,8 @@ export function WishHeart({ item, full = false }: { item: WishItem; full?: boole
   const label = on ? "উইশলিস্ট থেকে বাদ দিন" : "উইশলিস্টে যোগ করুন";
   if (full)
     return (
-      <button type="button" className={`h wsh ${on ? "on" : ""}`} onClick={click} aria-pressed={on} title={label}>
-        <i className={`bi bi-heart${on ? "-fill" : ""}`} /> {on ? "উইশলিস্টে আছে" : "উইশলিস্ট"}
+      <button type="button" className={`h wsh ${on ? "on" : ""}`} onClick={click} aria-pressed={on} aria-label={label} title={label}>
+        <i className={`bi bi-heart${on ? "-fill" : ""}`} /> <span>{on ? "উইশলিস্টে আছে" : "উইশলিস্ট"}</span>
       </button>
     );
   return (

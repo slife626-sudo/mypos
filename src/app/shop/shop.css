@@ -880,3 +880,11 @@
  .shop .pkgpr em{margin:0;background:#e8f6ee;color:#198754;border-radius:6px;padding:1px 8px;font-size:12.5px}
  .shop .pkgtot{gap:4px 14px;font-size:14px}
 }
+
+/* মোবাইলে কেনার দুই বোতামের পাশে উইশলিস্ট শুধু আইকন, যাতে এক সারিতে ধরে (স্টক না থাকলে লেখাসহ) */
+@media(max-width:600px){
+ .shop .pbt .g,.shop .pbt .r{flex:1 1 auto;min-height:42px;padding:6px 8px;white-space:nowrap}
+ .shop .pbt .wsh{min-height:42px}
+ .shop .pbt .g~.wsh{flex:0 0 42px;padding:0;justify-content:center;font-size:18px}
+ .shop .pbt .g~.wsh span{display:none}
+}
