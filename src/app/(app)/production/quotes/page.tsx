@@ -34,6 +34,7 @@ export default async function Quotes({ searchParams }: { searchParams: Promise<{
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-auto text-xl font-bold">খরচের হিসাব ও কোটেশন</h1>
         <Link href="/production" className="btn-outline">সব অর্ডার</Link>
+        <Link href="/production/rates" className="btn-outline">দরের আইটেম</Link>
         <Link href="/production/quotes/new" className="btn-primary">+ নতুন হিসাব</Link>
       </div>
       <form className="card grid gap-2 p-3 sm:grid-cols-[2fr_1fr_auto]">

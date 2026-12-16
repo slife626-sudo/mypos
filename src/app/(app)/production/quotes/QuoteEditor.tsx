@@ -6,11 +6,13 @@ import { useMemo, useRef, useState, useTransition } from "react";
 import { SearchSelect, type SelOpt } from "@/components/SearchSelect";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { formas, money, num } from "@/lib/production-calc";
-import { BASIS, DEFAULT_LINES, ROUNDS, STEP_BN, costAt, lineCost, newLine, otherQtys, qn, qtNo, quoteCalc, rateAt, type QBase, type QBasis, type QLane, type QLine, type QOpts, type QShape, type QStep } from "@/lib/quote-calc";
+import { BASIS, DEFAULT_LINES, ROUNDS, STEP_BN, applyRate, costAt, lineCost, newLine, otherQtys, qn, qtNo, quoteCalc, rateAt, ratesFor, type QBase, type QBasis, type QLane, type QLine, type QOpts, type QRate, type QShape, type QStep } from "@/lib/quote-calc";
 import { BookSearch } from "../BookSearch";
+import { addRate } from "../rates/actions";
+import { RateName } from "./RateName";
 import { acceptQuote, deleteRateSet, loadQuoteStart, saveQuote, saveRateSet, setQuoteStatus, type QuoteInput } from "./actions";
 
-type Lists = { sets: { id: number; name: string }[]; quotes: { id: number; title: string; qty: number }[]; orders: { id: number; title: string; qty: number }[]; customers: SelOpt[]; phones: Record<string, string>; company: string };
+type Lists = { sets: { id: number; name: string }[]; quotes: { id: number; title: string; qty: number }[]; orders: { id: number; title: string; qty: number }[]; customers: SelOpt[]; phones: Record<string, string>; company: string; rates: QRate[] | null };
 const seg = (on: boolean) => `min-h-11 flex-1 rounded-lg border px-3 py-2 text-center font-medium ${on ? "border-[#0b2350] bg-[#0b2350] text-white" : "border-gray-300 bg-white hover:bg-gray-50"}`;
 const tk = (n: number) => money(n, n < 10 ? 2 : Number.isInteger(Math.round(n * 100) / 100) ? 0 : 2);
 
@@ -25,6 +27,8 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
   const [msg, setMsg] = useState("");
   const [sure, setSure] = useState<"" | "accept" | "delete">("");
   const [busy, go] = useTransition();
+  const [added, setAdded] = useState<QRate[]>([]);
+  const rates = useMemo(() => [...(lists.rates ?? []), ...added.filter((a) => !lists.rates?.some((r) => r.id === a.id))], [lists.rates, added]);
   const kept = useRef<Partial<Record<QShape, QLine[]>>>({});
   const locked = status === "accepted";
   const own = f.kind === "own", flat = f.shape === "flat";
@@ -53,6 +57,15 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
       }
     });
   };
+  const remember = (i: number) =>
+    run(async () => {
+      const l = f.lines[i];
+      const r = await addRate({ name: l.name, step: l.step, place: flat || l.lane === "final" ? "any" : (l.lane as "inner" | "cover"), basis: l.basis, rate: l.rate, per: l.per, waste: l.waste });
+      if (!r.ok) return setErr(r.error);
+      setAdded((a) => [...a, r.rate]);
+      line(i, { rid: r.rate.id });
+      setMsg(`"${r.rate.name}" দরের আইটেমে রাখা হয়েছে`);
+    });
   const save = () =>
     run(async () => {
       const r = await saveQuote(f);
@@ -74,6 +87,7 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
         ...o, shape: s.shape, formaPages: String(s.formaPages), lines: s.lines, qty: s.qty && key.startsWith("set:") === false ? String(s.qty) : o.qty, pages: s.pages ? String(s.pages) : o.pages,
         title: o.title || (o.kind === "client" ? s.title : ""), spec: o.spec || s.spec, opts: { ...o.opts, markup: o.opts.markup || s.markup, final: "" },
       }));
+      if (s.changed) setMsg(`${num(s.changed)}টা লাইনে দরের আইটেমের এখনকার দর বসেছে`);
       setSetName(key.startsWith("set:") ? (lists.sets.find((x) => `set:${x.id}` === key)?.name ?? "") : "");
     });
   };
@@ -109,6 +123,7 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
           {status === "lost" && <p className="text-sm text-gray-600">কাজটা হয়নি বলে লেখা আছে</p>}
         </div>
         {f.id && <Link href={`/production/quotes/new?from=quote:${f.id}`} className="btn-outline">এটা থেকে নতুন হিসাব</Link>}
+        {lists.rates && <Link href="/production/rates" target="_blank" className="btn-outline">দরের আইটেম</Link>}
         <Link href="/production/quotes" className="btn-outline">সব হিসাব</Link>
       </div>
 
@@ -186,11 +201,13 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
                 {f.lines.map((l, i) => {
                   if (l.lane !== k) return null;
                   const x = lineCost(l, base.qty, fm);
+                  const item = l.rid ? rates.find((r) => r.id === l.rid) : undefined;
+                  const stale = item && qn(item.rate) > 0 && (qn(item.rate) !== qn(l.rate) || item.basis !== l.basis);
                   return (
                     <div key={i} data-line={l.name} className={`grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 border-b border-gray-100 py-2 sm:grid-cols-[auto_minmax(0,1.3fr)_minmax(0,1.2fr)_110px_110px_auto] ${l.on ? "" : "opacity-60"}`}>
                       <input type="checkbox" checked={l.on} onChange={(e) => line(i, { on: e.target.checked })} className="h-5 w-5" aria-label={`${l.name || "লাইন"} ধরুন`} />
-                      <input value={l.name} maxLength={60} onChange={(e) => line(i, { name: e.target.value })} className="input" placeholder="কীসের খরচ" aria-label="খরচের নাম" />
-                      <button type="button" onClick={() => setF((o) => ({ ...o, lines: o.lines.filter((_, n) => n !== i) }))} aria-label={`${l.name} মুছুন`} className="grid h-10 w-9 place-items-center rounded text-xl text-gray-500 hover:bg-red-50 hover:text-red-700 sm:order-last">×</button>
+                      <RateName l={l} list={ratesFor(l, rates, f.shape)} onPick={(r) => setF((o) => ({ ...o, lines: o.lines.map((y, n) => (n === i ? applyRate(y, r) : y)) }))} onName={(s) => line(i, { name: s, rid: undefined })} onAdd={lists.rates && !locked && qn(l.rate) > 0 ? () => remember(i) : null} />
+                      <button type="button" onClick={() => setF((o) => ({ ...o, lines: o.lines.filter((_, n) => n !== i) }))} aria-label={`${l.name} মুছুন`} className="grid h-10 w-9 place-items-center rounded text-xl text-gray-500 hover:bg-red-50 hover:text-red-700 sm:order-1">×</button>
                       <span className="sm:hidden" />
                       <select value={l.basis} onChange={(e) => line(i, { basis: e.target.value as QBasis })} className="input col-span-2 sm:col-span-1" aria-label={`${l.name} হিসাব কীভাবে`}>
                         {(Object.keys(BASIS) as QBasis[]).filter((b) => !flat || (b !== "forma" && b !== "formak")).map((b) => <option key={b} value={b}>{BASIS[b]}</option>)}
@@ -199,11 +216,14 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
                       <input inputMode="decimal" value={l.rate} onChange={(e) => line(i, { rate: e.target.value })} className={`input text-right tabular-nums ${l.on && !qn(l.rate) ? "border-amber-400" : ""}`} placeholder={l.basis === "ream" ? "রিমের দাম" : "দর"} aria-label={`${l.name} দর`} />
                       <span className="text-right font-medium whitespace-nowrap tabular-nums">{l.on ? money(x.amount) : "বাদ"}</span>
                       {l.basis === "ream" && l.on && (
-                        <div className="col-span-3 flex flex-wrap items-center gap-x-4 gap-y-1 pl-7 text-sm text-gray-700 sm:col-span-6">
+                        <div className="col-span-3 flex flex-wrap items-center gap-x-4 gap-y-1 pl-7 text-sm text-gray-700 sm:order-2 sm:col-span-6">
                           <label className="flex items-center gap-1.5">এক শিটে <input inputMode="decimal" value={l.per} onChange={(e) => line(i, { per: e.target.value })} className="input w-16 py-1 text-center" placeholder={!flat && k === "inner" ? "ফর্মা" : "1"} aria-label={`${l.name} এক শিটে কয়টা`} /> টা</label>
                           <label className="flex items-center gap-1.5">নষ্ট ধরুন <input inputMode="decimal" value={l.waste} onChange={(e) => line(i, { waste: e.target.value })} className="input w-16 py-1 text-center" placeholder="0" aria-label={`${l.name} নষ্ট শতাংশ`} /> %</label>
                           {x.sheets > 0 && <span className="tabular-nums">{num(x.sheets)} শিট, {num(Math.round((x.sheets / 500) * 100) / 100)} রিম</span>}
                         </div>
+                      )}
+                      {stale && !locked && l.on && (
+                        <p className="col-span-3 pl-7 text-sm text-gray-700 sm:order-2 sm:col-span-6">দরের আইটেমে এখন {money(qn(item.rate), Number.isInteger(qn(item.rate)) ? 0 : 2)} ({BASIS[item.basis]}) <button type="button" onClick={() => setF((o) => ({ ...o, lines: o.lines.map((y, n) => (n === i ? applyRate(y, item) : y)) }))} className="ml-1 font-medium text-brand underline">এই দর নিন</button></p>
                       )}
                     </div>
                   );

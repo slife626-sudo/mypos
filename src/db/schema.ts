@@ -1315,3 +1315,19 @@ export const productionRateSets = pgTable(
   },
   (t) => [uniqueIndex("production_rate_sets_name_uq").on(t.name)],
 );
+
+/** দরের আইটেম: কাগজ, ছাপা, লেমিনেশন, বাঁধাই… (sql/production-4.sql) */
+export const productionRates = pgTable("production_rates", {
+  id: serial("id").primaryKey(),
+  name: varchar("name", { length: 60 }).notNull(),
+  /** plate | paper | print | work | bind | other */
+  step: varchar("step", { length: 6 }).notNull(),
+  /** any | inner | cover */
+  place: varchar("place", { length: 6 }).default("any").notNull(),
+  /** once | copy | k | forma | formak | ream */
+  basis: varchar("basis", { length: 6 }).default("copy").notNull(),
+  rate: numeric("rate", { precision: 14, scale: 4 }).default("0").notNull(),
+  per: numeric("per", { precision: 10, scale: 4 }).default("0").notNull(),
+  waste: numeric("waste", { precision: 7, scale: 4 }).default("0").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});

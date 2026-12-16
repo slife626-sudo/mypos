@@ -10,7 +10,8 @@ import { asBatch } from "@/lib/doc-actions";
 import { isDate, nextIds, todayDhaka } from "@/lib/docs";
 import { loadOrder } from "@/lib/production";
 import { isFixedStep, isFlat } from "@/lib/production-calc";
-import { cleanLines, cleanOpts, qn, quoteCalc, type QLine, type QOpts, type QShape } from "@/lib/quote-calc";
+import { rateItems } from "@/lib/rate-items";
+import { cleanLines, cleanOpts, freshLines, qn, quoteCalc, type QLine, type QOpts, type QShape } from "@/lib/quote-calc";
 
 export type QuoteInput = {
   id?: number;
@@ -85,7 +86,7 @@ export async function saveQuote(p: QuoteInput): Promise<{ ok: true; id: number }
 }
 
 /* ───────── কোথা থেকে শুরু ───────── */
-export type QuoteStart = { shape: QShape; pages: number; formaPages: number; lines: QLine[]; qty: number; title: string; spec: string; markup: string };
+export type QuoteStart = { shape: QShape; pages: number; formaPages: number; lines: QLine[]; qty: number; title: string; spec: string; markup: string; /** তালিকার নতুন দরে কয়টা লাইন বদলেছে */ changed: number };
 
 /** set:3 = সেভ করা দর, quote:5 = আগের হিসাব, order:7 = আগের কাজের আসল খরচ */
 export async function loadQuoteStart(key: string): Promise<QuoteStart | null> {
@@ -95,11 +96,11 @@ export async function loadQuoteStart(key: string): Promise<QuoteStart | null> {
   if (!Number.isInteger(id) || id <= 0 || id > 2e9) return null;
   if (t === "set") {
     const [r] = await db.select().from(productionRateSets).where(eq(productionRateSets.id, id));
-    return r ? { shape: r.shape as QShape, pages: 0, formaPages: r.formaPages, lines: cleanLines(r.lines).lines, qty: 0, title: "", spec: "", markup: "" } : null;
+    return r ? { shape: r.shape as QShape, pages: 0, formaPages: r.formaPages, ...freshLines(cleanLines(r.lines).lines, (await rateItems()) ?? []), qty: 0, title: "", spec: "", markup: "" } : null;
   }
   if (t === "quote") {
     const [r] = await db.select().from(productionQuotes).where(eq(productionQuotes.id, id));
-    return r ? { shape: r.shape as QShape, pages: r.pages, formaPages: r.formaPages, lines: cleanLines(r.lines).lines, qty: r.qty, title: r.title, spec: r.spec ?? "", markup: cleanOpts(r.opts).opts.markup } : null;
+    return r ? { shape: r.shape as QShape, pages: r.pages, formaPages: r.formaPages, ...freshLines(cleanLines(r.lines).lines, (await rateItems()) ?? []), qty: r.qty, title: r.title, spec: r.spec ?? "", markup: cleanOpts(r.opts).opts.markup } : null;
   }
   if (t !== "order") return null;
   const o = await loadOrder(id);
@@ -123,7 +124,7 @@ export async function loadQuoteStart(key: string): Promise<QuoteStart | null> {
   const other = sum((c) => c.kind === "other");
   add({ lane: "final", step: "other", name: "পরিবহন ও অন্যান্য", basis: "once", rate: other });
   const qty = flat ? o.order.innerQty : Math.min(...[o.order.innerQty, o.order.coverQty].filter((n) => n > 0), Infinity);
-  return { shape: flat ? "flat" : "book", pages: o.order.pages, formaPages: o.order.formaPages, lines, qty: Number.isFinite(qty) ? qty : 0, title: o.order.customerId ? o.order.title : "", spec: "", markup: "" };
+  return { shape: flat ? "flat" : "book", pages: o.order.pages, formaPages: o.order.formaPages, lines, qty: Number.isFinite(qty) ? qty : 0, title: o.order.customerId ? o.order.title : "", spec: "", markup: "", changed: 0 };
 }
 
 /* ───────── দরের তালিকা ───────── */

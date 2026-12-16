@@ -18,7 +18,12 @@ export type QLine = {
   /** রিম হিসাবে: নষ্ট % */
   waste: string;
   on: boolean;
+  /** দরের আইটেম থেকে নেওয়া হলে তার আইডি */
+  rid?: number;
 };
+/** দরের আইটেম (প্রোডাকশন → দরের আইটেম) */
+export type QPlace = "any" | "inner" | "cover";
+export type QRate = { id: number; name: string; step: QStep; place: QPlace; basis: QBasis; rate: string; per: string; waste: string };
 export type QShape = "book" | "flat";
 export type QOpts = {
   markup: string;
@@ -145,7 +150,7 @@ export function cleanLines(v: unknown): { lines: QLine[]; bad: string | null } {
   const lines = (Array.isArray(v) ? v : []).slice(0, 60).flatMap((x: Partial<QLine>) => {
     const name = String(x?.name ?? "").trim().slice(0, 60);
     if (!name || !LANES.includes(String(x.lane)) || !STEPS.includes(String(x.step)) || !(String(x.basis) in BASIS)) return [];
-    return [{ lane: x.lane!, step: x.step!, name, basis: x.basis!, rate: num(x.rate, name), per: x.basis === "ream" ? num(x.per, name) : "", waste: x.basis === "ream" ? num(x.waste, name) : "", on: x.on !== false }];
+    return [{ lane: x.lane!, step: x.step!, name, basis: x.basis!, rate: num(x.rate, name), per: x.basis === "ream" ? num(x.per, name) : "", waste: x.basis === "ream" ? num(x.waste, name) : "", on: x.on !== false, ...(Number.isInteger(x.rid) && x.rid! > 0 ? { rid: x.rid } : {}) }];
   });
   return { lines, bad };
 }
@@ -164,4 +169,59 @@ export function cleanOpts(v: unknown): { opts: QOpts; bad: string | null } {
     },
     bad,
   };
+}
+
+/* ───────── দরের আইটেম ───────── */
+export const RATE_STEPS: { step: QStep; title: string; basis: QBasis; places: boolean }[] = [
+  { step: "paper", title: "কাগজ", basis: "ream", places: true },
+  { step: "plate", title: "প্লেট", basis: "forma", places: true },
+  { step: "print", title: "ছাপা", basis: "formak", places: true },
+  { step: "work", title: "ভাঁজ, সেলাই, লেমিনেশন ও অন্য কাজ", basis: "copy", places: true },
+  { step: "bind", title: "বাঁধাই / শেষ ধাপ", basis: "copy", places: false },
+  { step: "other", title: "পরিবহন ও অন্যান্য", basis: "once", places: false },
+];
+const C = (step: QStep, place: QPlace, basis: QBasis, names: string[]) => names.map((name) => ({ name, step, place, basis, rate: "", per: "", waste: "" }));
+/** শুধু নাম, দর ফাঁকা: নিজেরটা বসাতে হয় */
+export const COMMON_RATES: Omit<QRate, "id">[] = [
+  ...C("paper", "any", "ream", ["অফসেট ৭০ গ্রাম", "অফসেট ৮০ গ্রাম", "অফসেট ১০০ গ্রাম", "ক্রিম কাগজ ৭০ গ্রাম"]),
+  ...C("paper", "cover", "ream", ["আর্ট পেপার ১২০ গ্রাম", "আর্ট কার্ড ৩০০ গ্রাম"]),
+  ...C("plate", "inner", "forma", ["ভিতরের প্লেট"]),
+  ...C("plate", "cover", "once", ["কভারের প্লেট"]),
+  ...C("print", "inner", "formak", ["ভিতর ছাপা (১ রঙ)", "ভিতর ছাপা (৪ রঙ)"]),
+  ...C("print", "cover", "k", ["কভার ছাপা (৪ রঙ)"]),
+  ...C("work", "inner", "formak", ["ফর্মা ভাঁজ"]),
+  ...C("work", "inner", "copy", ["সেলাই"]),
+  ...C("work", "cover", "copy", ["লেমিনেশন (ম্যাট)", "লেমিনেশন (গ্লসি)", "স্পট ইউভি", "ফয়েল", "এমবোস", "ডাই কাট"]),
+  ...C("bind", "any", "copy", ["বাঁধাই (পেপারব্যাক)", "বাঁধাই (বোর্ড)", "কাটিং ও প্যাকিং"]),
+  ...C("other", "any", "once", ["পরিবহন", "ডিজাইন"]),
+];
+
+/** আইটেমের দর লাইনে বসানো। "এক শিটে কয়টা" আইটেমে না থাকলে লাইনেরটা থাকে */
+export const applyRate = (l: QLine, r: QRate): QLine => ({ ...l, rid: r.id, name: r.name, basis: r.basis, rate: r.rate, per: r.basis === "ream" ? r.per || (l.basis === "ream" ? l.per : "") : "", waste: r.basis === "ream" ? r.waste || (l.basis === "ream" ? l.waste : "") : "" });
+/** সেভ করা সেট বা আগের হিসাব থেকে শুরু হলে তালিকার এখনকার দর; কয়টা বদলাল তা-ও */
+export function freshLines(lines: QLine[], rates: QRate[]): { lines: QLine[]; changed: number } {
+  let changed = 0;
+  const out = lines.map((l) => {
+    const r = l.rid ? rates.find((x) => x.id === l.rid && x.step === l.step) : undefined;
+    if (!r || !qn(r.rate)) return l;
+    if (qn(r.rate) !== qn(l.rate) || r.basis !== l.basis) changed++;
+    return applyRate(l, r);
+  });
+  return { lines: out, changed };
+}
+/** এই লাইনে কোন আইটেমগুলো খাটে */
+export const ratesFor = (l: QLine, rates: QRate[], shape: QShape) =>
+  rates.filter((r) => r.step === l.step && (shape === "flat" ? r.basis !== "forma" && r.basis !== "formak" : r.place === "any" || l.lane === "final" || r.place === l.lane));
+
+export function cleanRate(x: Partial<Omit<QRate, "id">>): Omit<QRate, "id"> | { error: string } {
+  const name = String(x?.name ?? "").trim().slice(0, 60);
+  if (!name) return { error: "একটা আইটেমের নাম ফাঁকা আছে" };
+  if (!STEPS.includes(String(x.step)) || !(String(x.basis) in BASIS)) return { error: `"${name}": ধরন ঠিক নেই` };
+  const [rate, per, waste] = [qn(x.rate), x.basis === "ream" ? qn(x.per) : 0, x.basis === "ream" ? qn(x.waste) : 0];
+  if (Number.isNaN(rate)) return { error: `"${name}": দর সংখ্যায় লিখুন` };
+  if (Number.isNaN(per) || per > 100000) return { error: `"${name}": এক শিটে কয়টা, সংখ্যায় লিখুন` };
+  if (Number.isNaN(waste) || waste > 100) return { error: `"${name}": নষ্টের হার ০ থেকে ১০০-এর মধ্যে লিখুন` };
+  const t = (n: number) => (n ? String(n) : "");
+  const place = x.step === "bind" || x.step === "other" ? "any" : x.place === "inner" || x.place === "cover" ? x.place : "any";
+  return { name, step: x.step!, place, basis: x.basis!, rate: t(rate), per: t(per), waste: t(waste) };
 }
