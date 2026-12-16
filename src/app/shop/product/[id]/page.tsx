@@ -135,12 +135,7 @@ export default async function ProductPage({ params }: P) {
             image={p.image}
             gallery={p.gallery}
             video={p.video}
-            cover={
-              <>
-                {p.discount > 0 && <span className="dbad">{p.discount}% ছাড়</span>}
-                <Cover id={p.id} name={p.name} image={p.image} />
-              </>
-            }
+            cover={<Cover id={p.id} name={p.name} image={p.image} />}
           />
           <div className="pdx">
             <h1>{p.name}</h1>

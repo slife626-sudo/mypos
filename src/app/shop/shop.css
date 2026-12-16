@@ -140,7 +140,6 @@
 .shop .pdi{text-align:center}
 .shop .pdi .peek{color:#dc3545;font-weight:600;font-size:14px;display:block;margin-bottom:4px}
 .shop .pdi .pcv{border-radius:6px;border:1px solid #dee2e6;max-width:240px;margin:0 auto;position:relative;font-size:19px}
-.shop .pdi .dbad{font-size:14px;top:8px;left:8px;padding:4px 10px}
 .shop .pdx h1{font-size:23px;font-weight:700;margin:0 0 14px}
 .shop .pdx h1 small{font-weight:400;color:#6c757d;font-size:15px}
 .shop .r1{display:flex;gap:6px;font-size:14px;margin-bottom:7px;align-items:baseline}
@@ -244,7 +243,6 @@
 .shop .subs2 a:hover{background:var(--pr);color:#fff;border-color:var(--pr)}
 .shop .pdc{position:relative;max-width:240px;margin:0 auto}
 .shop .pdc .pcv{border-radius:6px;border:1px solid #dee2e6;font-size:19px}
-.shop .pdc .dbad{font-size:14px;top:8px;left:8px;padding:4px 10px}
 .shop .peek{color:#dc3545!important;font-weight:600;font-size:14px;display:inline-block;margin-bottom:6px}
 .shop .vlabel{font-size:13px;color:#6c757d}
 .shop .vr.out{opacity:.55}.shop .vr.out span{color:#6b7280}
