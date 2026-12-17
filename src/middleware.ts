@@ -40,6 +40,8 @@ export async function middleware(req: NextRequest) {
   }
 
   if (path === "/login" || path.startsWith("/login/")) return NextResponse.next();
+  // Google Drive-এর স্ক্রিপ্ট লগইন করে না, নিজের চাবি দেখায় (api/backup/drive)
+  if (path === "/api/backup/drive") return NextResponse.next();
 
   const session = await verifySession(req.cookies.get(SESSION_COOKIE)?.value);
   if (!session) {

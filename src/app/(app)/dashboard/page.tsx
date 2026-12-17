@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
+import { backupState } from "@/lib/backup/state";
 import { allowedWarehouses, docNo } from "@/lib/docs";
 import { bnNum, HOURS, loadDashboard, RANGES, type Range } from "@/lib/dashboard";
 import { getT } from "@/lib/i18n";
@@ -99,7 +100,24 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     { href: "/expenses/new", perm: "vouchers.create", label: "💳 খরচ" },
   ].filter((q) => can(q.perm));
 
-  const denied = sp.denied ? <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{t("denied")}</p> : null;
+  const deniedMsg = sp.denied ? <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{t("denied")}</p> : null;
+  // সুপার-অ্যাডমিনকে মনে করানো: ১০ দিনে কোনো ব্যাকআপ (হাতে বা Drive-এ) না হলে
+  const bk = user.isSuperadmin ? await backupState().catch(() => null) : null;
+  const lastBk = bk && Math.max(0, ...[bk.hand, bk.drive].map((r) => (r ? Date.parse(r.at) : 0)));
+  const bkDays = lastBk ? Math.floor((Date.now() - lastBk) / 86_400_000) : null;
+  const denied = (
+    <>
+      {deniedMsg}
+      {bk && (bkDays === null || bkDays >= 10) && (
+        <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          {bkDays === null ? "হিসাবের কোনো ব্যাকআপ এখনো নেওয়া হয়নি।" : `${bnNum(String(bkDays))} দিন হলো হিসাবের ব্যাকআপ নেওয়া হয়নি।`}{" "}
+          <Link href="/config/backup" className="font-semibold underline">
+            ব্যাকআপ নিন
+          </Link>
+        </p>
+      )}
+    </>
+  );
   const whs = can("sales.view") ? await allowedWarehouses(user) : [];
 
   if (!whs.length) {
