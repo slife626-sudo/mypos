@@ -126,7 +126,7 @@ export async function partyDues(kind: "customer" | "supplier", upto: string) {
 export async function partyStatement(kind: "customer" | "supplier", from: string, to: string) {
   const t = kind === "customer" ? sql`customers` : sql`suppliers`;
   const res = await db.execute(sql`
-    select p.id, p.name, p.phone, b.opening::float as opening, b.dr::float as dr, b.cr::float as cr, b.last_date::text as last_date
+    select p.id, p.name, p.phone, p.address, b.opening::float as opening, b.dr::float as dr, b.cr::float as cr, b.last_date::text as last_date
     from ${t} p
     join (select l.party_id,
                  coalesce(sum(l.debit - l.credit) filter (where e.doc_date < ${from}), 0) as opening,
@@ -137,13 +137,13 @@ export async function partyStatement(kind: "customer" | "supplier", from: string
           where l.party_type = ${kind} and l.party_id is not null and e.doc_date <= ${to}
           group by l.party_id) b on b.party_id = p.id
     where round(b.opening, 2) <> 0 or round(b.dr, 2) <> 0 or round(b.cr, 2) <> 0`);
-  return (res.rows as { id: number; name: string; phone: string | null; opening: number; dr: number; cr: number; last_date: string }[]).map((r) => {
+  return (res.rows as { id: number; name: string; phone: string | null; address: string | null; opening: number; dr: number; cr: number; last_date: string }[]).map((r) => {
     const opening = Number(r.opening), dr = Number(r.dr), cr = Number(r.cr);
     // কাস্টমার: ডেবিট = নতুন বাকি, ক্রেডিট = জমা; সাপ্লায়ার: ক্রেডিট = নতুন দেনা, ডেবিট = পরিশোধ
     const prev = kind === "customer" ? opening : -opening;
     const added = kind === "customer" ? dr : cr;
     const paid = kind === "customer" ? cr : dr;
-    return { id: Number(r.id), name: r.name, phone: r.phone, prev, added, paid, balance: prev + added - paid, lastDate: r.last_date };
+    return { id: Number(r.id), name: r.name, phone: r.phone, address: r.address?.trim() || null, prev, added, paid, balance: prev + added - paid, lastDate: r.last_date };
   });
 }
 

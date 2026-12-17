@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-type Row = { id: number; name: string; phone: string | null; prev: number; added: number; paid: number; balance: number; lastDate: string; old: boolean };
-type SortKey = "name" | "prev" | "added" | "paid" | "balance";
+type Row = { id: number; name: string; phone: string | null; address: string | null; prev: number; added: number; paid: number; balance: number; lastDate: string; old: boolean };
+type SortKey = "name" | "address" | "prev" | "added" | "paid" | "balance";
 
 const BN = "০১২৩৪৫৬৭৮৯";
 
@@ -71,15 +71,18 @@ export function DuesTable({ rows, kind, lang, from, to, canCollect }: { rows: Ro
 
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
-    const list = s ? rows.filter((r) => r.name.toLowerCase().includes(s) || (r.phone ?? "").replace(/\D/g, "").includes(s.replace(/\D/g, "") || "\u0000")) : rows;
+    const list = s ? rows.filter((r) => r.name.toLowerCase().includes(s) || (r.address ?? "").toLowerCase().includes(s) || (r.phone ?? "").replace(/\D/g, "").includes(s.replace(/\D/g, "") || "\u0000")) : rows;
     const m = sort.desc ? -1 : 1;
-    return [...list].sort((a, b) => (sort.k === "name" ? a.name.localeCompare(b.name) * m : (a[sort.k] - b[sort.k]) * m));
+    return [...list].sort((a, b) => (sort.k === "name" ? a.name.localeCompare(b.name) * m
+        // ঠিকানা না থাকলে সবসময় শেষে
+        : sort.k === "address" ? (a.address && b.address ? a.address.localeCompare(b.address) * m : Number(!a.address) - Number(!b.address))
+        : (a[sort.k] - b[sort.k]) * m));
   }, [rows, q, sort]);
   const sum = (k: "prev" | "added" | "paid" | "balance") => shown.reduce((a, r) => a + r[k], 0);
 
   const H = ({ k, children, right }: { k: SortKey; children: React.ReactNode; right?: boolean }) => (
     <th className={right ? "text-right" : ""}>
-      <button type="button" onClick={() => setSort((s) => ({ k, desc: s.k === k ? !s.desc : k !== "name" }))} className="inline-flex items-center gap-1 font-semibold hover:text-brand">
+      <button type="button" onClick={() => setSort((s) => ({ k, desc: s.k === k ? !s.desc : k !== "name" && k !== "address" }))} className="inline-flex items-center gap-1 font-semibold hover:text-brand">
         {children}
         <span className="text-[10px] text-gray-400">{sort.k === k ? (sort.desc ? "▼" : "▲") : "↕"}</span>
       </button>
@@ -95,7 +98,7 @@ export function DuesTable({ rows, kind, lang, from, to, canCollect }: { rows: Ro
             <circle cx="11" cy="11" r="7" />
             <path d="m20 20-3.5-3.5" />
           </svg>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={bn ? "নাম বা মোবাইল নম্বর দিয়ে খুঁজুন" : "Search by name or mobile"} className="input pl-9" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={bn ? "নাম, মোবাইল বা ঠিকানা দিয়ে খুঁজুন" : "Search by name, mobile or address"} className="input pl-9" />
         </div>
         <span className="text-sm text-gray-500">
           {dig(String(shown.length))} {bn ? "জন" : "parties"}
@@ -108,6 +111,7 @@ export function DuesTable({ rows, kind, lang, from, to, canCollect }: { rows: Ro
               <th className="w-12">{bn ? "ক্রমিক" : "#"}</th>
               <H k="name">{bn ? "নাম" : "Name"}</H>
               <th>{bn ? "মোবাইল নম্বর" : "Mobile"}</th>
+              <H k="address">{bn ? "ঠিকানা" : "Address"}</H>
               <H k="prev" right>{bn ? "পূর্বের জের" : "Previous"}</H>
               <H k="added" right>{cust ? (bn ? "নতুন বাকি" : "New due") : bn ? "নতুন দেনা" : "New payable"}</H>
               <H k="paid" right>{cust ? (bn ? "জমা" : "Received") : bn ? "পরিশোধ" : "Paid"}</H>
@@ -119,7 +123,7 @@ export function DuesTable({ rows, kind, lang, from, to, canCollect }: { rows: Ro
           <tbody>
             {shown.length === 0 && (
               <tr>
-                <td colSpan={9} className="py-8 text-center text-gray-500">{q ? (bn ? "এই নামে কেউ নেই" : "No match") : bn ? "কোনো বাকি নেই" : "Nothing outstanding"}</td>
+                <td colSpan={10} className="py-8 text-center text-gray-500">{q ? (bn ? "এই খোঁজে কেউ নেই" : "No match") : bn ? "কোনো বাকি নেই" : "Nothing outstanding"}</td>
               </tr>
             )}
             {shown.map((r, i) => (
@@ -130,6 +134,7 @@ export function DuesTable({ rows, kind, lang, from, to, canCollect }: { rows: Ro
                   {r.old && <span className="ml-2 rounded bg-red-50 px-1.5 py-0.5 text-[11px] font-semibold text-red-700">{bn ? "পুরনো" : "Old"}</span>}
                 </td>
                 <td className="whitespace-nowrap text-gray-600">{r.phone}</td>
+                <td className="min-w-40 max-w-64 text-sm break-words text-gray-600">{r.address}</td>
                 <td className="text-right tabular-nums">{signed(r.prev)}</td>
                 <td className="text-right tabular-nums">{r.added ? f(r.added) : ""}</td>
                 <td className="text-right text-green-700 tabular-nums">{r.paid ? f(r.paid) : ""}</td>
@@ -157,7 +162,7 @@ export function DuesTable({ rows, kind, lang, from, to, canCollect }: { rows: Ro
           {shown.length > 0 && (
             <tfoot>
               <tr className="font-bold [&_td]:border-t-2 [&_td]:px-3 [&_td]:py-2">
-                <td colSpan={3}>{bn ? "মোট" : "Total"}</td>
+                <td colSpan={4}>{bn ? "মোট" : "Total"}</td>
                 <td className="text-right tabular-nums">{signed(sum("prev"))}</td>
                 <td className="text-right tabular-nums">{f(sum("added"))}</td>
                 <td className="text-right text-green-700 tabular-nums">{f(sum("paid"))}</td>
