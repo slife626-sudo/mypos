@@ -56,17 +56,21 @@ export function ProductBuy({
           </>
         )}
       </div>
-      {pack && disc > 0 && mrp > price && <div className="psave">আজ {tk(mrp - price)} মূল্যছাড় পাচ্ছেন ({disc}%)</div>}
+      {/* ছাড়ের % উপরেই আছে; এখানে শুধু প্যাকেজের লাভ একবার */}
       {pack && (
         <div className="ppk">
-          <i className="bi bi-box-seam" /> {pack.books.toLocaleString("bn-BD")}টি বইয়ের প্যাকেজ
-          {pack.separate > price && (
-            <>
-              {" "}
-              · আলাদা কিনলে {tk(pack.separate)} <b>— প্যাকেজে সাশ্রয় {tk(pack.separate - price)}</b>
-            </>
-          )}{" "}
-          <a href="#package">বইগুলো দেখুন</a>
+          <i className="bi bi-box-seam" />
+          <div>
+            <b>{pack.books.toLocaleString("bn-BD")}টি বইয়ের প্যাকেজ</b>
+            {pack.separate > price && (
+              <span>
+                আলাদা কিনলে {tk(pack.separate)}, প্যাকেজে <em>{tk(pack.separate - price)} কম</em>
+              </span>
+            )}
+          </div>
+          <a href="#package">
+            বইগুলো দেখুন <i className="bi bi-chevron-down" />
+          </a>
         </div>
       )}
       {excerpt && (
