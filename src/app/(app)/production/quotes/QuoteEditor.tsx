@@ -6,14 +6,17 @@ import { useMemo, useRef, useState, useTransition } from "react";
 import { SearchSelect, type SelOpt } from "@/components/SearchSelect";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { formas, money, num } from "@/lib/production-calc";
-import { BASIS, DEFAULT_LINES, ROUNDS, STEP_BN, applyRate, costAt, lineCost, newLine, otherQtys, qn, qtNo, quoteCalc, rateAt, ratesFor, type QBase, type QBasis, type QLane, type QLine, type QOpts, type QRate, type QShape, type QStep } from "@/lib/quote-calc";
+import { BASIS, DEFAULT_LINES, ROUNDS, TYPES, autoSpec, fitLines, newGeo, startLines, STEP_BN, applyRate, costAt, lineCost, newLine, otherQtys, qn, qtNo, quoteCalc, rateAt, ratesFor, type QBase, type QBasis, type QGeo, type QLane, type QLine, type QOpts, type QRate, type QShape, type QStep, type QType } from "@/lib/quote-calc";
 import { BookSearch } from "../BookSearch";
-import { addRate } from "../rates/actions";
+import { addRate, rememberRates } from "../rates/actions";
+import { EasyPanel } from "./EasyPanel";
 import { RateName } from "./RateName";
-import { acceptQuote, deleteRateSet, loadQuoteStart, saveQuote, saveRateSet, setQuoteStatus, type QuoteInput } from "./actions";
+import { acceptQuote, deleteRateSet, loadQuoteStart, platesOf, saveQuote, saveRateSet, setQuoteStatus, type QuoteInput } from "./actions";
 
-type Lists = { sets: { id: number; name: string }[]; quotes: { id: number; title: string; qty: number }[]; orders: { id: number; title: string; qty: number }[]; customers: SelOpt[]; phones: Record<string, string>; company: string; rates: QRate[] | null };
+type Lists = { sets: { id: number; name: string; shape: QShape; formaPages: number; lines: QLine[] }[]; quotes: { id: number; title: string; qty: number }[]; orders: { id: number; title: string; qty: number }[]; customers: SelOpt[]; phones: Record<string, string>; company: string; rates: QRate[] | null };
 const seg = (on: boolean) => `min-h-11 flex-1 rounded-lg border px-3 py-2 text-center font-medium ${on ? "border-[#0b2350] bg-[#0b2350] text-white" : "border-gray-300 bg-white hover:bg-gray-50"}`;
+/** মাপ, পৃষ্ঠা বা কাগজ বদলালে শিটের হিসাব আবার বসানো */
+const fit = (o: QuoteInput): QuoteInput => ({ ...o, lines: fitLines(o.lines, o.opts.geo, qn(o.pages) || 0, qn(o.formaPages) || 16) });
 const tk = (n: number) => money(n, n < 10 ? 2 : Number.isInteger(Math.round(n * 100) / 100) ? 0 : 2);
 
 /** ক্যালকুলেটরের মতো: যা বদলাবেন, সাথে সাথে খরচ, দর ও লাভ বদলায় */
@@ -28,8 +31,17 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
   const [sure, setSure] = useState<"" | "accept" | "delete">("");
   const [busy, go] = useTransition();
   const [added, setAdded] = useState<QRate[]>([]);
-  const rates = useMemo(() => [...(lists.rates ?? []), ...added.filter((a) => !lists.rates?.some((r) => r.id === a.id))], [lists.rates, added]);
-  const kept = useRef<Partial<Record<QShape, QLine[]>>>({});
+  const [fresh, setFresh] = useState<QRate[] | null>(null);
+  const rates = useMemo(() => {
+    const l = fresh ?? lists.rates ?? [];
+    return [...l, ...added.filter((a) => !l.some((r) => r.id === a.id))];
+  }, [fresh, lists.rates, added]);
+  const [plates, setPlates] = useState<string[]>([]);
+  const geo = f.opts.geo ?? null;
+  // মাপ ছাড়া পুরোনো হিসাব আগের মতো বিস্তারিত ভাবেই খোলে
+  const [easy, setEasy] = useState(Boolean(init.opts.geo));
+  const [custom, setCustom] = useState(false);
+  const kept = useRef<Partial<Record<string, { lines: QLine[]; geo: QGeo | null }>>>({});
   const locked = status === "accepted";
   const own = f.kind === "own", flat = f.shape === "flat";
   const up = <K extends keyof QuoteInput>(k: K, v: QuoteInput[K]) => setF((o) => ({ ...o, [k]: v }));
@@ -40,6 +52,12 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
   const qty = qn(f.qty), pages = qn(f.pages) || 0, fp = qn(f.formaPages) || 16;
   const okQty = Number.isInteger(qty) && qty > 0 && qty <= 10_000_000;
   const base: QBase = { shape: f.shape, qty: okQty ? qty : 1, pages, formaPages: fp, lines: f.lines, opts: f.opts };
+  // প্যাকেজ: নাম দিয়ে রাখা বাছাইগুলো এই মাপ, পৃষ্ঠা ও কপিতে কত পড়ে
+  const packs = lists.sets.filter((s) => s.shape === f.shape).slice(0, 6).map((s) => {
+    const noPlate = f.lines.some((l) => l.step === "plate") && !f.lines.some((l) => l.step === "plate" && l.on);
+    const lines = fitLines(s.lines.map((l) => (l.step === "plate" && noPlate ? { ...l, on: false } : l)), geo, pages, fp);
+    return { id: s.id, name: s.name, lines, unit: own ? costAt({ ...base, lines }, base.qty) / base.qty : rateAt({ ...base, lines }, base.qty), sub: lines.filter((l) => l.on && (l.step === "bind" || (l.step === "work" && l.lane === "cover"))).map((l) => l.name).join(", ") };
+  });
   const c = useMemo(() => quoteCalc(base), [f]); // eslint-disable-line react-hooks/exhaustive-deps
   const fm = formas(pages, fp);
   const lanes: [QLane, string][] = flat ? [["inner", "ছাপার কাজ"], ["final", "শেষ ধাপ ও অন্যান্য"]] : [["inner", "বইয়ের ভিতর"], ["cover", "কভার"], ["final", "বাঁধাই ও অন্যান্য"]];
@@ -60,11 +78,11 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
   const remember = (i: number) =>
     run(async () => {
       const l = f.lines[i];
-      const r = await addRate({ name: l.name, step: l.step, place: flat || l.lane === "final" ? "any" : (l.lane as "inner" | "cover"), basis: l.basis, rate: l.rate, per: l.per, waste: l.waste });
+      const r = await addRate({ name: l.name, step: l.step, place: flat || l.lane === "final" ? "any" : (l.lane as "inner" | "cover"), basis: l.basis, rate: l.rate, per: l.per, waste: l.waste, sheet: l.sheet ?? "23x36" });
       if (!r.ok) return setErr(r.error);
       setAdded((a) => [...a, r.rate]);
       line(i, { rid: r.rate.id });
-      setMsg(`"${r.rate.name}" দরের আইটেমে রাখা হয়েছে`);
+      setMsg(`"${r.rate.name}" দরের তালিকায় রাখা হয়েছে`);
     });
   const save = () =>
     run(async () => {
@@ -83,36 +101,70 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
     run(async () => {
       const s = await loadQuoteStart(key);
       if (!s) return setErr("তালিকাটি আর নেই");
-      setF((o) => ({
+      // দরের তালিকা নিলে মাপ যেটা বাছা আছে সেটাই থাকে; আগের হিসাব নিলে তার মাপ
+      const g = key.startsWith("set:") ? (geo && TYPES[geo.type].shape === s.shape ? geo : newGeo(s.shape === "book" ? "book" : "cal")) : (s.geo ?? null);
+      setEasy(Boolean(g));
+      setF((o) => fit({
         ...o, shape: s.shape, formaPages: String(s.formaPages), lines: s.lines, qty: s.qty && key.startsWith("set:") === false ? String(s.qty) : o.qty, pages: s.pages ? String(s.pages) : o.pages,
-        title: o.title || (o.kind === "client" ? s.title : ""), spec: o.spec || s.spec, opts: { ...o.opts, markup: o.opts.markup || s.markup, final: "" },
+        title: o.title || (o.kind === "client" ? s.title : ""), spec: o.spec || s.spec, opts: { ...o.opts, markup: o.opts.markup || s.markup, final: "", geo: g },
       }));
-      if (s.changed) setMsg(`${num(s.changed)}টা লাইনে দরের আইটেমের এখনকার দর বসেছে`);
+      if (s.changed) setMsg(`${num(s.changed)}টা লাইনে দরের তালিকায়র এখনকার দর বসেছে`);
       setSetName(key.startsWith("set:") ? (lists.sets.find((x) => `set:${x.id}` === key)?.name ?? "") : "");
     });
   };
-  const shape = (s: QShape) => {
-    if (s === f.shape) return;
+  const kindNow: QType | "other" = geo?.type ?? (flat ? "other" : "book");
+  const toType = (t: QType | "other") => {
+    if (t === kindNow) return;
     // ধরন বদলালে আগেরটার লাইনগুলো মনে রাখা হয়, ফিরে এলে আবার পাওয়া যায়
-    kept.current[f.shape] = f.lines;
-    const lines = kept.current[s] ?? DEFAULT_LINES[s];
-    setF((o) => ({ ...o, shape: s, lines }));
+    kept.current[kindNow] = { lines: f.lines, geo };
+    const s: QShape = t === "other" ? "flat" : TYPES[t].shape;
+    const old = kept.current[t];
+    const g = old ? old.geo : t === "other" ? null : newGeo(t);
+    setF((o) => fit({ ...o, shape: s, lines: old?.lines ?? (t === "other" ? DEFAULT_LINES.flat : startLines(t, rates)), opts: { ...o.opts, geo: g } }));
+    setEasy(Boolean(g));
+    setCustom(false);
     setSetName("");
     setStart("");
   };
+  const toGeo = (p: Partial<QGeo>) => setF((o) => (o.opts.geo ? fit({ ...o, opts: { ...o.opts, geo: { ...o.opts.geo, ...p } } }) : o));
+  const setLines = (fn: (l: QLine[]) => QLine[]) => setF((o) => fit({ ...o, lines: fn(o.lines) }));
+  const toBook = (b: { id: number; name: string; pages: number | null }) => {
+    setF((o) => fit({ ...o, itemId: b.id, title: b.name, pages: b.pages ? String(b.pages) : o.pages }));
+    platesOf(b.id).then((l) => {
+      setPlates(l);
+      if (l.length) setLines((all) => all.map((x) => (x.step === "plate" && l.includes(x.lane) ? { ...x, on: false } : x)));
+    }).catch(() => setPlates([]));
+  };
+  const keep = () =>
+    run(async () => {
+      const r = await rememberRates({ lines: f.lines.filter((l) => !flat || l.lane !== "cover"), flat });
+      if (!r.ok) return setErr(r.error);
+      setFresh(r.rates);
+      setF((o) => ({ ...o, lines: o.lines.map((l) => { const x = l.on && !l.rid ? r.rates.find((y) => y.step === l.step && y.name === l.name && (flat || l.lane === "final" || y.place === "any" || y.place === l.lane)) : undefined; return x ? { ...l, rid: x.id } : l; }) }));
+      setMsg(`${num(r.count ?? 0)}টা দর তালিকায় রাখা হয়েছে`);
+    });
 
   const custName = f.customerId ? (lists.customers.find((x) => Number(x.id) === f.customerId)?.name.replace(/ \([^)]*\)$/, "") ?? "") : f.customerName;
   const phone = f.customerId ? (lists.phones[String(f.customerId)] ?? "") : f.customerPhone;
   const qs = okQty ? otherQtys(base) : [];
   const priceFor = (n: number) => (n === qty ? { unit: c.unitPrice, total: c.price } : { unit: rateAt(base, n), total: Math.round(rateAt(base, n) * n * 100) / 100 });
   const text = [
-    `*${lists.company}*`, `কোটেশন ${f.id ? qtNo(f.id) : ""}`, "", custName && `প্রিয় ${custName},`, `*${f.title}*`, f.spec, !flat && pages ? `পৃষ্ঠা: ${pages}` : "", "",
+    `*${lists.company}*`, `কোটেশন ${f.id ? qtNo(f.id) : ""}`, "", custName && `প্রিয় ${custName},`, `*${f.title}*`, f.spec, geo && !/মাপ/.test(f.spec) && qn(geo.w) > 0 && qn(geo.h) > 0 ? `মাপ: ${geo.w} × ${geo.h} ইঞ্চি` : "", !flat && pages ? `পৃষ্ঠা: ${pages}` : "", "",
     ...(f.opts.showOthers ? qs.map((n) => `${num(n)} কপি: প্রতি কপি ${tk(priceFor(n).unit)}, মোট ${tk(priceFor(n).total)}`) : [`পরিমাণ: ${num(qty || 0)} কপি`, `প্রতি কপি: ${tk(c.unitPrice)}`, `*মোট: ${tk(c.price)}*`]),
     "", qn(f.opts.validDays) ? `দর ${qn(f.opts.validDays)} দিন পর্যন্ত বহাল থাকবে।` : "", f.note,
   ].filter((x, i, a) => typeof x === "string" && (x !== "" || (i > 0 && a[i - 1] !== ""))).join("\n").trim();
 
   const net = (qn(f.opts.mrp) || 0) * (1 - Math.min(100, qn(f.opts.disc) || 0) / 100);
   const even = net > 0 ? Math.ceil(c.cost / net) : 0;
+
+  const sizeKey = geo ? (TYPES[geo.type].sizes.some(([w, h]) => w === geo.w && h === geo.h) ? `${geo.w}x${geo.h}` : geo.w || geo.h ? "x" : "") : "";
+  const keepSet = (
+            <div className="flex flex-wrap items-end gap-2 rounded-lg bg-gray-50 p-3">
+              <label className="min-w-48 flex-1"><span className="label">এখনকার বাছাইয়ের নাম</span><input value={setName} maxLength={80} onChange={(e) => setSetName(e.target.value)} className="input" placeholder={flat ? "যেমন: বড় ক্যালেন্ডার" : "যেমন: প্রিমিয়াম"} aria-label="প্যাকেজের নাম" /></label>
+              <button type="button" disabled={busy || !setName.trim()} className="btn-outline py-2" onClick={() => run(async () => { const r = await saveRateSet({ name: setName, shape: f.shape, formaPages: f.formaPages, lines: f.lines }); if (!r.ok) return setErr(r.error); setMsg(`"${setName.trim()}" প্যাকেজ রাখা হয়েছে`); setStart(`set:${r.id}`); router.refresh(); })}>{lists.sets.some((s) => s.name === setName.trim()) ? "প্যাকেজ আপডেট" : "প্যাকেজ রাখুন"}</button>
+              {start.startsWith("set:") && lists.sets.some((s) => s.name === setName.trim()) && <button type="button" disabled={busy} className="py-2 text-sm text-red-700 hover:underline" onClick={() => run(async () => { await deleteRateSet(Number(start.slice(4))); setStart(""); setSetName(""); setMsg("প্যাকেজ মোছা হয়েছে"); router.refresh(); })}>প্যাকেজটা মুছুন</button>}
+            </div>
+  );
 
   return (
     <div className="space-y-4">
@@ -123,7 +175,7 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
           {status === "lost" && <p className="text-sm text-gray-600">কাজটা হয়নি বলে লেখা আছে</p>}
         </div>
         {f.id && <Link href={`/production/quotes/new?from=quote:${f.id}`} className="btn-outline">এটা থেকে নতুন হিসাব</Link>}
-        {lists.rates && <Link href="/production/rates" target="_blank" className="btn-outline">দরের আইটেম</Link>}
+        {lists.rates && <Link href="/production/rates" target="_blank" className="btn-outline">দরের তালিকা</Link>}
         <Link href="/production/quotes" className="btn-outline">সব হিসাব</Link>
       </div>
 
@@ -139,32 +191,22 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
             <div className="grid gap-3 sm:grid-cols-2">
               <div role="group" aria-label="কার কাজ" className="flex gap-2">
                 <button type="button" aria-pressed={!own} onClick={() => up("kind", "client")} className={seg(!own)}>ক্লায়েন্টের কাজ</button>
-                <button type="button" aria-pressed={own} onClick={() => { shape("book"); up("kind", "own"); }} className={seg(own)}>নিজের বই</button>
+                <button type="button" aria-pressed={own} onClick={() => { toType("book"); up("kind", "own"); }} className={seg(own)}>নিজের বই</button>
               </div>
-              {!own && (
-                <div role="group" aria-label="কী কাজ" className="flex gap-2">
-                  <button type="button" aria-pressed={!flat} onClick={() => shape("book")} className={seg(!flat)}>বই</button>
-                  <button type="button" aria-pressed={flat} onClick={() => shape("flat")} className={seg(flat)}>ক্যালেন্ডার, লিফলেট, ব্যাগ…</button>
-                </div>
-              )}
             </div>
-            <label className="block">
-              <span className="label">দর কোথা থেকে আসবে</span>
-              <select value={start} onChange={(e) => begin(e.target.value)} className="input">
-                <option value="">নিজে লিখব</option>
-                {lists.sets.length > 0 && <optgroup label="আমার দরের তালিকা">{lists.sets.map((s) => <option key={s.id} value={`set:${s.id}`}>{s.name}</option>)}</optgroup>}
-                {lists.orders.length > 0 && <optgroup label="আগের কাজের আসল খরচ">{lists.orders.map((s) => <option key={s.id} value={`order:${s.id}`}>{s.title}, {num(s.qty)} কপি</option>)}</optgroup>}
-                {lists.quotes.length > 0 && <optgroup label="আগের হিসাব">{lists.quotes.filter((s) => s.id !== f.id).map((s) => <option key={s.id} value={`quote:${s.id}`}>{qtNo(s.id)} {s.title}, {num(s.qty)} কপি</option>)}</optgroup>}
-              </select>
-            </label>
+            {!own && (
+              <div role="group" aria-label="কী ছাপবেন" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {(["book", "cal", "leaf", "other"] as const).map((t) => <button key={t} type="button" aria-pressed={kindNow === t} onClick={() => toType(t)} className={seg(kindNow === t)}>{t === "other" ? "ব্যাগ ও অন্য কিছু" : TYPES[t].name}</button>)}
+              </div>
+            )}
             {own ? (
               <div>
                 <label className="label" htmlFor="qbook">কোন বই</label>
                 {f.itemId || f.title ? (
-                  <div className="flex items-center gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2"><b className="flex-1">{f.title}</b><button type="button" className="btn-outline" onClick={() => setF((o) => ({ ...o, itemId: null, title: "" }))}>বদলান</button></div>
+                  <div className="flex items-center gap-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2"><b className="flex-1">{f.title}</b><button type="button" className="btn-outline" onClick={() => { setPlates([]); setF((o) => fit({ ...o, itemId: null, title: "", lines: plates.length ? o.lines.map((l) => (l.step === "plate" ? { ...l, on: true } : l)) : o.lines })); }}>বদলান</button></div>
                 ) : (
                   <>
-                    <BookSearch id="qbook" onPick={(b) => setF((o) => ({ ...o, itemId: b.id, title: b.name, pages: b.pages ? String(b.pages) : o.pages }))} />
+                    <BookSearch id="qbook" onPick={toBook} />
                     <p className="mt-1 text-xs text-gray-600">বইটা এখনো আইটেমে না থাকলে নিচে শুধু নাম লিখে হিসাব করতে পারেন।</p>
                     <input aria-label="বইয়ের নাম" className="input mt-1" placeholder="নতুন বইয়ের নাম লিখে Enter দিন" onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); up("title", e.currentTarget.value.trim()); } }} onBlur={(e) => e.target.value.trim() && up("title", e.target.value.trim())} />
                   </>
@@ -181,16 +223,72 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
               </>
             )}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {geo && (
+                <label className="col-span-2">
+                  <span className="label">মাপ (ইঞ্চি)</span>
+                  <select name="size" value={custom ? "x" : sizeKey} onChange={(e) => { const v = e.target.value; setCustom(v === "x"); if (v !== "x" && v) { const [w, h] = v.split("x"); toGeo({ w, h }); } }} className="input">
+                    {!sizeKey && !custom && <option value="">মাপ বাছুন</option>}
+                    {TYPES[geo.type].sizes.map(([w, h, t]) => <option key={`${w}x${h}`} value={`${w}x${h}`}>{w} × {h} ({t})</option>)}
+                    <option value="x">অন্য মাপ লিখব</option>
+                  </select>
+                </label>
+              )}
+              {geo && (custom || sizeKey === "x") && <label><span className="label">চওড়া</span><input name="gw" inputMode="decimal" value={geo.w} onChange={(e) => toGeo({ w: e.target.value })} className="input" /></label>}
+              {geo && (custom || sizeKey === "x") && <label><span className="label">উঁচু</span><input name="gh" inputMode="decimal" value={geo.h} onChange={(e) => toGeo({ h: e.target.value })} className="input" /></label>}
+              {!flat && <label><span className="label">মোট পৃষ্ঠা</span><input name="pages" inputMode="numeric" value={f.pages} onChange={(e) => setF((o) => fit({ ...o, pages: e.target.value }))} className="input text-lg font-semibold" /></label>}
+              {geo?.type === "cal" && <label><span className="label">কয় পাতা</span><input name="leaves" inputMode="numeric" value={geo.leaves || ""} onChange={(e) => toGeo({ leaves: Math.min(100, Math.floor(qn(e.target.value) || 0)) })} className="input text-lg font-semibold" /></label>}
+              {geo?.type === "leaf" && <label><span className="label">ছাপা</span><select name="sides" value={geo.sides} onChange={(e) => toGeo({ sides: Number(e.target.value) })} className="input"><option value={1}>এক পিঠে</option><option value={2}>দুই পিঠে</option></select></label>}
               <label><span className="label">কত কপি</span><input name="qty" inputMode="numeric" value={f.qty} onChange={(e) => up("qty", e.target.value)} className="input text-lg font-semibold" /></label>
-              {!flat && <label><span className="label">মোট পৃষ্ঠা</span><input name="pages" inputMode="numeric" value={f.pages} onChange={(e) => up("pages", e.target.value)} className="input" /></label>}
-              {!flat && <label><span className="label">এক ফর্মায় পৃষ্ঠা</span><input name="formaPages" inputMode="numeric" value={f.formaPages} onChange={(e) => up("formaPages", e.target.value)} className="input" /></label>}
-              <label><span className="label">তারিখ</span><input type="date" value={f.date} onChange={(e) => up("date", e.target.value)} className="input" /></label>
             </div>
+            {easy && geo && <div role="group" aria-label="কপি বাছুন" className="flex flex-wrap gap-1.5">{TYPES[geo.type].qty.map((q) => <button key={q} type="button" aria-pressed={qty === q} onClick={() => up("qty", String(q))} className={`min-h-9 rounded-full border px-3 py-1 text-sm tabular-nums ${qty === q ? "border-[#0b2350] bg-[#0b2350] text-white" : "border-gray-300 bg-white hover:bg-gray-50"}`}>{num(q)} কপি</button>)}</div>}
             {!flat && fm > 0 && <p className="text-sm text-gray-700">{num(fm)} ফর্মা</p>}
-            <label className="block"><span className="label">বিবরণ {own ? "" : "(ক্লায়েন্ট দেখবেন)"}</span><textarea rows={2} value={f.spec} maxLength={2000} onChange={(e) => up("spec", e.target.value)} className="input" placeholder="সাইজ, কাগজ, কত রঙ, কী বাঁধাই" /></label>
+            <details className="rounded-lg border border-gray-200 px-3 py-2" open={!easy || undefined}>
+              <summary className="cursor-pointer py-1 font-medium">আরও অপশন <span className="text-sm font-normal text-gray-600">(বিবরণ, তারিখ, আগের কাজ থেকে আনা)</span></summary>
+              <div className="space-y-3 pt-2 pb-1">
+            <label className="block">
+              <span className="label">আগের কিছু থেকে শুরু</span>
+              <select value={start} onChange={(e) => begin(e.target.value)} className="input">
+                <option value="">নিজে লিখব</option>
+                {lists.sets.length > 0 && <optgroup label="আমার প্যাকেজ">{lists.sets.map((s) => <option key={s.id} value={`set:${s.id}`}>{s.name}</option>)}</optgroup>}
+                {lists.orders.length > 0 && <optgroup label="আগের কাজের আসল খরচ">{lists.orders.map((s) => <option key={s.id} value={`order:${s.id}`}>{s.title}, {num(s.qty)} কপি</option>)}</optgroup>}
+                {lists.quotes.length > 0 && <optgroup label="আগের হিসাব">{lists.quotes.filter((s) => s.id !== f.id).map((s) => <option key={s.id} value={`quote:${s.id}`}>{qtNo(s.id)} {s.title}, {num(s.qty)} কপি</option>)}</optgroup>}
+              </select>
+            </label>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  {!flat && <label><span className="label">এক ফর্মায় পৃষ্ঠা</span><input name="formaPages" inputMode="numeric" value={f.formaPages} onChange={(e) => setF((o) => fit({ ...o, formaPages: e.target.value }))} className="input" /></label>}
+                  <label><span className="label">তারিখ</span><input type="date" value={f.date} onChange={(e) => up("date", e.target.value)} className="input" /></label>
+                </div>
+                <div>
+                  <label className="block"><span className="label">বিবরণ {own ? "" : "(ক্লায়েন্ট দেখবেন)"}</span><textarea name="spec" rows={3} value={f.spec} maxLength={2000} onChange={(e) => up("spec", e.target.value)} className="input" placeholder="সাইজ, কাগজ, কত রঙ, কী বাঁধাই" /></label>
+                  {geo && <button type="button" onClick={() => up("spec", autoSpec(f.lines, geo))} className="mt-1 py-1 text-sm font-medium text-brand underline">যা বেছেছি তা থেকে লিখে দিন</button>}
+                </div>
+              </div>
+            </details>
           </div>
 
-          <div className="card space-y-5">
+          {!(flat && !geo) && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm text-gray-700">{easy ? "শুধু বেছে নিন, হিসাব নিজে হবে।" : "প্রতিটা খরচ নিজে সাজান।"}</p>
+              <button type="button" className="text-sm font-medium text-brand underline" onClick={() => { if (!easy && !geo) opt("geo", { ...newGeo("book"), w: "", h: "" }); setEasy(!easy); }}>{easy ? "প্রতিটা খরচ নিজে সাজাব" : "সহজ ভাবে দেখুন"}</button>
+            </div>
+          )}
+          {easy && geo && needForma && <p className="rounded-lg bg-amber-50 p-2.5 text-sm text-amber-900">মোট পৃষ্ঠা লিখুন, তাহলে কাগজ, প্লেট ও ছাপার খরচ আসবে।</p>}
+          {easy && geo && <EasyPanel base={base} geo={geo} rates={rates} set={setLines} plates={plates} canKeep={Boolean(lists.rates)} onKeep={keep} busy={busy} locked={locked} />}
+          {easy && geo && (
+            <div className="card space-y-3">
+              <div><h2 className="font-bold">প্যাকেজ</h2><p className="text-sm text-gray-600">যে বাছাইগুলো বারবার লাগে (যেমন সাশ্রয়ী, সুন্দর, প্রিমিয়াম), নাম দিয়ে রাখুন। যেকোনো কাজে পাশাপাশি দর দেখা যাবে।</p></div>
+              {packs.length > 0 && (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {packs.map((p) => {
+                    const on = JSON.stringify(p.lines.filter((l) => l.on).map((l) => [l.name, l.rate])) === JSON.stringify(f.lines.filter((l) => l.on).map((l) => [l.name, l.rate]));
+                    return <button key={p.id} type="button" data-pack={p.name} aria-pressed={on} onClick={() => { setLines(() => p.lines); setSetName(p.name); setStart(`set:${p.id}`); }} className={`rounded-lg border p-3 text-left ${on ? "border-orange-500 ring-2 ring-orange-500" : "border-gray-300 hover:border-gray-500"}`}><b className="block">{p.name}</b><span className="block text-xs text-gray-600">{p.sub}</span><strong className="mt-1 block text-xl tabular-nums">{okQty ? tk(p.unit) : "—"}</strong><span className="text-xs text-gray-600">{own ? "প্রতি কপি খরচ" : "প্রতি কপি দর"}</span></button>;
+                  })}
+                </div>
+              )}
+              {keepSet}
+            </div>
+          )}
+          {!(easy && geo) && <div className="card space-y-5">
             {needForma && <p className="rounded-lg bg-amber-50 p-2.5 text-sm text-amber-900">মোট পৃষ্ঠা লিখুন, নাহলে ফর্মা ধরে যেসব খরচ সেগুলো শূন্য আসবে।</p>}
             {lanes.map(([k, t]) => (
               <section key={k}>
@@ -223,7 +321,7 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
                         </div>
                       )}
                       {stale && !locked && l.on && (
-                        <p className="col-span-3 pl-7 text-sm text-gray-700 sm:order-2 sm:col-span-6">দরের আইটেমে এখন {money(qn(item.rate), Number.isInteger(qn(item.rate)) ? 0 : 2)} ({BASIS[item.basis]}) <button type="button" onClick={() => setF((o) => ({ ...o, lines: o.lines.map((y, n) => (n === i ? applyRate(y, item) : y)) }))} className="ml-1 font-medium text-brand underline">এই দর নিন</button></p>
+                        <p className="col-span-3 pl-7 text-sm text-gray-700 sm:order-2 sm:col-span-6">দরের তালিকায় এখন {money(qn(item.rate), Number.isInteger(qn(item.rate)) ? 0 : 2)} ({BASIS[item.basis]}) <button type="button" onClick={() => setF((o) => ({ ...o, lines: o.lines.map((y, n) => (n === i ? applyRate(y, item) : y)) }))} className="ml-1 font-medium text-brand underline">এই দর নিন</button></p>
                       )}
                     </div>
                   );
@@ -236,12 +334,8 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
               </section>
             ))}
             <p className="text-xs text-gray-600">"প্রতি হাজারে" দরে ১০০০ কপির কম হলেও পুরো ১০০০-এর দর ধরা হয়।</p>
-            <div className="flex flex-wrap items-end gap-2 rounded-lg bg-gray-50 p-3">
-              <label className="min-w-48 flex-1"><span className="label">এই দরগুলো পরের বারের জন্য রাখুন</span><input value={setName} maxLength={80} onChange={(e) => setSetName(e.target.value)} className="input" placeholder={flat ? "যেমন: ক্যালেন্ডারের দর" : "যেমন: বইয়ের দর"} aria-label="দরের তালিকার নাম" /></label>
-              <button type="button" disabled={busy || !setName.trim()} className="btn-outline py-2" onClick={() => run(async () => { const r = await saveRateSet({ name: setName, shape: f.shape, formaPages: f.formaPages, lines: f.lines }); if (!r.ok) return setErr(r.error); setMsg(`"${setName.trim()}" দরের তালিকা সেভ হয়েছে`); setStart(`set:${r.id}`); router.refresh(); })}>{lists.sets.some((s) => s.name === setName.trim()) ? "দরের তালিকা আপডেট" : "দরের তালিকা সেভ"}</button>
-              {start.startsWith("set:") && lists.sets.some((s) => s.name === setName.trim()) && <button type="button" disabled={busy} className="py-2 text-sm text-red-700 hover:underline" onClick={() => run(async () => { await deleteRateSet(Number(start.slice(4))); setStart(""); setSetName(""); setMsg("দরের তালিকা মোছা হয়েছে"); router.refresh(); })}>তালিকাটা মুছুন</button>}
-            </div>
-          </div>
+            {keepSet}
+          </div>}
         </fieldset>
 
         <aside className="space-y-4 xl:sticky xl:top-16">

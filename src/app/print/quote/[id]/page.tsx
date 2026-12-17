@@ -66,6 +66,7 @@ export default async function PrintQuote({ params, searchParams }: { params: Pro
         <div style={{ marginTop: 14 }}>
           <div className="b" style={{ fontSize: 17 }}>{q.title}</div>
           {q.spec && <div style={{ whiteSpace: "pre-line" }}>{q.spec}</div>}
+          {opts.geo && !/মাপ/.test(q.spec ?? "") && qn(opts.geo.w) > 0 && qn(opts.geo.h) > 0 && <div>মাপ: {opts.geo.w} × {opts.geo.h} ইঞ্চি</div>}
           {q.shape === "book" && q.pages > 0 && <div>পৃষ্ঠা: {num(q.pages)}</div>}
         </div>
         <table>

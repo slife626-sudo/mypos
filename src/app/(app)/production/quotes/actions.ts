@@ -85,8 +85,17 @@ export async function saveQuote(p: QuoteInput): Promise<{ ok: true; id: number }
   return { ok: true, id: p.id };
 }
 
+const platesSql = (itemId: number) => sql`select distinct s.lane from production_steps s join production_orders o on o.id = s.order_id
+      where o.item_id = ${itemId} and o.customer_id is null and o.status <> 'cancelled' and s.kind = 'plate' and (s.ready or exists (select 1 from production_costs c where c.step_id = s.id))`;
+/** নিজের বইয়ের কোন প্লেট আগে থেকেই বানানো আছে */
+export async function platesOf(itemId: number): Promise<string[]> {
+  await requirePerm("production.quote");
+  if (!Number.isInteger(itemId) || itemId <= 0) return [];
+  return ((await db.execute(platesSql(itemId))).rows as { lane: string }[]).map((x) => x.lane);
+}
+
 /* ───────── কোথা থেকে শুরু ───────── */
-export type QuoteStart = { shape: QShape; pages: number; formaPages: number; lines: QLine[]; qty: number; title: string; spec: string; markup: string; /** তালিকার নতুন দরে কয়টা লাইন বদলেছে */ changed: number };
+export type QuoteStart = { shape: QShape; pages: number; formaPages: number; lines: QLine[]; qty: number; title: string; spec: string; markup: string; geo?: QOpts["geo"]; /** তালিকার নতুন দরে কয়টা লাইন বদলেছে */ changed: number };
 
 /** set:3 = সেভ করা দর, quote:5 = আগের হিসাব, order:7 = আগের কাজের আসল খরচ */
 export async function loadQuoteStart(key: string): Promise<QuoteStart | null> {
@@ -100,7 +109,7 @@ export async function loadQuoteStart(key: string): Promise<QuoteStart | null> {
   }
   if (t === "quote") {
     const [r] = await db.select().from(productionQuotes).where(eq(productionQuotes.id, id));
-    return r ? { shape: r.shape as QShape, pages: r.pages, formaPages: r.formaPages, ...freshLines(cleanLines(r.lines).lines, (await rateItems()) ?? []), qty: r.qty, title: r.title, spec: r.spec ?? "", markup: cleanOpts(r.opts).opts.markup } : null;
+    return r ? { shape: r.shape as QShape, pages: r.pages, formaPages: r.formaPages, ...freshLines(cleanLines(r.lines).lines, (await rateItems()) ?? []), qty: r.qty, title: r.title, spec: r.spec ?? "", markup: cleanOpts(r.opts).opts.markup, geo: cleanOpts(r.opts).opts.geo } : null;
   }
   if (t !== "order") return null;
   const o = await loadOrder(id);
@@ -182,8 +191,7 @@ export async function acceptQuote(id: number): Promise<{ ok: true; orderId: numb
   const works = (lane: string) => [...new Set(lines.filter((l) => l.lane === lane && l.step === "work" && !isFixedStep(l.name)).map((l) => l.name))];
   const ready = new Set<string>();
   if (!client) {
-    const pl = await db.execute(sql`select distinct s.lane from production_steps s join production_orders o on o.id = s.order_id
-      where o.item_id = ${itemId} and o.customer_id is null and o.status <> 'cancelled' and s.kind = 'plate' and (s.ready or exists (select 1 from production_costs c where c.step_id = s.id))`);
+    const pl = await db.execute(platesSql(itemId!));
     for (const x of pl.rows as { lane: string }[]) ready.add(x.lane);
   }
   const [orderId] = await nextIds("production_orders");

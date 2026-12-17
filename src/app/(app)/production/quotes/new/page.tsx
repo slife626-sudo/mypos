@@ -1,7 +1,7 @@
 import { requirePerm } from "@/lib/auth";
 import { todayDhaka } from "@/lib/docs";
 import { productionReady } from "@/lib/production";
-import { DEFAULT_LINES, NO_OPTS } from "@/lib/quote-calc";
+import { NO_OPTS, fitLines, newGeo, qn, startLines } from "@/lib/quote-calc";
 import { NotReady } from "../../NotReady";
 import { loadQuoteStart } from "../actions";
 import { quoteLists } from "../load";
@@ -14,17 +14,20 @@ export default async function NewQuote({ searchParams }: { searchParams: Promise
   if (!(await productionReady())) return <NotReady />;
   const from = (await searchParams).from ?? "";
   const lists = await quoteLists();
-  // কিছু না বললে সেভ করা প্রথম দরের তালিকা থেকে শুরু, যাতে দর বারবার লিখতে না হয়
-  const key = from || (lists.sets[0] ? `set:${lists.sets[0].id}` : "");
+  // দরের তালিকায় দর থাকলে সেখান থেকে; না থাকলে নাম দিয়ে রাখা প্রথম প্যাকেজ থেকে
+  const listed = (lists.rates ?? []).some((r) => qn(r.rate) > 0);
+  const key = from || (!listed && lists.sets[0] ? `set:${lists.sets[0].id}` : "");
   const s = key ? await loadQuoteStart(key) : null;
+  const shape = s?.shape ?? "book", pages = s?.pages ?? 0, formaPages = s?.formaPages ?? 16;
+  const geo = s && !key.startsWith("set:") ? (s.geo ?? null) : newGeo(shape === "book" ? "book" : "cal");
   return (
     <QuoteEditor
       lists={lists}
       can={{ work: user.perms.has("production.work"), receive: false }}
       startKey={s ? key : ""}
       init={{
-        date: todayDhaka(), kind: "client", shape: s?.shape ?? "book", title: s?.title ?? "", spec: s?.spec ?? "", itemId: null, customerId: null, customerName: "", customerPhone: "", qty: s?.qty ? String(s.qty) : "1000",
-        pages: s?.pages ? String(s.pages) : "", formaPages: String(s?.formaPages ?? 16), lines: s?.lines ?? DEFAULT_LINES.book, opts: { ...NO_OPTS, markup: s?.markup ?? "" }, note: "",
+        date: todayDhaka(), kind: "client", shape, title: s?.title ?? "", spec: s?.spec ?? "", itemId: null, customerId: null, customerName: "", customerPhone: "", qty: s?.qty ? String(s.qty) : "1000",
+        pages: pages ? String(pages) : "", formaPages: String(formaPages), lines: fitLines(s?.lines ?? startLines("book", lists.rates ?? []), geo, pages, formaPages), opts: { ...NO_OPTS, markup: s?.markup ?? "", geo }, note: "",
       }}
     />
   );

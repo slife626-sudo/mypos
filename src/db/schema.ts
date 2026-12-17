@@ -1329,5 +1329,7 @@ export const productionRates = pgTable("production_rates", {
   rate: numeric("rate", { precision: 14, scale: 4 }).default("0").notNull(),
   per: numeric("per", { precision: 10, scale: 4 }).default("0").notNull(),
   waste: numeric("waste", { precision: 7, scale: 4 }).default("0").notNull(),
+  /** কাগজের শিট, ইঞ্চিতে (sql/production-5.sql) */
+  sheet: varchar("sheet", { length: 9 }).default("23x36").notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });

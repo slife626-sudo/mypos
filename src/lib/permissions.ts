@@ -125,7 +125,7 @@ export const MENU: MenuGroup[] = [
     items: [
       { href: "/production", perm: "production.view", label: { en: "Production Orders", bn: "প্রোডাকশন অর্ডার" } },
       { href: "/production/quotes", perm: "production.quote", label: { en: "Estimates & Quotations", bn: "খরচের হিসাব ও কোটেশন" } },
-      { href: "/production/rates", perm: "production.quote", label: { en: "Rate Items", bn: "দরের আইটেম (কাগজ, ছাপা, বাঁধাই…)" } },
+      { href: "/production/rates", perm: "production.quote", label: { en: "Rate Items", bn: "দরের তালিকা (কাগজ, ছাপা, বাঁধাই…)" } },
       { href: "/production/new", perm: "production.work", label: { en: "New Production Order", bn: "নতুন অর্ডার" } },
       { href: "/production/opening", perm: "production.work", label: { en: "Opening Plates & Parts", bn: "আগের প্লেট ও জমা মাল তোলা" } },
       { href: "/production/stock", perm: "production.view", label: { en: "Work-in-progress Stock", bn: "মধ্যবর্তী স্টক (ভিতর, কভার)" } },
