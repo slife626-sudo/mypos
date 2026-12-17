@@ -66,6 +66,11 @@ export function Center({ data, company, ready, tab: t0, can }: { data: Data; com
 
 const recv = (p: Party) => (p.kind === "loan" ? `/loans/new?kind=loan_collect&ctr=${p.id}` : `/receives/new?party=${p.id}`);
 const ledger = (p: Party) => (p.kind === "loan" ? `/reports/ledger?account=${p.id}&from=2000-01-01` : `/reports/ledger?type=customer&id=${p.id}&from=2000-01-01`);
+const Ledger = ({ href, name }: { href: string; name: string }) => (
+  <Link href={href} title="লেজার" aria-label={`${name}: লেজার`} className="no-print inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-[#0d6efd] align-middle text-[#0d6efd] hover:bg-[#0d6efd] hover:text-white">
+    <svg viewBox="0 0 24 24" aria-hidden className="h-4 w-4 fill-none stroke-current [stroke-linecap:round] [stroke-linejoin:round] [stroke-width:2]"><path d="M5 3h12a2 2 0 0 1 2 2v16H7a2 2 0 0 1-2-2zM9 8h6M9 12h6M9 16h4" /></svg>
+  </Link>
+);
 const Both = ({ p }: { p: Party }) => (p.owe > 0.004 || p.loan > 0.004 ? <span className="no-print text-sm text-blue-900">{[p.owe > 0.004 && `তাকে আপনারও দিতে হবে ${tk(p.owe)}`, p.loan > 0.004 && `আলাদা ধার আছে ${tk(p.loan)}`].filter(Boolean).join("। ")}</span> : null);
 const Wa = ({ p, data, company }: { p: Party; data: Data; company: string }) => {
   const f = lastPromise(p), s = f ? stateOf(f, data.today) : "none";
@@ -89,7 +94,8 @@ function Today({ picks, data, company, can, talk }: { picks: Pick[]; data: Data;
             <p className="text-sm text-gray-600">{[p.address, p.lastPay ? `শেষ টাকা দিয়েছেন ${day(p.lastPay)}` : "", p.follows[0]?.note ? `"${p.follows[0].note}"` : ""].filter(Boolean).join(" · ")}</p>
             <Both p={p} />
             <AgeBar a={p.ages} />
-            <div className="no-print flex flex-wrap gap-2 pt-1">
+            <div className="no-print flex flex-wrap items-center gap-2 pt-1">
+              <Ledger href={ledger(p)} name={p.name} />
               {p.phone && <a href={`tel:${p.phone.replace(/[^\d+]/g, "")}`} className="btn-outline">ফোন {p.phone}</a>}
               <Wa p={p} data={data} company={company} />
               {can.write && <button type="button" onClick={() => talk(p)} className="btn-outline">কথা হয়েছে, লিখুন</button>}
@@ -155,7 +161,7 @@ function Due({ data, company, can, talk }: { data: Data; company: string; can: C
                 <td><div className="no-print"><AgeBar a={p.ages} /></div><span className="text-sm text-gray-600">{num(p.oldest)} দিন</span></td>
                 <td className="text-sm whitespace-nowrap">{p.lastPay ? day(p.lastPay) : "কখনো না"}</td>
                 <td className="no-print min-w-28 text-sm">{note(p)}</td>
-                <td className="no-print"><div className="flex items-center justify-end gap-1.5">{can.write && <button type="button" onClick={() => talk(p)} className="btn-outline whitespace-nowrap">কথা হয়েছে</button>}<WaIcon p={p} data={data} company={company} />{can.money && <Link href={recv(p)} className="btn-outline whitespace-nowrap">টাকা নিন</Link>}</div></td>
+                <td className="no-print"><div className="flex items-center justify-end gap-1.5"><Ledger href={ledger(p)} name={p.name} />{can.write && <button type="button" onClick={() => talk(p)} className="btn-outline whitespace-nowrap">কথা হয়েছে</button>}<WaIcon p={p} data={data} company={company} />{can.money && <Link href={recv(p)} className="btn-outline whitespace-nowrap">টাকা নিন</Link>}</div></td>
                 <td className="hidden print:table-cell" />
               </tr>
             ))}
@@ -190,7 +196,7 @@ function Payable({ list, taken, can }: { list: Pay[]; taken: LoanRow[]; can: Can
                 <td className="text-right font-semibold whitespace-nowrap tabular-nums">{tk(p.balance)}</td>
                 <td><div className="no-print"><AgeBar a={p.ages} /></div><span className="text-sm text-gray-600">{num(p.oldest)} দিন</span></td>
                 <td className="text-sm whitespace-nowrap">{p.lastPay ? day(p.lastPay) : "কখনো না"}</td>
-                <td className="no-print text-right">{can.money && <Link href={`/payments/new?party=${p.id}`} className="btn-outline whitespace-nowrap">পরিশোধ করুন</Link>}</td>
+                <td className="no-print"><div className="flex items-center justify-end gap-1.5"><Ledger href={`/reports/ledger?type=supplier&id=${p.id}&from=2000-01-01`} name={p.name} />{can.money && <Link href={`/payments/new?party=${p.id}`} className="btn-outline whitespace-nowrap">পরিশোধ করুন</Link>}</div></td>
               </tr>
             ))}
           </tbody>
@@ -210,7 +216,7 @@ function Advance({ data }: { data: Data }) {
         {!l.length && <tr><td className="py-6 text-center text-gray-600">কেউ নেই</td></tr>}
         {l.map((x) => {
           const d = Math.round((Date.parse(data.today) - Date.parse(x.last)) / 86_400_000);
-          return <tr key={x.id}><td><Link href={`/reports/ledger?type=${kind}&id=${x.id}&from=2000-01-01`} className="font-medium text-brand hover:underline">{x.name}</Link><div className="text-sm text-gray-600">{x.phone}</div>{d >= 45 && <span className="text-sm text-orange-800">{num(d)} দিন কোনো লেনদেন নেই, {kind === "customer" ? "মাল বা কাজ দেওয়া বাকি কি না দেখুন" : "মাল বা কাজ পেয়েছেন কি না দেখুন"}</span>}</td><td className="text-right font-semibold whitespace-nowrap tabular-nums">{tk(x.amount)}</td><td className="no-print text-right"><Link href={kind === "customer" ? "/sales/new" : "/purchases/new"} className="btn-outline whitespace-nowrap">{btn}</Link></td></tr>;
+          return <tr key={x.id}><td><Link href={`/reports/ledger?type=${kind}&id=${x.id}&from=2000-01-01`} className="font-medium text-brand hover:underline">{x.name}</Link><div className="text-sm text-gray-600">{x.phone}</div>{d >= 45 && <span className="text-sm text-orange-800">{num(d)} দিন কোনো লেনদেন নেই, {kind === "customer" ? "মাল বা কাজ দেওয়া বাকি কি না দেখুন" : "মাল বা কাজ পেয়েছেন কি না দেখুন"}</span>}</td><td className="text-right font-semibold whitespace-nowrap tabular-nums">{tk(x.amount)}</td><td className="no-print"><div className="flex items-center justify-end gap-1.5"><Ledger href={`/reports/ledger?type=${kind}&id=${x.id}&from=2000-01-01`} name={x.name} /><Link href={kind === "customer" ? "/sales/new" : "/purchases/new"} className="btn-outline whitespace-nowrap">{btn}</Link></div></td></tr>;
         })}
       </tbody>{l.length > 0 && <tfoot><tr className="font-bold [&_td]:border-t-2 [&_td]:px-3 [&_td]:py-2"><td>মোট</td><td className="text-right whitespace-nowrap tabular-nums">{tk(sum(l, (x) => x.amount))}</td><td className="no-print" /></tr></tfoot>}</table>
     </section>
@@ -236,8 +242,9 @@ function Loans({ given, taken, unsure, data, can, talk }: { given: LoanRow[]; ta
     const p = data.loanParties.find((x) => x.id === l.id), f = p && lastPromise(p), s = f ? stateOf(f, data.today) : "none";
     return (
       <div key={l.id} data-loan={l.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-gray-100 py-2.5">
-        <div className="min-w-40 flex-1"><Link href={`/reports/ledger?account=${l.id}&from=2000-01-01`} className="font-medium text-brand hover:underline">{l.name}</Link><div className="text-sm text-gray-600">{[l.phone, l.customer && `কাস্টমার: ${l.customer}`, l.last && `শেষ লেনদেন ${day(l.last)}`].filter(Boolean).join(" · ")}</div>{l.general && Math.abs(l.balance) > 0.004 && <span className="text-sm text-orange-800">কার টাকা, নাম নেই। নামে চাপ দিয়ে লেনদেন দেখুন।</span>}{f && s !== "kept" && s !== "none" && <span className={`text-sm ${s === "broken" ? "text-orange-800" : "text-green-800"}`}>{day(f.promise)} দেওয়ার কথা{s === "broken" && " ছিল"}</span>}{l.balance < -0.004 && <span className="text-sm text-red-700">{l.given ? "যত দিয়েছেন তার বেশি ফেরত লেখা" : "যত নিয়েছেন তার বেশি শোধ লেখা"}</span>}</div>
+        <div className="min-w-40 flex-1"><Link href={`/reports/ledger?account=${l.id}&from=2000-01-01`} className="font-medium text-brand hover:underline">{l.name}</Link><div className="text-sm text-gray-600">{[l.phone, l.customer && `কাস্টমার: ${l.customer}`, l.last && `শেষ লেনদেন ${day(l.last)}`].filter(Boolean).join(" · ")}</div>{l.general && Math.abs(l.balance) > 0.004 && <span className="text-sm text-orange-800">কার টাকা, নাম নেই। লেজার খুলে লেনদেন দেখুন।</span>}{f && s !== "kept" && s !== "none" && <span className={`text-sm ${s === "broken" ? "text-orange-800" : "text-green-800"}`}>{day(f.promise)} দেওয়ার কথা{s === "broken" && " ছিল"}</span>}{l.balance < -0.004 && <span className="text-sm text-red-700">{l.given ? "যত দিয়েছেন তার বেশি ফেরত লেখা" : "যত নিয়েছেন তার বেশি শোধ লেখা"}</span>}</div>
         <b className="whitespace-nowrap tabular-nums">{l.balance < 0 ? `(${tk(-l.balance)})` : tk(l.balance)}</b>
+        <Ledger href={`/reports/ledger?account=${l.id}&from=2000-01-01`} name={l.name} />
         {can.money && <div className="no-print flex gap-1.5">{p && can.write && <button type="button" className="btn-outline" onClick={() => talk(p)}>কথা হয়েছে</button>}<Link href={`/loans/new?kind=${l.given ? "loan_give" : "loan_take"}&ctr=${l.id}`} className="btn-outline">{l.given ? "আরও দিন" : "আরও নিন"}</Link>{l.balance > 0.004 && <Link href={`/loans/new?kind=${l.given ? "loan_collect" : "loan_repay"}&ctr=${l.id}`} className="btn-primary">{l.given ? "ফেরত নিন" : "শোধ করুন"}</Link>}</div>}
       </div>
     );
