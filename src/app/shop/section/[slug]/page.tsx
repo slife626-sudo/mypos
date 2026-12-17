@@ -39,7 +39,7 @@ export default async function SectionPage({ params, searchParams }: P) {
         path={`/section/${slug}`}
         sp={sp}
         query={{ source: s.source, categoryId: s.category_id, includeSub: s.include_sub, sortBy: s.sort_by === "random" ? "newest" : s.sort_by, inStockOnly: s.in_stock_only, sectionId: s.id }}
-        facets={{ categories: true, authors: true, publishers: true }}
+        facets={{ categories: true }}
       />
     </>
   );

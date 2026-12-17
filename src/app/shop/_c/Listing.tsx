@@ -16,7 +16,7 @@ const PER = 24;
 
 /**
  * তালিকার পাতা (ক্যাটাগরি, খোঁজ, লেখক, প্রকাশনী): উপরে সংখ্যা + সাজানো, বামে ফিল্টার, ডানে বই, নিচে পাতা নম্বর।
- * ফিল্টার URL-এ থাকে (?cat=12&au=5&f.size=বড়&min=100&sort=price_low&page=2), তাই লিংক শেয়ার করা যায়।
+ * ফিল্টার URL-এ থাকে (?cat=12&au=5&tr=7&ed=8&pu=3&f.size=বড়&min=100&sort=price_low&page=2), তাই লিংক শেয়ার করা যায়।
  */
 export async function Listing({
   base,
@@ -34,7 +34,7 @@ export async function Listing({
   path: string;
   sp: SP;
   query: ItemQuery;
-  facets: { subOf?: number | null; categories?: boolean; authors?: boolean; publishers?: boolean; attrKeys?: string[] };
+  facets: { subOf?: number | null; categories?: boolean; attrKeys?: string[] };
   attrLabels?: Record<string, string>;
   catTitle?: string;
   noun?: string;
@@ -52,6 +52,8 @@ export async function Listing({
     sortBy: sort,
     categoryIds: nums(sp, "cat"),
     authorIds: nums(sp, "au"),
+    translatorIds: nums(sp, "tr"),
+    editorIds: nums(sp, "ed"),
     publicationIds: nums(sp, "pu"),
     attrs,
     minPrice: Number(one(sp, "min")) || 0,
@@ -63,8 +65,10 @@ export async function Listing({
   const facets: Facet[] = [
     ...(fo.attrKeys ?? []).map((k) => ({ key: `f.${k}`, title: attrLabels[k] ?? k, opts: fc.attrs[k] ?? [] })),
     ...(fo.categories ? [{ key: "cat", title: catTitle, opts: fc.categories }] : []),
-    ...(fo.authors ? [{ key: "au", title: "লেখক", opts: fc.authors }] : []),
-    ...(fo.publishers ? [{ key: "pu", title: noun === "বই" ? "প্রকাশনী" : "প্রকাশনী / সরবরাহকারী", opts: fc.publishers }] : []),
+    { key: "au", title: "লেখক", opts: fc.people.author },
+    { key: "tr", title: "অনুবাদক", opts: fc.people.translator },
+    { key: "ed", title: "সম্পাদক", opts: fc.people.editor },
+    { key: "pu", title: noun === "বই" ? "প্রকাশনী" : "প্রকাশনী / সরবরাহকারী", opts: fc.people.publisher },
   ];
   const pages = Math.ceil(res.total / PER);
   const link = (p: number) => {

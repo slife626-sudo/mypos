@@ -25,7 +25,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
           {q && <PageShare title={`"${q}" — খোঁজার ফল`} />}
         </div>
       </div>
-      <Listing base={base} path="/search" sp={sp} query={{ source: "all", q }} facets={{ categories: true, authors: true, publishers: true }} />
+      <Listing base={base} path="/search" sp={sp} query={{ source: "all", q }} facets={{ categories: true }} />
     </>
   );
 }

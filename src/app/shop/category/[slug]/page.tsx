@@ -85,9 +85,9 @@ export default async function CategoryPage({ params, searchParams }: P) {
         path={`/category/${c.slug}`}
         sp={sp}
         query={{ source: "category", categoryId: c.id }}
-        facets={{ subOf: subs.length ? c.id : null, categories: subs.length > 0, authors: isBook, publishers: true, attrKeys: filt.map((f) => f.key) }}
+        facets={{ subOf: subs.length ? c.id : null, categories: true, attrKeys: filt.map((f) => f.key) }}
         attrLabels={Object.fromEntries(filt.map((f) => [f.key, f.labelBn]))}
-        catTitle="সাব-ক্যাটাগরি"
+        catTitle={subs.length ? "সাব-ক্যাটাগরি" : "বিষয়বস্তু"}
         noun={isBook ? "বই" : "পণ্য"}
       />
     </>

@@ -89,6 +89,8 @@ export type ItemQuery = {
   publicationId?: number | null;
   /** একাধিক লেখক / প্রকাশনী (ফিল্টারের টিক) */
   authorIds?: number[];
+  translatorIds?: number[];
+  editorIds?: number[];
   publicationIds?: number[];
   /** একাধিক ক্যাটাগরি (বিষয় দিয়ে ছাঁকা) — প্রতিটার সাবসহ */
   categoryIds?: number[];
@@ -104,6 +106,15 @@ export type ItemQuery = {
 
 const ids = (l?: number[]) => (l ?? []).filter((x) => Number.isInteger(x) && x > 0).slice(0, 50);
 const inList = (l: number[]) => sql`(${sql.join(l.map((x) => sql`${x}`), sql`, `)})`;
+
+/** একজন মানুষ এক বইয়ে লেখক, আরেকটায় অনুবাদক বা সম্পাদক হতে পারেন, তাই ভূমিকা ধরে আলাদা। প্রথমজন items-এর ঘরে, বাকিরা item_people-এ */
+const ROLE = {
+  author: { col: sql`i.author_id`, key: "authorIds" },
+  translator: { col: sql`i.translator_id`, key: "translatorIds" },
+  editor: { col: sql`i.editor_id`, key: "editorIds" },
+  publisher: { col: sql`i.publication_id`, key: "publicationIds" },
+} as const;
+type Role = keyof typeof ROLE;
 
 /** ফিল্টার থেকে FROM / WHERE / ORDER — তালিকা আর ফিল্টারের সংখ্যা দুই জায়গাতেই লাগে */
 export function itemFilter(o: ItemQuery): { from: SQL; where: SQL; order: SQL } {
@@ -135,10 +146,10 @@ export function itemFilter(o: ItemQuery): { from: SQL; where: SQL; order: SQL } 
       or exists (select 1 from item_people ip where ip.item_id = i.id and ip.role <> 'publisher' and ip.person_id = ${o.authorId}))`);
   if (o.publicationId)
     conds.push(sql`(i.publication_id = ${o.publicationId} or exists (select 1 from item_people ip where ip.item_id = i.id and ip.role = 'publisher' and ip.person_id = ${o.publicationId}))`);
-  const aIds = ids(o.authorIds);
-  if (aIds.length) conds.push(sql`(i.author_id in ${inList(aIds)} or exists (select 1 from item_people ip where ip.item_id = i.id and ip.role = 'author' and ip.person_id in ${inList(aIds)}))`);
-  const pIds = ids(o.publicationIds);
-  if (pIds.length) conds.push(sql`(i.publication_id in ${inList(pIds)} or exists (select 1 from item_people ip where ip.item_id = i.id and ip.role = 'publisher' and ip.person_id in ${inList(pIds)}))`);
+  for (const [role, r] of Object.entries(ROLE)) {
+    const l = ids(o[r.key]);
+    if (l.length) conds.push(sql`(${r.col} in ${inList(l)} or exists (select 1 from item_people ip where ip.item_id = i.id and ip.role = ${role} and ip.person_id in ${inList(l)}))`);
+  }
   const cids = ids(o.categoryIds).slice(0, 20);
   if (cids.length)
     conds.push(
@@ -262,9 +273,9 @@ export type FacetOpt = { value: string; label: string; count: number };
  */
 export async function webFacets(
   o: ItemQuery,
-  opts: { subOf?: number | null; authors?: boolean; publishers?: boolean; categories?: boolean; attrKeys?: string[] },
-): Promise<{ categories: FacetOpt[]; authors: FacetOpt[]; publishers: FacetOpt[]; attrs: Record<string, FacetOpt[]>; minPrice: number; maxPrice: number }> {
-  const out = { categories: [] as FacetOpt[], authors: [] as FacetOpt[], publishers: [] as FacetOpt[], attrs: {} as Record<string, FacetOpt[]>, minPrice: 0, maxPrice: 0 };
+  opts: { subOf?: number | null; categories?: boolean; attrKeys?: string[] },
+): Promise<{ categories: FacetOpt[]; people: Record<Role, FacetOpt[]>; attrs: Record<string, FacetOpt[]>; minPrice: number; maxPrice: number }> {
+  const out = { categories: [] as FacetOpt[], people: { author: [], translator: [], editor: [], publisher: [] } as Record<Role, FacetOpt[]>, attrs: {} as Record<string, FacetOpt[]>, minPrice: 0, maxPrice: 0 };
   type F = { value: string; label: string; count: number };
   const conv = (r: { rows: unknown[] }) => (r.rows as F[]).map((x) => ({ value: String(x.value), label: String(x.label ?? x.value), count: Number(x.count) }));
   const jobs: Promise<void>[] = [];
@@ -297,26 +308,24 @@ export async function webFacets(
         .then((r) => void (out.categories = conv(r))),
     );
   }
-  if (opts.authors) {
-    const f = itemFilter({ ...o, authorIds: [] });
+  // লেখক, অনুবাদক, সম্পাদক, প্রকাশনী: সব পাতাতেই। টিক দেওয়া নাম বাকি ফিল্টারে না মিললেও (০টি) তালিকায় থাকে, নইলে টিক তোলা যায় না
+  for (const role of Object.keys(ROLE) as Role[]) {
+    const { col, key } = ROLE[role];
+    const f = itemFilter({ ...o, [key]: [] });
+    const sel = ids(o[key]);
+    const table = role === "publisher" ? sql`publications` : sql`authors`;
     jobs.push(
       db
         .execute(
-          sql`select a.id::text as value, coalesce(a.name_bn, a.name) as label, count(*)::int as count
-              from ${f.from} join authors a on a.id = i.author_id where ${f.where} group by a.id, a.name_bn, a.name order by count desc, label limit 300`,
+          sql`with it as (select i.id, ${col} as pid from ${f.from} where ${f.where}),
+                   m as (select id, pid from it where pid is not null
+                         union select it.id, ip.person_id from it join item_people ip on ip.item_id = it.id and ip.role = ${role})
+              select p.id::text as value, coalesce(nullif(p.name_bn, ''), p.name) as label, count(distinct m.id)::int as count
+              from ${table} p left join m on m.pid = p.id
+              where m.id is not null ${sel.length ? sql`or p.id in ${inList(sel)}` : sql``}
+              group by p.id, p.name_bn, p.name order by ${sel.length ? sql`(p.id in ${inList(sel)}) desc,` : sql``} count desc, label limit 300`,
         )
-        .then((r) => void (out.authors = conv(r))),
-    );
-  }
-  if (opts.publishers) {
-    const f = itemFilter({ ...o, publicationIds: [] });
-    jobs.push(
-      db
-        .execute(
-          sql`select p.id::text as value, coalesce(p.name_bn, p.name) as label, count(*)::int as count
-              from ${f.from} join publications p on p.id = i.publication_id where ${f.where} group by p.id, p.name_bn, p.name order by count desc, label limit 300`,
-        )
-        .then((r) => void (out.publishers = conv(r))),
+        .then((r) => void (out.people[role] = conv(r))),
     );
   }
   for (const k of (opts.attrKeys ?? []).filter((x) => /^[a-z0-9_]{1,50}$/.test(x)).slice(0, 8)) {

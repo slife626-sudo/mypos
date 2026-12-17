@@ -12,7 +12,8 @@ export async function PersonPage({ kind, slug, sp, base }: { kind: PersonKind; s
   const p = await personProfile(kind, decodeURIComponent(slug));
   if (!p) notFound();
   const au = kind === "authors";
-  const role = au ? "লেখক" : "প্রকাশনী";
+  // যে যে ভূমিকায় বই আছে: "লেখক, অনুবাদক"
+  const role = au ? p.roles.map((r) => ({ author: "লেখক", translator: "অনুবাদক", editor: "সম্পাদক" })[r]).join(", ") || "লেখক" : "প্রকাশনী";
   const path = `/${au ? "author" : "publisher"}/${p.slug}`;
   // প্রায় ৫ লাইনের বেশি লেখা হলে ছোট করে দেখানো
   const bioLong = (p.bio ?? "").replace(/<[^>]+>/g, "").trim().length > 420;
@@ -22,6 +23,8 @@ export async function PersonPage({ kind, slug, sp, base }: { kind: PersonKind; s
     if (n.has(String(id))) n.delete(String(id));
     else n.add(String(id));
     const u = new URLSearchParams();
+    // বাকি ফিল্টার (লেখক, দাম…) যেমন আছে থাকে
+    for (const [k, v] of Object.entries(sp)) if (k !== "cat" && k !== "page") for (const x of Array.isArray(v) ? v : v ? [v] : []) u.append(k, String(x));
     for (const x of n) u.append("cat", x);
     const qs = u.toString();
     return `${base}${path}${qs ? `?${qs}` : ""}`;
@@ -71,7 +74,7 @@ export async function PersonPage({ kind, slug, sp, base }: { kind: PersonKind; s
         path={path}
         sp={sp}
         query={au ? { source: "all", authorId: p.id } : { source: "all", publicationId: p.id }}
-        facets={{ categories: true, authors: !au, publishers: au }}
+        facets={{ categories: true }}
       />
     </>
   );

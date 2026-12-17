@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { webItems, type WebItem } from "./web-catalog";
+import { NOT_ALL_CLOSED, webItems, type WebItem } from "./web-catalog";
 import { DEFAULT_TRUST, isCatColSource, isItemSource, type TrustItem } from "./web-sections-shared";
 
 /** ওয়েবসাইটের হোমপেইজের অংশগুলো: ব্যানার, ক্যাটাগরি গ্রিড, জনপ্রিয় লেখক/প্রকাশনী, সেকশনের ডাটা */
@@ -101,30 +101,41 @@ export async function popularPeople(kind: PersonKind, limit: number, popularOnly
   return (r.rows as R[]).map((p) => ({ id: Number(p.id), name: p.name, slug: p.slug, image: p.image, books: Number(p.books), popular: p.is_popular }));
 }
 
-export type PersonProfile = WebPerson & { bio: string | null; website?: string | null; subjects: { id: number; name: string; slug: string | null; books: number }[] };
+export type PersonProfile = WebPerson & { bio: string | null; website?: string | null; /** লেখক হলে: কোন কোন ভূমিকায় বই আছে */ roles: ("author" | "translator" | "editor")[]; subjects: { id: number; name: string; slug: string | null; books: number }[] };
 
 /** লেখক / প্রকাশনীর পাতা: পরিচিতি, ছবি, আর কোন বিষয়ে কয়টা বই */
 export async function personProfile(kind: PersonKind, slugOrId: string): Promise<PersonProfile | null> {
   const k = PK[kind];
+  const au = kind === "authors";
   const key = slugOrId.trim().toLowerCase().slice(0, 160);
   if (!key) return null;
   const r = await db.execute(sql`
     select p.id, coalesce(p.name_bn, p.name) as name, coalesce(nullif(p.slug, ''), p.id::text) as slug, p.${k.img} as image, p.is_popular, p.bio
-           ${kind === "publishers" ? sql`, p.website` : sql``},
-           (select count(*) from items i where i.${k.fk} = p.id and ${LIVE})::int as books
+           ${kind === "publishers" ? sql`, p.website` : sql``}
     from ${k.table} p
     where p.active and (lower(p.slug) = ${key} or p.id::text = ${key})
     limit 1`);
-  type R = { id: number; name: string; slug: string; image: string | null; is_popular: boolean; bio: string | null; website?: string | null; books: number };
+  type R = { id: number; name: string; slug: string; image: string | null; is_popular: boolean; bio: string | null; website?: string | null };
   const p = r.rows[0] as R | undefined;
   if (!p) return null;
-  const sr = await db.execute(sql`
+  const id = Number(p.id);
+  // নিচের তালিকার সাথে মেলে: যেকোনো ভূমিকায় (অনুবাদক, সম্পাদক, দ্বিতীয় লেখক) থাকা বই
+  const at = (role: "author" | "translator" | "editor" | "publisher", col: string) =>
+    sql`(i.${sql.raw(col)} is not distinct from ${id}::int or exists (select 1 from item_people ip where ip.item_id = i.id and ip.role = ${role} and ip.person_id = ${id}))`;
+  const isAu = at("author", "author_id"), isTr = at("translator", "translator_id"), isEd = at("editor", "editor_id");
+  const mine = au ? sql`(${isAu} or ${isTr} or ${isEd})` : at("publisher", "publication_id");
+  const ok = sql`${LIVE} and ${NOT_ALL_CLOSED} and ${mine}`;
+  const [cr, sr] = await Promise.all([
+    db.execute(sql`select count(*)::int as books ${au ? sql`, coalesce(bool_or(${isAu}), false) as author, coalesce(bool_or(${isTr}), false) as translator, coalesce(bool_or(${isEd}), false) as editor` : sql``} from items i where ${ok}`),
+    db.execute(sql`
     select c.id, coalesce(c.name_bn, c.name) as name, c.slug, count(*)::int as n
     from items i join item_categories c on c.id = i.category_id
-    where ${LIVE} and i.${k.fk} = ${Number(p.id)} and c.active and c.show_on_web
+    where ${ok} and c.active and c.show_on_web
     group by c.id, c.name_bn, c.name, c.slug
     order by n desc, name
-    limit 40`);
+    limit 40`),
+  ]);
+  const cnt = cr.rows[0] as { books: number; author?: boolean; translator?: boolean; editor?: boolean };
   type S = { id: number; name: string; slug: string | null; n: number };
   return {
     id: Number(p.id),
@@ -132,7 +143,8 @@ export async function personProfile(kind: PersonKind, slugOrId: string): Promise
     slug: p.slug,
     image: p.image,
     popular: p.is_popular,
-    books: Number(p.books),
+    books: Number(cnt.books),
+    roles: (["author", "translator", "editor"] as const).filter((r) => cnt[r]),
     bio: p.bio,
     ...(kind === "publishers" ? { website: p.website ?? null } : {}),
     subjects: (sr.rows as S[]).map((x) => ({ id: Number(x.id), name: x.name, slug: x.slug, books: Number(x.n) })),

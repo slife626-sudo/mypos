@@ -44,7 +44,7 @@ export function Filters({ facets, priceHint, count, noun }: { facets: Facet[]; p
     setMax("");
     push(q);
   };
-  const chips = facets.flatMap((f) => sp.getAll(f.key).map((v) => ({ k: f.key, v, label: f.opts.find((o) => o.value === v)?.label ?? v })));
+  const chips = facets.flatMap((f) => sp.getAll(f.key).map((v) => ({ k: f.key, v, label: (["au", "tr", "ed"].includes(f.key) ? `${f.title}: ` : "") + (f.opts.find((o) => o.value === v)?.label ?? v) })));
   const pr = [sp.get("min"), sp.get("max")];
 
   return (

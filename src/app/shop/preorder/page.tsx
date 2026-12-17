@@ -19,7 +19,7 @@ export default async function PreorderPage({ searchParams }: { searchParams: Pro
           <p style={{ margin: 0, opacity: 0.85 }}>প্রকাশের আগেই অর্ডার করে রাখুন — বই বের হলেই সবার আগে পৌঁছে যাবে।</p>
         </div>
       </div>
-      <Listing base={base} path="/preorder" sp={sp} query={{ source: "preorder", sortBy: "newest" }} facets={{ categories: true, authors: true, publishers: true }} />
+      <Listing base={base} path="/preorder" sp={sp} query={{ source: "preorder", sortBy: "newest" }} facets={{ categories: true }} />
     </>
   );
 }

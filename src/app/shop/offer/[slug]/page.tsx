@@ -31,7 +31,7 @@ export default async function OfferPage({ params, searchParams }: P) {
         {!c.live && <p className="offover">এই অফারের সময় শেষ হয়ে গেছে। নিচের বইগুলো এখন সাধারণ দামে।</p>}
       </div>
       {c.live ? (
-        <Listing base={base} path={`/offer/${c.slug}`} sp={sp} query={{ source: "campaign", campaignId: c.id, sortBy: "manual" }} facets={{ categories: true, authors: true, publishers: true }} />
+        <Listing base={base} path={`/offer/${c.slug}`} sp={sp} query={{ source: "campaign", campaignId: c.id, sortBy: "manual" }} facets={{ categories: true }} />
       ) : (
         <div className="sc empty">
           <a className="more" href={`${base}/offers`}>
