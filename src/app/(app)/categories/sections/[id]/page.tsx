@@ -1,14 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { asc, eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { items, webSectionItems, webSections } from "@/db/schema";
+import { webSections } from "@/db/schema";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { requirePerm } from "@/lib/auth";
 import { loadCategoryTree } from "@/lib/categories";
 import { campaignOptions, sectionData } from "@/lib/web-home";
 import { DEFAULT_TRUST, trustToText, type TrustItem } from "@/lib/web-sections-shared";
 import { deleteSection, saveSection } from "../../section-actions";
+import { campBooks } from "../../campaigns/books";
 import { SectionEditor } from "../SectionEditor";
 
 export const metadata = { title: "Edit section" };
@@ -23,10 +24,10 @@ export default async function EditSection({ params }: { params: Promise<{ id: st
   const user = await requirePerm("item-categories.view");
   const id = Number((await params).id);
   if (!Number.isInteger(id) || id <= 0) notFound();
-  const [[s], tree, codes, camps] = await Promise.all([
+  const [[s], tree, books, camps] = await Promise.all([
     db.select().from(webSections).where(eq(webSections.id, id)),
     loadCategoryTree(),
-    db.select({ sku: items.sku }).from(webSectionItems).innerJoin(items, eq(items.id, webSectionItems.itemId)).where(eq(webSectionItems.sectionId, id)).orderBy(asc(webSectionItems.sortOrder)),
+    campBooks(sql`i.id in (select item_id from web_section_items where section_id = ${id})`, sql`(select w.sort_order from web_section_items w where w.section_id = ${id} and w.item_id = i.id), i.id`, 200),
     campaignOptions(),
   ]);
   if (!s) notFound();
@@ -74,7 +75,7 @@ export default async function EditSection({ params }: { params: Promise<{ id: st
               startsOn: s.startsOn ?? "",
               endsOn: s.endsOn ?? "",
               active: s.active,
-              manualCodes: codes.map((c) => c.sku).join("\n"),
+              books,
               trustText: s.source === "trust" ? trustToText(trustOf(s.settings)) : "",
               gridChildren: String((s.settings as { children?: number; perCat?: number } | null)?.children ?? (s.settings as { perCat?: number } | null)?.perCat ?? 4),
               campaignId: String((s.settings as { campaignId?: number } | null)?.campaignId ?? ""),

@@ -34,22 +34,14 @@ export async function saveSection(id: number | null, _prev: State, fd: FormData)
   const dup = await db.execute(sql`select 1 from web_sections where slug = ${slug} ${id ? sql`and id <> ${id}` : sql``} limit 1`);
   if (dup.rows.length) return { error: `"${slug}" স্লাগটা অন্য সেকশনে আছে` };
 
-  // হাতে বাছাই: আইটেম কোড / বারকোড, প্রতি লাইনে একটা (ক্রম অনুযায়ী)
-  const codes = String(p.manualCodes ?? "")
-    .split(/[\n,]+/)
-    .map((x) => x.trim())
-    .filter(Boolean)
-    .slice(0, 200);
+  // হাতে বাছাই: বইয়ের id, দেখানোর ক্রমে
   let manual: number[] = [];
-  if (source === "manual" && codes.length) {
-    const r = await db.execute(sql`
-      select distinct on (c.code) c.code, i.id from (values ${sql.join(codes.map((c) => sql`(${c}::text)`), sql`, `)}) as c(code)
-      join items i on i.sku = c.code or i.barcode = c.code or i.legacy_code = c.code
-         or exists (select 1 from item_variants v where v.item_id = i.id and v.barcode = c.code)`);
-    const by = new Map((r.rows as { code: string; id: number }[]).map((x) => [x.code, Number(x.id)]));
-    const miss = codes.filter((c) => !by.has(c));
-    if (miss.length) return { error: `এই কোডগুলো পাওয়া যায়নি: ${miss.slice(0, 10).join(", ")}` };
-    manual = [...new Set(codes.map((c) => by.get(c)!))];
+  if (source === "manual") {
+    const want = [...new Set((Array.isArray(p.manualIds) ? p.manualIds : []).map(Number))].filter((x) => Number.isInteger(x) && x > 0).slice(0, 200);
+    if (!want.length) return { error: "অন্তত একটা বই বাছুন" };
+    const r = await db.execute(sql`select id from items where id in (${sql.join(want.map((x) => sql`${x}`), sql`, `)})`);
+    const ok = new Set((r.rows as { id: number }[]).map((x) => Number(x.id)));
+    manual = want.filter((x) => ok.has(x));
   }
   const v = {
     titleBn,

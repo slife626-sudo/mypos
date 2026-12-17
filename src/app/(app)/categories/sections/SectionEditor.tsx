@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useRef, useState } from "react";
+import { startTransition, useActionState, useRef, useState } from "react";
 import { upload } from "@vercel/blob/client";
+import { BookPicker } from "../campaigns/BookPicker";
+import type { CampBook } from "../campaigns/books";
 import { SearchSelect, type SelOpt } from "@/components/SearchSelect";
 import { DEFAULT_TRUST, SECTION_LAYOUTS, SECTION_PLACEMENTS, SECTION_SORTS, SECTION_SOURCES, isItemSource, trustToText } from "@/lib/web-sections-shared";
 
@@ -24,7 +26,8 @@ export type SectionValues = {
   startsOn: string;
   endsOn: string;
   active: boolean;
-  manualCodes: string;
+  /** হাতে বাছাই করা বই, দেখানোর ক্রমে */
+  books: CampBook[];
   /** ভরসার স্ট্রিপ: "আইকন | শিরোনাম | নিচের লেখা" প্রতি লাইনে */
   trustText: string;
   /** ক্যাটাগরি গ্রিড: প্রতিটা বক্সে কয়টা সাব-ক্যাটাগরি; কলাম/বাক্স: প্রতিটায় কয়টা বই */
@@ -56,6 +59,11 @@ export function SectionEditor({
   const [state, formAction, pending] = useActionState(action, null);
   const set = (p: Partial<SectionValues>) => setV((x) => ({ ...x, ...p }));
   const items = isItemSource(v.source);
+  const manual = v.source === "manual";
+  const many = Number(v.itemLimit) || 12;
+  // কলাম/বাক্স: বাছা ক্যাটাগরির ভেতরে সাব না থাকলে সেকশনে কিছুই আসে না
+  const catPath = cats.find((c) => String(c.id) === v.categoryId)?.name;
+  const noSubs = (v.source === "catrank" || v.source === "catbox") && catPath !== undefined && !cats.some((c) => c.name.startsWith(`${catPath} › `));
   const logoRef = useRef<HTMLInputElement>(null);
   const [upBusy, setUpBusy] = useState(false);
   const [upErr, setUpErr] = useState("");
@@ -83,8 +91,16 @@ export function SectionEditor({
     </>
   );
   return (
-    <form action={formAction} className="card max-w-4xl space-y-4">
-      <input type="hidden" name="payload" value={JSON.stringify(v)} />
+    <form
+      // action= দিলে ভুলের পর ব্রাউজার ঘরগুলো রিসেট করে দেয় (বাছাই বদলে গেছে মনে হয়), তাই নিজে পাঠানো
+      onSubmit={(e) => {
+        e.preventDefault();
+        const fd = new FormData(e.currentTarget);
+        startTransition(() => formAction(fd));
+      }}
+      className="card max-w-4xl space-y-4"
+    >
+      <input type="hidden" name="payload" value={JSON.stringify({ ...v, books: undefined, manualIds: v.books.map((b) => b.id) })} />
       {state?.error && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{state.error}</p>}
 
       <div className="grid gap-3 md:grid-cols-3">
@@ -114,7 +130,7 @@ export function SectionEditor({
         <legend className="px-1 text-sm font-semibold">{items ? "কোন বই দেখাবে" : "সেকশনে কী থাকবে"}</legend>
         <div>
           <label className="label">উৎস</label>
-          <select value={v.source} onChange={(e) => set({ source: e.target.value })} className="input w-full">
+          <select value={v.source} onChange={(e) => set({ source: e.target.value, ...(e.target.value === "manual" ? { sortBy: "manual", itemLimit: String(Math.max(30, Number(v.itemLimit) || 0)) } : v.sortBy === "manual" ? { sortBy: "newest" } : {}) })} className="input w-full">
             <Opt list={SECTION_SOURCES} />
           </select>
         </div>
@@ -157,6 +173,14 @@ export function SectionEditor({
               <label className="label">কোন ক্যাটাগরির সাব-ক্যাটাগরিগুলো</label>
               <SearchSelect name="_cat" placeholder="খালি = ফিচার্ড টিক দেওয়া ক্যাটাগরি" options={cats} value={v.categoryId} onChange={(x) => set({ categoryId: x })} />
               <p className="mt-1 text-xs text-gray-500">প্রতিটা সাব-ক্যাটাগরি একটা {v.source === "catrank" ? "কলাম (১, ২, ৩… নম্বরসহ)" : "বাক্স"} হবে; ভেতরে নিচের &quot;সাজানো&quot; অনুযায়ী বই।</p>
+              {noSubs && (
+                <p role="alert" className="mt-1.5 rounded-lg border border-amber-200 bg-amber-50 p-2 text-sm text-amber-900">
+                  এই ক্যাটাগরির ভেতরে কোনো সাব-ক্যাটাগরি নেই, তাই হোমপেইজে কিছুই আসবে না।{" "}
+                  <button type="button" onClick={() => set({ source: "category", itemLimit: "12" })} className="font-semibold underline">
+                    এই ক্যাটাগরির বই দেখাও
+                  </button>
+                </p>
+              )}
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -213,14 +237,26 @@ export function SectionEditor({
           )}
           {v.source === "manual" && (
             <div className="md:col-span-2">
-              <label className="label">বইয়ের কোড বা বারকোড — প্রতি লাইনে একটা (যে ক্রমে লিখবেন সেভাবেই দেখাবে)</label>
-              <textarea value={v.manualCodes} onChange={(e) => set({ manualCodes: e.target.value })} rows={6} className="input w-full font-mono text-sm" placeholder={"MYB4020\nMYB2983\n9789849..."} />
+              <BookPicker plain lines={v.books.map((book) => ({ book, pct: "" }))} onChange={(l) => set({ books: l.map((x) => x.book) })} />
+              {v.books.length > 1 && v.sortBy !== "manual" && (
+                <p className="mt-2 text-sm text-amber-800">
+                  নিচে &quot;সাজানো&quot; অন্য কিছু বাছা, তাই এই ক্রমে দেখাবে না।{" "}
+                  <button type="button" onClick={() => set({ sortBy: "manual" })} className="font-semibold underline">
+                    এই ক্রমেই দেখাও
+                  </button>
+                </p>
+              )}
+              {v.books.length > many && (
+                <p className="mt-2 text-sm text-amber-800">
+                  বেছেছেন {v.books.length.toLocaleString("bn-BD")}টা, কিন্তু &quot;কয়টা বই&quot; ঘরে {many.toLocaleString("bn-BD")}, তাই বাকিগুলো হোমপেইজে আসবে না।
+                </p>
+              )}
             </div>
           )}
           <div>
             <label className="label">সাজানো</label>
             <select value={v.sortBy} onChange={(e) => set({ sortBy: e.target.value })} className="input w-full">
-              <Opt list={SECTION_SORTS} />
+              <Opt list={manual ? SECTION_SORTS : SECTION_SORTS.filter((x) => x.v !== "manual" || v.source === "campaign" || v.sortBy === "manual")} />
             </select>
           </div>
           <div className="grid grid-cols-2 gap-3">

@@ -40,7 +40,7 @@ export default async function NewSection({ searchParams }: { searchParams: Promi
           startsOn: "",
           endsOn: "",
           active: true,
-          manualCodes: "",
+          books: [],
           trustText: "",
           gridChildren: "4",
           campaignId: "",

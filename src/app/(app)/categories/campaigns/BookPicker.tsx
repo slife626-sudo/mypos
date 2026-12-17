@@ -7,7 +7,6 @@ import type { CampBook } from "./books";
 
 /** pct খালি = উপরের সাধারণ ছাড় */
 export type CampLine = { book: CampBook; pct: string };
-const MAX = 500;
 const tk = (n: number) => `৳ ${Math.round(n).toLocaleString("en-US")}`;
 const bn = (n: number) => n.toLocaleString("bn-BD");
 /** বাংলা অঙ্কও চলে; ০–৯০ */
@@ -16,8 +15,9 @@ const clean = (v: string) => {
   return Number(t) > 90 ? "90" : t.slice(0, 5);
 };
 
-/** ক্যাম্পেইনের বই বাছাই: খোঁজা / বারকোড স্ক্যান / একসাথে পেস্ট, প্রতিটার ছাড় ও অফার মূল্য, টেনে ক্রম বদল */
-export function BookPicker({ lines, onChange, pct, optional }: { lines: CampLine[]; onChange: (l: CampLine[]) => void; pct: string; optional: boolean }) {
+/** plain = ছাড়ের ঘর ছাড়া (ওয়েবসাইট সেকশনের হাতে বাছাই)। ক্যাম্পেইনের বই বাছাই: খোঁজা / বারকোড স্ক্যান / একসাথে পেস্ট, প্রতিটার ছাড় ও অফার মূল্য, টেনে ক্রম বদল */
+export function BookPicker({ lines, onChange, pct = "", optional = false, plain = false }: { lines: CampLine[]; onChange: (l: CampLine[]) => void; pct?: string; optional?: boolean; plain?: boolean }) {
+  const MAX = plain ? 200 : 500;
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<CampBook[] | null>(null);
   const [hi, setHi] = useState(0);
@@ -44,7 +44,7 @@ export function BookPicker({ lines, onChange, pct, optional }: { lines: CampLine
 
   const add = (b: CampBook) => {
     if (has(b.id)) return setMsg({ ok: true, t: `"${b.name}" আগেই তালিকায় আছে` });
-    if (cur.current.length >= MAX) return setMsg({ ok: false, t: `একটা ক্যাম্পেইনে সর্বোচ্চ ${bn(MAX)}টা বই দেওয়া যায়` });
+    if (cur.current.length >= MAX) return setMsg({ ok: false, t: `একটা ${plain ? "সেকশনে" : "ক্যাম্পেইনে"} সর্বোচ্চ ${bn(MAX)}টা বই দেওয়া যায়` });
     put([...cur.current, { book: b, pct: "" }]);
     setMsg(null);
   };
@@ -145,13 +145,13 @@ export function BookPicker({ lines, onChange, pct, optional }: { lines: CampLine
 
   const base = Number(clean(pct)) || 0;
   const offWeb = lines.filter((l) => !l.book.web).length;
-  const G = "md:grid md:grid-cols-[1.75rem_2.5rem_minmax(0,1fr)_5rem_6rem_7.5rem_2rem] md:items-center md:gap-3";
+  const G = plain ? "md:grid md:grid-cols-[1.75rem_2.5rem_minmax(0,1fr)_5rem_2rem] md:items-center md:gap-3" : "md:grid md:grid-cols-[1.75rem_2.5rem_minmax(0,1fr)_5rem_6rem_7.5rem_2rem] md:items-center md:gap-3";
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="text-sm font-medium text-gray-700">
-          {optional ? "বাড়তি বই বা আলাদা ছাড় (ঐচ্ছিক)" : "ক্যাম্পেইনের বই *"}
+          {plain ? "যে বইগুলো দেখাবে *" : optional ? "বাড়তি বই বা আলাদা ছাড় (ঐচ্ছিক)" : "ক্যাম্পেইনের বই *"}
           {lines.length > 0 && <span className="ml-2 rounded-full bg-brand-light px-2 py-0.5 text-xs font-semibold text-brand">{bn(lines.length)}টা</span>}
         </span>
         <button type="button" onClick={() => {
@@ -165,7 +165,13 @@ export function BookPicker({ lines, onChange, pct, optional }: { lines: CampLine
       {paste !== null && (
         <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
           <label htmlFor="camp-paste" className="mb-1.5 block text-sm text-gray-600">
-            প্রতি লাইনে একটা কোড বা বারকোড। আলাদা ছাড় দিতে পাশে লিখুন: <code className="rounded bg-white px-1">কোড | ৪৫</code> (Excel-এর দুই কলাম কপি করলেও চলবে)
+            প্রতি লাইনে একটা কোড বা বারকোড।
+            {!plain && (
+              <>
+                {" "}
+                আলাদা ছাড় দিতে পাশে লিখুন: <code className="rounded bg-white px-1">কোড | ৪৫</code> (Excel-এর দুই কলাম কপি করলেও চলবে)
+              </>
+            )}
           </label>
           <textarea id="camp-paste" value={paste} onChange={(e) => setPaste(e.target.value)} rows={5} autoFocus className="input font-mono" />
           <button type="button" onClick={addPasted} disabled={busy || !paste.trim()} className="btn-primary mt-2 disabled:opacity-50">
@@ -258,9 +264,9 @@ export function BookPicker({ lines, onChange, pct, optional }: { lines: CampLine
             <span />
             <span />
             <span>বই</span>
-            <span className="text-right">মূল দাম</span>
-            <span>ছাড়</span>
-            <span className="text-right">অফার মূল্য</span>
+            <span className="text-right">{plain ? "দাম" : "মূল দাম"}</span>
+            {!plain && <span>ছাড়</span>}
+            {!plain && <span className="text-right">অফার মূল্য</span>}
             <span />
           </div>
           <ul className="max-h-[30rem] divide-y divide-gray-100 overflow-auto">
@@ -321,6 +327,7 @@ export function BookPicker({ lines, onChange, pct, optional }: { lines: CampLine
                     <Icon name="x" />
                   </button>
                   <span className="hidden text-right text-sm text-gray-500 tabular-nums md:block">{tk(b.mrp)}</span>
+                  {!plain && (
                   <label className="col-start-2 flex w-24 items-center rounded-lg border border-gray-300 bg-white pr-2 text-sm focus-within:border-brand md:col-start-auto md:w-full">
                     <input
                       value={l.pct}
@@ -333,18 +340,21 @@ export function BookPicker({ lines, onChange, pct, optional }: { lines: CampLine
                     />
                     <span className="text-gray-400">%</span>
                   </label>
+                  )}
+                  {!plain && (
                   <div className="col-start-2 -mt-1 text-sm tabular-nums md:col-start-auto md:mt-0 md:text-right">
                     <b>{tk(b.mrp - (b.mrp * eff) / 100)}</b>
                     <s className="ml-2 text-gray-400 md:hidden">{tk(b.mrp)}</s>
                     {b.own > mine && <span className="block text-xs leading-tight text-amber-700">নিজের ছাড় {b.own}% বেশি</span>}
                   </div>
+                  )}
                 </li>
               );
             })}
           </ul>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600">
-            <span>ওয়েবসাইটে এই ক্রমেই দেখাবে। ছাড়ের ঘর খালি রাখলে উপরের সাধারণ ছাড়{base ? ` (${base}%)` : ""} বসবে।</span>
-            {offWeb > 0 && <span className="text-amber-700">{bn(offWeb)}টা বই ওয়েবসাইটে দেখানো হয় না, তাই অফারেও আসবে না।</span>}
+            <span>{plain ? "ক্রম বদলাতে বাম পাশের ⠿ ধরে টানুন।" : <>ওয়েবসাইটে এই ক্রমেই দেখাবে। ছাড়ের ঘর খালি রাখলে উপরের সাধারণ ছাড়{base ? ` (${base}%)` : ""} বসবে।</>}</span>
+            {offWeb > 0 && <span className="text-amber-700">{bn(offWeb)}টা বই ওয়েবসাইটে দেখানো হয় না, তাই {plain ? "সেকশনেও" : "অফারেও"} আসবে না।</span>}
             <button type="button" onClick={() => window.confirm("তালিকার সব বই বাদ দেবেন?") && put([])} className="ml-auto text-red-600 hover:underline">
               সব বাদ দিন
             </button>
