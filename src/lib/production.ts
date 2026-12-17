@@ -1,5 +1,6 @@
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
+import type { PaperUse } from "./press-calc";
 import { calcProduction, type Calc, type Lane, type PCost, type PData, type PDelivery, type PJob, type PMove, type PStep, type StepKind } from "./production-calc";
 
 export type ProdOrder = {
@@ -24,6 +25,10 @@ export type ProdOrder = {
   customer: string | null;
   customerPhone: string | null;
   quoteId: number | null;
+  /** কবে দেওয়ার কথা, জরুরি, হাতে লেখা কাগজ (sql/production-6.sql; না চালালে খালি) */
+  due: string | null;
+  rush: boolean;
+  papers: PaperUse[] | null;
 };
 export type ProdJob = PJob & { date: string; supplierId: number | null; supplier: string | null; note: string | null; receipts: { id: number; date: string; good: number; waste: number }[] };
 export type ProdCost = PCost & { id: number; jobId: number | null; date: string; supplierId: number | null; supplier: string | null; method: string; note: string | null; stockItem: string | null; stockQty: number | null; stockUnit: string | null };
@@ -45,12 +50,13 @@ export async function loadProduction(where: SQL, order: SQL = sql`o.doc_date des
   const o = await db.execute(sql`
     select o.id, o.doc_date::text as date, o.item_id as "itemId", coalesce(nullif(o.title, ''), nullif(i.name_bn, ''), i.name) as title, i.sku, i.image_url as image, o.barcode, o.edition,
            o.page_count as pages, o.forma_pages as "formaPages", o.inner_qty as "innerQty", o.cover_qty as "coverQty", o.note, o.status, o.version, u.full_name as by,
-           o.customer_id as "customerId", cu.name as customer, cu.phone as "customerPhone", o.quote_id as "quoteId"
+           o.customer_id as "customerId", cu.name as customer, cu.phone as "customerPhone", o.quote_id as "quoteId",
+           to_jsonb(o) ->> 'due_date' as due, coalesce((to_jsonb(o) ->> 'rush')::boolean, false) as rush, to_jsonb(o) -> 'papers' as papers
     from production_orders o join items i on i.id = o.item_id left join users u on u.id = o.created_by left join customers cu on cu.id = o.customer_id
     where ${where} order by ${order} limit ${limit}`);
   const orders = (o.rows as ProdOrder[]).map((x) => ({
     ...x, id: N(x.id), itemId: N(x.itemId), pages: N(x.pages), formaPages: N(x.formaPages), innerQty: N(x.innerQty), coverQty: N(x.coverQty), version: N(x.version),
-    customerId: x.customerId == null ? null : N(x.customerId), quoteId: x.quoteId == null ? null : N(x.quoteId),
+    customerId: x.customerId == null ? null : N(x.customerId), quoteId: x.quoteId == null ? null : N(x.quoteId), papers: Array.isArray(x.papers) ? x.papers : null,
   }));
   if (!orders.length) return [];
   const ids = list(orders.map((x) => x.id));

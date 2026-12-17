@@ -44,6 +44,8 @@ export type QOpts = {
   validDays: string;
   mrp: string;
   disc: string;
+  /** লেখকের সম্মানী, গায়ের দামের % */
+  roy?: string;
   /** সহজ হিসাবের মাপ; না থাকলে হাতে সাজানো হিসাব */
   geo?: QGeo | null;
 };
@@ -177,7 +179,7 @@ export function cleanOpts(v: unknown): { opts: QOpts; bad: string | null } {
   return {
     opts: {
       markup: num(o.markup, "লাভের হার"), round: ["0", "1", "5", "10"].includes(String(o.round)) ? String(o.round) : "1", final: num(o.final, "চূড়ান্ত দাম"), others: String(o.others ?? "").slice(0, 120),
-      showOthers: o.showOthers === true, validDays: num(o.validDays, "মেয়াদ"), mrp: num(o.mrp, "গায়ের দাম"), disc: num(o.disc, "গড় ছাড়"), geo: cleanGeo(o.geo),
+      showOthers: o.showOthers === true, validDays: num(o.validDays, "মেয়াদ"), mrp: num(o.mrp, "গায়ের দাম"), disc: num(o.disc, "গড় ছাড়"), roy: num(o.roy, "লেখকের সম্মানী"), geo: cleanGeo(o.geo),
     },
     bad,
   };

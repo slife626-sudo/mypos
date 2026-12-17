@@ -11,7 +11,7 @@ import { BookSearch } from "../BookSearch";
 import { addRate, rememberRates } from "../rates/actions";
 import { EasyPanel } from "./EasyPanel";
 import { RateName } from "./RateName";
-import { acceptQuote, deleteRateSet, loadQuoteStart, platesOf, saveQuote, saveRateSet, setQuoteStatus, type QuoteInput } from "./actions";
+import { acceptQuote, deleteRateSet, bookFacts, loadQuoteStart, saveQuote, saveRateSet, setQuoteStatus, type BookFacts, type QuoteInput } from "./actions";
 
 type Lists = { sets: { id: number; name: string; shape: QShape; formaPages: number; lines: QLine[] }[]; quotes: { id: number; title: string; qty: number }[]; orders: { id: number; title: string; qty: number }[]; customers: SelOpt[]; phones: Record<string, string>; company: string; rates: QRate[] | null };
 const seg = (on: boolean) => `min-h-11 flex-1 rounded-lg border px-3 py-2 text-center font-medium ${on ? "border-[#0b2350] bg-[#0b2350] text-white" : "border-gray-300 bg-white hover:bg-gray-50"}`;
@@ -20,7 +20,7 @@ const fit = (o: QuoteInput): QuoteInput => ({ ...o, lines: fitLines(o.lines, o.o
 const tk = (n: number) => money(n, n < 10 ? 2 : Number.isInteger(Math.round(n * 100) / 100) ? 0 : 2);
 
 /** ক্যালকুলেটরের মতো: যা বদলাবেন, সাথে সাথে খরচ, দর ও লাভ বদলায় */
-export function QuoteEditor({ init, lists, can, status = "open", orderId = null, startKey }: { init: QuoteInput; lists: Lists; can: { work: boolean; receive: boolean }; status?: "open" | "accepted" | "lost"; orderId?: number | null; startKey: string }) {
+export function QuoteEditor({ init, lists, can, status = "open", orderId = null, startKey, facts = null }: { facts?: BookFacts | null; init: QuoteInput; lists: Lists; can: { work: boolean; receive: boolean }; status?: "open" | "accepted" | "lost"; orderId?: number | null; startKey: string }) {
   const router = useRouter();
   const [f, setF] = useState(init);
   const [saved, setSaved] = useState(init.id ? JSON.stringify(init) : "");
@@ -36,7 +36,9 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
     const l = fresh ?? lists.rates ?? [];
     return [...l, ...added.filter((a) => !l.some((r) => r.id === a.id))];
   }, [fresh, lists.rates, added]);
-  const [plates, setPlates] = useState<string[]>([]);
+  const [plates, setPlates] = useState<string[]>(facts?.plates ?? []);
+  const [month, setMonth] = useState(facts?.month ?? 0);
+  const [due, setDue] = useState("");
   const geo = f.opts.geo ?? null;
   // মাপ ছাড়া পুরোনো হিসাব আগের মতো বিস্তারিত ভাবেই খোলে
   const [easy, setEasy] = useState(Boolean(init.opts.geo));
@@ -130,9 +132,12 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
   const setLines = (fn: (l: QLine[]) => QLine[]) => setF((o) => fit({ ...o, lines: fn(o.lines) }));
   const toBook = (b: { id: number; name: string; pages: number | null }) => {
     setF((o) => fit({ ...o, itemId: b.id, title: b.name, pages: b.pages ? String(b.pages) : o.pages }));
-    platesOf(b.id).then((l) => {
+    bookFacts(b.id).then((x) => {
+      const l = x.plates;
       setPlates(l);
-      if (l.length) setLines((all) => all.map((x) => (x.step === "plate" && l.includes(x.lane) ? { ...x, on: false } : x)));
+      setMonth(x.month);
+      setF((o) => ({ ...o, opts: { ...o.opts, mrp: o.opts.mrp || (x.price ? String(x.price) : ""), disc: o.opts.disc || (x.disc ? String(x.disc) : "") } }));
+      if (l.length) setLines((all) => all.map((y) => (y.step === "plate" && l.includes(y.lane) ? { ...y, on: false } : y)));
     }).catch(() => setPlates([]));
   };
   const keep = () =>
@@ -154,7 +159,8 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
     "", qn(f.opts.validDays) ? `দর ${qn(f.opts.validDays)} দিন পর্যন্ত বহাল থাকবে।` : "", f.note,
   ].filter((x, i, a) => typeof x === "string" && (x !== "" || (i > 0 && a[i - 1] !== ""))).join("\n").trim();
 
-  const net = (qn(f.opts.mrp) || 0) * (1 - Math.min(100, qn(f.opts.disc) || 0) / 100);
+  const roy = ((qn(f.opts.mrp) || 0) * Math.min(100, qn(f.opts.roy) || 0)) / 100;
+  const net = Math.max(0, (qn(f.opts.mrp) || 0) * (1 - Math.min(100, qn(f.opts.disc) || 0) / 100) - roy);
   const even = net > 0 ? Math.ceil(c.cost / net) : 0;
 
   const sizeKey = geo ? (TYPES[geo.type].sizes.some(([w, h]) => w === geo.w && h === geo.h) ? `${geo.w}x${geo.h}` : geo.w || geo.h ? "x" : "") : "";
@@ -352,13 +358,14 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
               <div className="grid grid-cols-2 gap-3">
                 <label><span className="label">গায়ের দাম</span><input name="mrp" inputMode="decimal" value={f.opts.mrp} onChange={(e) => opt("mrp", e.target.value)} className="input" /></label>
                 <label><span className="label">গড়ে কত % ছাড়ে বেচেন</span><input name="disc" inputMode="decimal" value={f.opts.disc} onChange={(e) => opt("disc", e.target.value)} className="input" /></label>
+                <label className="col-span-2"><span className="label">লেখকের সম্মানী (গায়ের দামের %)</span><input name="roy" inputMode="decimal" value={f.opts.roy ?? ""} onChange={(e) => opt("roy", e.target.value)} className="input" placeholder="না থাকলে ফাঁকা" /></label>
               </div>
               {net > 0 && (
                 <dl className="space-y-1 text-sm">
-                  <div className="flex justify-between"><dt>প্রতি কপিতে হাতে আসে</dt><dd className="font-semibold tabular-nums">{money(net, 2)}</dd></div>
+                  <div className="flex justify-between"><dt>প্রতি কপিতে হাতে আসে{roy > 0 && <span className="block text-xs text-gray-600">সম্মানী {money(roy, 2)} বাদ দিয়ে</span>}</dt><dd className="font-semibold tabular-nums">{money(net, 2)}</dd></div>
                   <div className="flex justify-between"><dt>{net >= c.unitCost ? "প্রতি কপিতে লাভ" : "প্রতি কপিতে ক্ষতি"}</dt><dd className={`font-semibold tabular-nums ${net >= c.unitCost ? "text-green-800" : "text-red-700"}`}>{money(Math.abs(net - c.unitCost), 2)}</dd></div>
                   <div className="flex justify-between"><dt>সব বিক্রি হলে {net * base.qty >= c.cost ? "লাভ" : "ক্ষতি"}</dt><dd className="font-semibold tabular-nums">{money(Math.abs(net * base.qty - c.cost))}</dd></div>
-                  <p className="rounded-lg bg-blue-50 p-2.5 text-blue-900">{even <= base.qty ? <>খরচ উঠবে <b>{num(even)} কপি</b> বিক্রি হলে।</> : "এই দামে সব কপি বেচলেও খরচ উঠবে না।"}</p>
+                  <p className="rounded-lg bg-blue-50 p-2.5 text-blue-900">{even <= base.qty ? <>খরচ উঠবে <b>{num(even)} কপি</b> বিক্রি হলে{month >= 1 && <>, এখনকার বিক্রিতে প্রায় <b>{num(Math.round((even / month) * 10) / 10)} মাসে</b></>}।</> : "এই দামে সব কপি বেচলেও খরচ উঠবে না।"}</p>
                 </dl>
               )}
             </section>
@@ -415,7 +422,8 @@ export function QuoteEditor({ init, lists, can, status = "open", orderId = null,
                 {sure === "accept" && !locked && (
                   <div className="space-y-2 rounded-lg border border-orange-300 bg-orange-50 p-3 text-sm">
                     <p>{num(qty)} কপির প্রোডাকশন অর্ডার তৈরি হবে{!own && !f.customerId ? `, আর "${f.customerName || "…"}" কাস্টমারের তালিকায় যোগ হবে` : ""}। এরপর এই হিসাব আর বদলানো যাবে না।</p>
-                    <div className="flex gap-2"><button type="button" disabled={busy} className="btn-primary" onClick={() => run(async () => { const r = await acceptQuote(f.id!); if (!r.ok) { setSure(""); return setErr(r.error); } router.push(`/production/${r.orderId}`); })}>হ্যাঁ, শুরু করুন</button><button type="button" className="btn-outline" onClick={() => setSure("")}>না</button></div>
+                    <label className="block"><span className="label">কবে দিতে হবে</span><input type="date" name="due" value={due} onChange={(e) => setDue(e.target.value)} className="input bg-white" /></label>
+                    <div className="flex gap-2"><button type="button" disabled={busy} className="btn-primary" onClick={() => run(async () => { const r = await acceptQuote(f.id!, due); if (!r.ok) { setSure(""); return setErr(r.error); } router.push(`/production/${r.orderId}`); })}>হ্যাঁ, শুরু করুন</button><button type="button" className="btn-outline" onClick={() => setSure("")}>না</button></div>
                   </div>
                 )}
                 {!locked && (

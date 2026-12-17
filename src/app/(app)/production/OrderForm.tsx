@@ -120,10 +120,11 @@ export function OrderForm({ init }: { init: FormInit }) {
         <label><span className="label">মোট পৃষ্ঠা</span><input inputMode="numeric" value={f.pages} onChange={up("pages")} className="input" /></label>
         <label><span className="label">এক ফর্মায় কয় পৃষ্ঠা</span><input inputMode="numeric" value={f.formaPages} onChange={up("formaPages")} className="input" /></label>
         <label><span className="label">তারিখ</span><input type="date" required value={f.date} onChange={up("date")} className="input" /></label>
+        <label><span className="label">কবে দিতে হবে</span><input type="date" name="due" value={f.due ?? ""} onChange={up("due")} className="input" /></label>
       </div>
       {fm > 0 && (
         <p className="rounded-lg bg-blue-50 px-3 py-2 text-sm text-blue-900">
-          বইটি <b>{num(fm)} ফর্মা</b>{toNum(f.innerQty) > 0 && <>, {num(toNum(f.innerQty))} কপি ভিতরে কাগজ লাগবে <b>{num(fm * toNum(f.innerQty))} শিট</b> (নষ্ট ছাড়া)</>}।
+          বইটি <b>{num(fm)} ফর্মা</b>।
         </p>
       )}
 

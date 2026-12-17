@@ -8,6 +8,7 @@ import { productionReady } from "@/lib/production";
 import { money, num } from "@/lib/production-calc";
 import { qtNo } from "@/lib/quote-calc";
 import { NotReady } from "../NotReady";
+import { ProdNav } from "../ProdNav";
 
 export const metadata = { title: "খরচের হিসাব ও কোটেশন" };
 
@@ -15,7 +16,7 @@ const ST = { open: ["অপেক্ষায়", "bg-amber-50 text-amber-900"]
 type R = { id: number; d: string; kind: string; title: string; who: string | null; qty: number; cost: number; price: number; status: keyof typeof ST; order_id: number | null };
 
 export default async function Quotes({ searchParams }: { searchParams: Promise<{ q?: string; st?: string }> }) {
-  await requirePerm("production.quote");
+  const user = await requirePerm("production.quote");
   if (!(await productionReady())) return <NotReady />;
   const sp = await searchParams;
   const q = (sp.q ?? "").trim().slice(0, 100);
@@ -31,10 +32,9 @@ export default async function Quotes({ searchParams }: { searchParams: Promise<{
   const rows = r.rows as R[];
   return (
     <div className="space-y-4">
+      <ProdNav user={user} at="quotes" />
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-auto text-xl font-bold">খরচের হিসাব ও কোটেশন</h1>
-        <Link href="/production" className="btn-outline">সব অর্ডার</Link>
-        <Link href="/production/rates" className="btn-outline">দরের তালিকা</Link>
         <Link href="/production/quotes/new" className="btn-primary">+ নতুন হিসাব</Link>
       </div>
       <form className="card grid gap-2 p-3 sm:grid-cols-[2fr_1fr_auto]">

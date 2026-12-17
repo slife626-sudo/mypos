@@ -10,6 +10,7 @@ import { asBatch } from "@/lib/doc-actions";
 import { isDate, nextIds, todayDhaka } from "@/lib/docs";
 import { loadOrder } from "@/lib/production";
 import { isFixedStep, isFlat } from "@/lib/production-calc";
+import { pressReady } from "@/lib/press";
 import { rateItems } from "@/lib/rate-items";
 import { cleanLines, cleanOpts, freshLines, qn, quoteCalc, type QLine, type QOpts, type QShape } from "@/lib/quote-calc";
 
@@ -87,11 +88,20 @@ export async function saveQuote(p: QuoteInput): Promise<{ ok: true; id: number }
 
 const platesSql = (itemId: number) => sql`select distinct s.lane from production_steps s join production_orders o on o.id = s.order_id
       where o.item_id = ${itemId} and o.customer_id is null and o.status <> 'cancelled' and s.kind = 'plate' and (s.ready or exists (select 1 from production_costs c where c.step_id = s.id))`;
-/** নিজের বইয়ের কোন প্লেট আগে থেকেই বানানো আছে */
-export async function platesOf(itemId: number): Promise<string[]> {
+export type BookFacts = { plates: string[]; price: number; /** গড় ছাড় % */ disc: number; /** মাসে কত বিক্রি */ month: number };
+/** নিজের বই: কোন প্লেট বানানো আছে, গায়ের দাম, গড়ে কত ছাড়ে কত বিক্রি হয় */
+export async function bookFacts(itemId: number): Promise<BookFacts> {
   await requirePerm("production.quote");
-  if (!Number.isInteger(itemId) || itemId <= 0) return [];
-  return ((await db.execute(platesSql(itemId))).rows as { lane: string }[]).map((x) => x.lane);
+  const id = Number.isInteger(itemId) && itemId > 0 && itemId < 2e9 ? itemId : 0;
+  const [pl, r] = await Promise.all([
+    db.execute(platesSql(id)),
+    db.execute(sql`select i.sale_price::float as price, coalesce(x.qty, 0)::float as qty, coalesce(x.net, 0)::float as net, coalesce(x.gross, 0)::float as gross,
+        coalesce((select least(90, greatest(15, current_date - min(m.doc_date))) from stock_movements m where m.item_id = i.id), 90)::int as days
+      from items i left join lateral (select sum(l.qty) as qty, sum(l.line_total) as net, sum(l.qty * l.unit_price) as gross from sale_lines l join sales s on s.id = l.sale_id where l.item_id = i.id and s.status = 'posted' and s.doc_date > current_date - 90) x on true
+      where i.id = ${id}`),
+  ]);
+  const x = r.rows[0] as { price: number; qty: number; net: number; gross: number; days: number } | undefined;
+  return { plates: (pl.rows as { lane: string }[]).map((y) => y.lane), price: x?.price ?? 0, disc: x && x.gross > 0 ? Math.max(0, Math.round((1 - x.net / x.gross) * 1000) / 10) : 0, month: x ? Math.round((x.qty / x.days) * 300) / 10 : 0 };
 }
 
 /* ───────── কোথা থেকে শুরু ───────── */
@@ -165,9 +175,10 @@ export async function setQuoteStatus(id: number, st: "open" | "lost" | "delete")
 }
 
 /** রাজি হলে: হিসাব থেকে প্রোডাকশনের অর্ডার (ধাপগুলো হিসাবের লাইন থেকে) */
-export async function acceptQuote(id: number): Promise<{ ok: true; orderId: number } | Fail> {
+export async function acceptQuote(id: number, due = ""): Promise<{ ok: true; orderId: number } | Fail> {
   const user = await requirePerm("production.work");
   if (!user.perms.has("production.quote")) return { ok: false, error: "কোটেশনের অনুমতি নেই" };
+  if (due && !isDate(due)) return { ok: false, error: "কবে দিতে হবে, সঠিক তারিখ দিন" };
   const [q] = await db.select().from(productionQuotes).where(eq(productionQuotes.id, Number(id) || 0));
   if (!q) return { ok: false, error: "হিসাবটি পাওয়া যায়নি" };
   if (q.status === "accepted") return { ok: false, error: "এই হিসাব থেকে কাজ আগেই শুরু হয়েছে" };
@@ -217,7 +228,8 @@ export async function acceptQuote(id: number): Promise<{ ok: true; orderId: numb
     if (/division by zero/.test(String((e as Error)?.message) + String((e as { cause?: Error })?.cause?.message))) return { ok: false, error: "এই হিসাব থেকে কাজ আগেই শুরু হয়েছে" };
     throw e;
   }
+  if (due && (await pressReady())) await db.execute(sql`update production_orders set due_date = ${due}::date where id = ${orderId}`);
   refresh(q.id);
-  revalidatePath("/production");
+  for (const x of ["/production", "/production/today", "/production/schedule", "/production/paper"]) revalidatePath(x);
   return { ok: true, orderId };
 }

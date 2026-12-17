@@ -14,6 +14,7 @@ import { allowedWarehouses, canUseWarehouse, isDate, nextIds } from "@/lib/docs"
 import { checkPayMethod } from "@/lib/pay-methods";
 import { loadOrder, type ProdFull } from "@/lib/production";
 import { calcProduction, isFixedStep, isFlat, poNo, type PData } from "@/lib/production-calc";
+import { pressReady } from "@/lib/press";
 import { stockShortages } from "@/lib/stock-check";
 import { expandStock, movementRows } from "@/lib/stock-expand";
 
@@ -38,7 +39,7 @@ const text = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n) || nu
 const idOf = (v: unknown) => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : null);
 
 const refresh = (id?: number) => {
-  for (const p of ["/production", "/production/stock", "/transactions", "/inventory", ...(id ? [`/production/${id}`] : [])]) revalidatePath(p);
+  for (const p of ["/production", "/production/today", "/production/schedule", "/production/paper", "/production/stock", "/transactions", "/inventory", ...(id ? [`/production/${id}`] : [])]) revalidatePath(p);
 };
 
 /** অর্ডার আনা + এখনো চলছে কি না + পর্দায় দেখা অবস্থা বদলায়নি কি না */
@@ -161,6 +162,8 @@ export type OrderInput = {
   id?: number;
   version?: number;
   date: string;
+  /** কবে দিতে হবে */
+  due?: string;
   /** ক্লায়েন্টের কাজ এডিটের সময়: কাজের নাম ও শেষ ধাপ */
   title?: string;
   lastStep?: string;
@@ -179,6 +182,7 @@ export type OrderInput = {
 export async function saveOrder(p: OrderInput): Promise<Res> {
   const user = await requirePerm("production.work");
   if (!isDate(p.date)) return { error: "সঠিক তারিখ দিন" };
+  if (p.due && !isDate(p.due)) return { error: "কবে দিতে হবে, সঠিক তারিখ দিন" };
   const [pages, formaPages, innerQty, coverQty] = [int(p.pages), int(p.formaPages), int(p.innerQty), int(p.coverQty)];
   if (pages === null || formaPages === null || innerQty === null || coverQty === null) return { error: "সংখ্যার ঘরে শুধু পূর্ণ সংখ্যা লিখুন" };
   if (!formaPages) return { error: "এক ফর্মায় কয় পৃষ্ঠা, লিখুন" };
@@ -219,6 +223,7 @@ export async function saveOrder(p: OrderInput): Promise<Res> {
       { orderId: id, lane: "final", seq: 1, kind: "bind", name: "বাঁধাই" },
     ];
     await db.batch(asBatch([db.insert(productionOrders).values({ id, ...head, createdBy: user.id }), db.insert(productionSteps).values(steps)]));
+    if (p.due && (await pressReady())) await db.execute(sql`update production_orders set due_date = ${p.due}::date where id = ${id}`);
     refresh(id);
     redirect(`/production/${id}?ok=new`);
   }
@@ -257,6 +262,7 @@ export async function saveOrder(p: OrderInput): Promise<Res> {
   if (!fits(o, { steps: next })) return { error: "এই জায়গার পরের ধাপে কাজ লেখা হয়ে গেছে, তাই এখানে নতুন ধাপ বসানো বা ক্রম বদলানো যাবে না। দরকার হলে আগে পরের ধাপের লেখা মুছুন।" };
   const done = await commit([{ id: o.order.id, version: o.order.version }], [db.update(productionOrders).set({ ...head, updatedAt: new Date() }).where(eq(productionOrders.id, o.order.id)), ...ops]);
   if (done.error) return done;
+  if (p.due !== undefined && (p.due || null) !== o.order.due && (await pressReady())) await db.execute(sql`update production_orders set due_date = ${p.due || null}::date where id = ${o.order.id}`);
   redirect(`/production/${o.order.id}?ok=saved`);
 }
 

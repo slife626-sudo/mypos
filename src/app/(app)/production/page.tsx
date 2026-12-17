@@ -2,10 +2,11 @@ import Link from "next/link";
 import { sql } from "drizzle-orm";
 import { requirePerm } from "@/lib/auth";
 import { likeEscape } from "@/lib/crud";
-import { fmtDate, isDate } from "@/lib/docs";
+import { fmtDate, isDate, todayDhaka } from "@/lib/docs";
 import { loadProduction, productionReady } from "@/lib/production";
 import { money, num, poNo } from "@/lib/production-calc";
 import { NotReady } from "./NotReady";
+import { ProdNav } from "./ProdNav";
 
 export const metadata = { title: "প্রোডাকশন" };
 
@@ -33,11 +34,10 @@ export default async function ProductionList({ searchParams }: { searchParams: P
 
   return (
     <div className="space-y-4">
+      <ProdNav user={user} at="" />
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-auto text-xl font-bold">প্রোডাকশন</h1>
-        {user.perms.has("production.quote") && <Link href="/production/quotes" className="btn-outline">খরচের হিসাব ও কোটেশন</Link>}
         {user.perms.has("production.work") && <Link href="/production/opening" className="btn-outline">আগের প্লেট ও মাল তোলা</Link>}
-        <Link href="/production/stock" className="btn-outline">মধ্যবর্তী স্টক</Link>
         {user.perms.has("production.work") && <Link href="/production/new" className="btn-primary">+ নতুন অর্ডার</Link>}
       </div>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -69,7 +69,7 @@ export default async function ProductionList({ searchParams }: { searchParams: P
             {rows.map(({ order: o, calc: c }) => (
               <tr key={o.id}>
                 <td className="whitespace-nowrap"><Link href={`/production/${o.id}`} className="font-semibold text-brand hover:underline">{poNo(o.id)}</Link><div className="text-xs text-gray-600">{fmtDate(o.date, "bn")}</div></td>
-                <td className="min-w-48"><Link href={`/production/${o.id}`} className="font-medium hover:underline">{o.title}</Link>{(o.customer || o.edition) && <div className="text-xs text-gray-600">{[o.customer && `ক্লায়েন্ট: ${o.customer}`, o.edition].filter(Boolean).join(" · ")}</div>}</td>
+                <td className="min-w-48"><Link href={`/production/${o.id}`} className="font-medium hover:underline">{o.title}</Link>{(o.customer || o.edition) && <div className="text-xs text-gray-600">{[o.customer && `ক্লায়েন্ট: ${o.customer}`, o.edition].filter(Boolean).join(" · ")}</div>}{o.status === "running" && o.due && <div className={`text-xs ${o.due < todayDhaka() ? "font-semibold text-orange-800" : "text-gray-600"}`}>দিতে হবে {fmtDate(o.due, "bn")}{o.rush && " · জরুরি"}</div>}</td>
                 {[c.innerEnd, c.coverEnd].map((e, i) => (
                   <td key={i} className="text-right tabular-nums">{!e ? "—" : <>{num((e?.good ?? 0) + (e?.carried ?? 0))} {(i ? o.coverQty : o.innerQty) > 0 && <span className="text-gray-500">/ {num(i ? o.coverQty : o.innerQty)}</span>}<div className="text-xs text-gray-600">জমা {num(e?.wait ?? 0)}</div></>}</td>
                 ))}

@@ -21,7 +21,7 @@ export default async function NewProduction({ searchParams }: { searchParams: Pr
       <h1 className="text-xl font-bold">নতুন প্রোডাকশন অর্ডার</h1>
       <OrderForm
         init={{
-          date: todayDhaka(), book: book ?? null, barcode: book?.variants[0]?.barcode ?? "", edition: "", pages: book?.pages ? String(book.pages) : "", formaPages: String(last?.order.formaPages ?? 16),
+          date: todayDhaka(), due: "", book: book ?? null, barcode: book?.variants[0]?.barcode ?? "", edition: "", pages: book?.pages ? String(book.pages) : "", formaPages: String(last?.order.formaPages ?? 16),
           innerQty: "", coverQty: "", note: "", inner: names("inner", ["ফর্মা ভাঁজ", "সেলাই"]), cover: names("cover", ["লেমিনেশন (ম্যাট)", "স্পট ইউভি", "ফয়েল"]),
         }}
       />

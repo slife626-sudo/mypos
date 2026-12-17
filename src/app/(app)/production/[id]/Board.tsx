@@ -7,13 +7,14 @@ import type { ProdCost, ProdDelivery, ProdJob, ProdMove } from "@/lib/production
 import { LANE_BN, calcProduction, isFlat, money, num, partName, poNo, residualLabel, stepTitle, type PStep, type StepCalc } from "@/lib/production-calc";
 import { SearchSelect, type SelOpt } from "@/components/SearchSelect";
 import { quickAddParty } from "@/app/(app)/parties/actions";
-import { lineCost, qtNo, type QLine } from "@/lib/quote-calc";
+import { compareRows } from "@/lib/press-calc";
+import { qtNo, type QLine } from "@/lib/quote-calc";
 import { addCost, addJob, addLoss, addOpening, carryIn, deliverToClient, receiveJob, removeEntry, searchPaper, sendToWarehouse, setOrderStatus, setPlateReady, type PaperHit, type Res } from "../actions";
 
 type M = { v: string; label: string };
 type End = { wait: number; unit: number } | null;
 type Props = {
-  order: { id: number; version: number; status: "running" | "done" | "cancelled"; formas: number; innerQty: number; coverQty: number; client: { id: number; name: string; phone: string | null } | null };
+  order: { id: number; version: number; status: "running" | "done" | "cancelled"; formas: number; /** প্রতি কপিতে কত শিট কাগজ; জানা না থাকলে ০ */ per: { inner: number; cover: number }; innerQty: number; coverQty: number; client: { id: number; name: string; phone: string | null } | null };
   quote: { id: number; qty: number; price: number; formas: number; own: boolean; lines: QLine[] } | null;
   data: { steps: PStep[]; jobs: ProdJob[]; costs: ProdCost[]; deliveries: ProdDelivery[]; moves: ProdMove[] };
   can: { work: boolean; send: boolean; del: boolean; addSupplier: boolean; bill: boolean; receive: boolean };
@@ -209,7 +210,7 @@ export function Board(P: Props) {
               <section key={t} className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm">
                 <h2 className="mb-2 flex flex-wrap justify-between gap-x-3 font-bold">
                   {t}
-                  <span className="text-sm font-normal text-gray-600">ছাপতে দেওয়া {num(pr?.given ?? 0)}{plan > 0 && ` / ${num(plan)}`}{!k && order.formas > 0 && (pr?.given ?? 0) > 0 && `, কাগজ ${num(order.formas * pr!.given)} শিট`}</span>
+                  <span className="text-sm font-normal text-gray-600">ছাপতে দেওয়া {num(pr?.given ?? 0)}{plan > 0 && ` / ${num(plan)}`}{order.per[k ? "cover" : "inner"] > 0 && (pr?.given ?? 0) > 0 && `, কাগজ ${num(Math.ceil(order.per[k ? "cover" : "inner"] * pr!.given - 0.01))} শিট`}</span>
                 </h2>
                 <div className={grid}>{l.map((s) => tile(s))}</div>
               </section>
@@ -306,7 +307,7 @@ export function Board(P: Props) {
                 <td>{e.who}</td>
                 <td className="text-right whitespace-nowrap tabular-nums">{e.qty}</td>
                 <td className="text-right whitespace-nowrap tabular-nums">{e.amt === null ? "" : money(e.amt, 2)}</td>
-                <td className="text-right">{live && can.del && (e.kind !== "delivery" || can.send) && <button type="button" onClick={() => setDlg({ t: "del", kind: e.kind, id: e.id, text: [e.what, e.who, e.qty, e.amt === null ? "" : money(e.amt)].filter(Boolean).join(" · ") })} className="rounded px-2 py-1 text-sm text-red-700 hover:bg-red-50">মুছুন</button>}</td>
+                <td className="text-right whitespace-nowrap">{e.kind === "job" && <a href={`/print/job/${order.id}?job=${e.id}`} target="_blank" rel="noopener" className="rounded px-2 py-1 text-sm text-brand hover:underline">চালান</a>}{live && can.del && (e.kind !== "delivery" || can.send) && <button type="button" onClick={() => setDlg({ t: "del", kind: e.kind, id: e.id, text: [e.what, e.who, e.qty, e.amt === null ? "" : money(e.amt)].filter(Boolean).join(" · ") })} className="rounded px-2 py-1 text-sm text-red-700 hover:bg-red-50">মুছুন</button>}</td>
               </tr>
             ))}
           </tbody>
@@ -382,6 +383,7 @@ function JobForm({ P, r, avail, sup, addSup, close }: { P: Props; r: StepCalc; a
   const plan = s.lane === "inner" ? order.innerQty : order.coverQty;
   const def = avail ?? Math.max(0, plan - r.given);
   const [f, setF] = useState({ date: P.today, supplierId: String(last?.supplierId ?? ""), qty: def ? String(def) : "", good: "", waste: "", bill: "", billMethod: "due", paper: "", paperSupplierId: "", paperMethod: "due", note: "" });
+  const sheets = print ? order.per[s.lane === "cover" ? "cover" : "inner"] * toNum(f.qty) : 0;
   const [back, setBack] = useState(false);
   const up = (k: keyof typeof f) => (v: string) => setF((o) => ({ ...o, [k]: v }));
   const sv = useSave(close);
@@ -391,7 +393,7 @@ function JobForm({ P, r, avail, sup, addSup, close }: { P: Props; r: StepCalc; a
     <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); sv.run(() => addJob(order.id, order.version, { ...f, paperStock: print && paper.on ? pickOf(paper) : null, stepId: s.id, good: back ? f.good : "", waste: back ? f.waste : "" })); }}>
       <Who name="supplierId" label={print ? "কোন প্রেসে" : "কোন কারিগর / বাঁধাইখানা"} value={f.supplierId} set={up("supplierId")} list={sup} onNew={addSup} canAdd={can.addSupplier} />
       <div className="grid gap-3 sm:grid-cols-2">
-        <Fld label={print ? "কয় কপি ছাপতে দিলেন" : "কয়টা দিলেন"} hint={print && s.lane === "inner" && order.formas > 0 && toNum(f.qty) > 0 ? `কাগজ লাগবে ${num(order.formas * toNum(f.qty))} শিট` : undefined}><Num name="qty" v={f.qty} set={up("qty")} /></Fld>
+        <Fld label={print ? "কয় কপি ছাপতে দিলেন" : "কয়টা দিলেন"} hint={print && sheets > 0 ? `কাগজ লাগবে ${num(Math.ceil(sheets - 0.01))} শিট` : undefined}><Num name="qty" v={f.qty} set={up("qty")} /></Fld>
         <Fld label="তারিখ"><input type="date" required value={f.date} onChange={(e) => up("date")(e.target.value)} className="input" /></Fld>
       </div>
       <label className="flex min-h-11 items-center gap-2.5 font-medium"><input type="checkbox" checked={back} onChange={(e) => { setBack(e.target.checked); if (e.target.checked && !f.good) up("good")(f.qty); }} className="h-5 w-5" /> কাজ শেষ, মাল ফেরতও পেয়েছি</label>
@@ -407,7 +409,7 @@ function JobForm({ P, r, avail, sup, addSup, close }: { P: Props; r: StepCalc; a
       </div>
       {print && (
         <div className="space-y-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
-          <PaperSource p={paper} set={setPaper} sheets={s.lane === "inner" ? order.formas * toNum(f.qty) : 0} />
+          <PaperSource p={paper} set={setPaper} sheets={sheets} />
           {!paper.on && <div className="grid gap-3 sm:grid-cols-2">
             <Fld label="কাগজের দাম (টাকা)" hint="এই ছাপায় যত কাগজ লেগেছে"><Num name="paper" v={f.paper} set={up("paper")} /></Fld>
             {toNum(f.paper) > 0 && <Fld label="কাগজের টাকা"><Method v={f.paperMethod} set={up("paperMethod")} list={P.methods} /></Fld>}
@@ -510,24 +512,7 @@ function CostForm({ P, r, sup, addSup, close }: { P: Props; r: StepCalc; sup: Se
 function Compare({ P, C, billed }: { P: Props; C: Cc; billed: number }) {
   const { data, quote: q, order } = P;
   const cost = C.spend + C.carriedIn;
-  type R = { k: string; name: string; est: number; act: number };
-  const rows: R[] = [];
-  const put = (k: string, name: string, est: number, act: number) => {
-    const r = rows.find((x) => x.k === k);
-    if (r) {
-      r.est += est;
-      r.act += act;
-    } else rows.push({ k, name, est, act });
-  };
-  if (q) {
-    const bind = C.bind.step.name;
-    for (const l of q.lines) if (l.on && (l.lane !== "cover" || !isFlat(data.steps))) put(l.step === "other" ? "other" : l.step === "work" ? `${l.lane}|${l.name}` : l.step === "bind" ? "bind" : `${l.lane}|${l.step}`, l.step === "other" ? "অন্যান্য" : l.step === "bind" ? bind : l.name, lineCost(l, q.qty, q.formas).amount, 0);
-    for (const c of data.costs) {
-      const s = data.steps.find((x) => x.id === c.stepId)!;
-      const k = c.kind === "other" ? "other" : c.kind === "paper" ? `${s.lane}|paper` : s.kind === "bind" ? "bind" : s.kind === "work" ? `${s.lane}|${s.name}` : `${s.lane}|${s.kind}`;
-      put(k, c.kind === "other" ? "অন্যান্য" : c.kind === "paper" ? `${stepTitle(data.steps, s.lane, "কাগজ")}` : stepTitle(data.steps, s.lane, s.name), 0, c.amount);
-    }
-  }
+  const rows = q ? compareRows(q, data.steps, data.costs) : [];
   const est = rows.reduce((a, r) => a + r.est, 0);
   const diff = (n: number) => (Math.abs(n) < 0.5 ? "" : `${n > 0 ? "+" : "−"} ${money(Math.abs(n))}`);
   const tone = (n: number) => (n > 0.5 ? "text-red-700" : n < -0.5 ? "text-green-800" : "");
@@ -645,7 +630,7 @@ function PaperSource({ p, set, sheets }: { p: PaperState; set: (p: PaperState) =
             <span><b className="font-medium">{p.hit.name}</b><span className="block text-xs text-gray-600">{p.hit.warehouse}: আছে {num(p.hit.have)} {unitBn(p.hit.unit)}</span></span>
             <button type="button" onClick={() => set({ ...p, hit: null })} className="text-sm text-brand hover:underline">বদলান</button>
           </div>
-          <Fld label={`কত ${unitBn(p.hit.unit)} লেগেছে`} hint={n > 0 ? `খরচ ${money(n * p.hit.price, 2)}` : need ? `হিসাবমতে ${num(Math.round(need * 1000) / 1000)} ${unitBn(p.hit.unit)} (নষ্ট ছাড়া${p.hit.unit === "ream" ? ", ৫০০ শিটে রিম" : ""})` : undefined}><Num name="paperQty" v={p.qty} set={(v) => set({ ...p, qty: v })} /></Fld>
+          <Fld label={`কত ${unitBn(p.hit.unit)} লেগেছে`} hint={n > 0 ? `খরচ ${money(n * p.hit.price, 2)}` : need ? `হিসাবমতে ${num(Math.round(need * 1000) / 1000)} ${unitBn(p.hit.unit)} ${p.hit.unit === "ream" ? " (৫০০ শিটে রিম)" : ""}` : undefined}><Num name="paperQty" v={p.qty} set={(v) => set({ ...p, qty: v })} /></Fld>
         </div>
       )}
     </div>

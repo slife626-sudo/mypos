@@ -6,12 +6,13 @@ import { loadProduction, productionReady } from "@/lib/production";
 import { money, num, poNo, residualLabel } from "@/lib/production-calc";
 import { PrintButton } from "@/components/PrintButton";
 import { NotReady } from "../NotReady";
+import { ProdNav } from "../ProdNav";
 
 export const metadata = { title: "প্রোডাকশনের মধ্যবর্তী স্টক" };
 
 /** প্রকাশনার নিজের স্টক: কোন বইয়ের ভিতর/কভার কোন অবস্থায় কতটা, কার কাছে */
 export default async function WipStock() {
-  await requirePerm("production.view");
+  const user = await requirePerm("production.view");
   if (!(await productionReady())) return <NotReady />;
   const all = (await loadProduction(sql`o.status <> 'cancelled'`, sql`title, o.id`)).filter((p) => p.calc.lefts.length || p.calc.residual);
   const pl = await db.execute(sql`
@@ -23,6 +24,7 @@ export default async function WipStock() {
   const total = all.reduce((a, p) => a + p.calc.wip, 0);
   return (
     <div className="space-y-4">
+      <ProdNav user={user} at="stock" />
       <div className="flex flex-wrap items-center gap-2">
         <div className="mr-auto">
           <h1 className="text-xl font-bold">মধ্যবর্তী স্টক (প্রোডাকশন)</h1>

@@ -3,12 +3,13 @@ import { requirePerm } from "@/lib/auth";
 import { productionReady } from "@/lib/production";
 import { rateItems, sheetReady } from "@/lib/rate-items";
 import { NotReady } from "../NotReady";
+import { ProdNav } from "../ProdNav";
 import { RatesEditor } from "./RatesEditor";
 
 export const metadata = { title: "দরের তালিকা" };
 
 export default async function Rates() {
-  await requirePerm("production.quote");
+  const user = await requirePerm("production.quote");
   if (!(await productionReady())) return <NotReady />;
   const [rates, sheet] = await Promise.all([rateItems(), sheetReady()]);
   if (!rates || !sheet)
@@ -20,6 +21,7 @@ export default async function Rates() {
     );
   return (
     <div className="space-y-4">
+      <ProdNav user={user} at="rates" />
       <div className="flex flex-wrap items-start gap-2">
         <div className="mr-auto max-w-2xl">
           <h1 className="text-xl font-bold">দরের তালিকা</h1>
