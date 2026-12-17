@@ -47,8 +47,6 @@ export default async function ProductPage({ params }: P) {
   const deepest = cands.reduce<number | null>((best, c) => (best === null || idx.chain(c).length > idx.chain(best).length ? c : best), null);
   const cat = deepest ? idx.byId.get(deepest) ?? null : null;
   // অন্য ক্যাটাগরি: কোনোটা যদি আরেকটার উপরের স্তর হয় (যেমন "বই"), সেটা বাদ — শুধু শেষ ধাপগুলো
-  const isAncestor = (a: number) => cands.some((c) => c !== a && idx.chain(c).some((k) => k.id === a));
-  const otherCats = [...new Set(cands)].filter((c) => c !== deepest && !isAncestor(c)).map((c) => idx.byId.get(c)!);
   const cfg = idx.config(cat?.id ?? null);
   const on = (k: string) => (cfg.builtin as string[]).includes(k);
   const isBook = on("author") || on("publisher");
@@ -59,6 +57,13 @@ export default async function ProductPage({ params }: P) {
     p.publisher ? webItems({ source: "all", publicationId: p.publisher.id, excludeIds: [p.id], limit: 12 }) : none,
     p.isPackage ? packageParts(p.id) : Promise.resolve([]),
   ]);
+  // প্যাকেজ হলে ভেতরের বইগুলোর বিষয়ও, এক নাম একবার: নিজেরটা আগে, তারপর যে বিষয়ে বই বেশি
+  const freq = new Map<number, number>();
+  for (const c of parts.flatMap((x) => [...new Set(x.categoryIds)])) if (idx.byId.get(c)) freq.set(c, (freq.get(c) ?? 0) + 1);
+  const topics = [...new Set([...(deepest ? [deepest] : []), ...cands, ...[...freq].sort((a, b) => b[1] - a[1]).map(([c]) => c)])];
+  const isAncestor = (a: number) => topics.some((c) => c !== a && idx.chain(c).some((k) => k.id === a));
+  const topicCats = topics.filter((c) => !isAncestor(c)).map((c) => idx.byId.get(c)!);
+
   // প্যাকেজ: বইগুলো আলাদা কিনলে কত, প্যাকেজে কত সাশ্রয়; পৃষ্ঠা না দেওয়া থাকলে বইগুলোর যোগফল
   const partBooks = parts.reduce((a, x) => a + x.qty, 0);
   const partPages = parts.reduce((a, x) => a + (x.pages ?? 0) * x.qty, 0);
@@ -177,7 +182,7 @@ export default async function ProductPage({ params }: P) {
                   </div>
                 ),
             )}
-            {cat && (
+            {topicCats.length > 0 && (
               <div className="r1">
                 <span className="k">
                   <i className="bi bi-bookmark" />
@@ -185,7 +190,7 @@ export default async function ProductPage({ params }: P) {
                 </span>
                 <span className="v">
                   {/* শুধু শেষ নাম (হাদীস); একাধিক হলে কমা দিয়ে — পুরো পথ উপরের ঠিকানা-সারিতে */}
-                  {[cat!, ...otherCats].map((k, i) => (
+                  {topicCats.map((k, i) => (
                     <span key={k.id}>
                       {i > 0 && ", "}
                       <Link href={`${base}/category/${k.slug}`}>{k.name}</Link>

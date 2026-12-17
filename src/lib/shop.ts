@@ -479,12 +479,15 @@ export type PackPart = {
   discount: number;
   /** ওয়েবসাইটে আলাদা পাতা আছে — তাহলে নামে লিংক */
   onWeb: boolean;
+  /** মূল + অতিরিক্ত ক্যাটাগরি — প্যাকেজের "বিষয়" এখান থেকে */
+  categoryIds: number[];
 };
 
 export async function packageParts(id: number): Promise<PackPart[]> {
   if (!Number.isInteger(id) || id <= 0) return [];
   const r = await db.execute(sql`
-    select i.id, coalesce(nullif(i.name_bn, ''), i.name) as name, i.image_url, pc.qty::float as qty, i.page_count, i.binding,
+    select i.id, coalesce(nullif(i.name_bn, ''), i.name) as name, i.image_url, pc.qty::float as qty, i.page_count, i.binding, i.category_id,
+           (select coalesce(array_agg(ec.category_id), '{}') from item_extra_categories ec where ec.item_id = i.id) as extra_cats,
            i.sale_price::float as mrp, ${DISC}::float as discount, ${ONLINE_PRICE}::float as price,
            (i.active and i.is_ecommerce and ${NOT_ALL_CLOSED}) as on_web,
            coalesce(nullif(a.name_bn, ''), a.name) as a_name, coalesce(nullif(t.name_bn, ''), t.name) as t_name, coalesce(nullif(e.name_bn, ''), e.name) as e_name,
@@ -518,6 +521,7 @@ export async function packageParts(id: number): Promise<PackPart[]> {
       price: Number(x.price) || 0,
       discount: Math.round(Number(x.discount) || 0),
       onWeb: Boolean(x.on_web),
+      categoryIds: [x.category_id, ...(Array.isArray(x.extra_cats) ? (x.extra_cats as unknown[]) : [])].map(Number).filter((v) => v > 0),
     }))
     .sort((a, b) => num(a.name) - num(b.name) || a.name.localeCompare(b.name, "bn"));
 }
