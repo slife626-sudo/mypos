@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { NOT_ALL_CLOSED, webItems, type WebItem } from "./web-catalog";
+import { NOT_ALL_CLOSED, hasRole, webItems, type WebItem } from "./web-catalog";
 import { DEFAULT_TRUST, isCatColSource, isItemSource, type TrustItem } from "./web-sections-shared";
 
 /** ওয়েবসাইটের হোমপেইজের অংশগুলো: ব্যানার, ক্যাটাগরি গ্রিড, জনপ্রিয় লেখক/প্রকাশনী, সেকশনের ডাটা */
@@ -120,10 +120,8 @@ export async function personProfile(kind: PersonKind, slugOrId: string): Promise
   if (!p) return null;
   const id = Number(p.id);
   // নিচের তালিকার সাথে মেলে: যেকোনো ভূমিকায় (অনুবাদক, সম্পাদক, দ্বিতীয় লেখক) থাকা বই
-  const at = (role: "author" | "translator" | "editor" | "publisher", col: string) =>
-    sql`(i.${sql.raw(col)} is not distinct from ${id}::int or exists (select 1 from item_people ip where ip.item_id = i.id and ip.role = ${role} and ip.person_id = ${id}))`;
-  const isAu = at("author", "author_id"), isTr = at("translator", "translator_id"), isEd = at("editor", "editor_id");
-  const mine = au ? sql`(${isAu} or ${isTr} or ${isEd})` : at("publisher", "publication_id");
+  const isAu = hasRole("author", [id]), isTr = hasRole("translator", [id]), isEd = hasRole("editor", [id]);
+  const mine = au ? sql`(${isAu} or ${isTr} or ${isEd})` : hasRole("publisher", [id]);
   const ok = sql`${LIVE} and ${NOT_ALL_CLOSED} and ${mine}`;
   const [cr, sr] = await Promise.all([
     db.execute(sql`select count(*)::int as books ${au ? sql`, coalesce(bool_or(${isAu}), false) as author, coalesce(bool_or(${isTr}), false) as translator, coalesce(bool_or(${isEd}), false) as editor` : sql``} from items i where ${ok}`),

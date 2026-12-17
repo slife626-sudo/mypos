@@ -265,6 +265,22 @@ export type Product = {
   bestseller: boolean;
 };
 
+type PartPerson = { id: number; role: "author" | "translator" | "editor" | "publisher"; name: string; slug: string; bio: string | null; image: string | null };
+/** প্যাকেজের ভেতরের সব বইয়ের লেখক, অনুবাদক, সম্পাদক, প্রকাশনী: এক ভূমিকায় এক নাম একবার, যার বই বেশি সে আগে */
+async function packagePeople(id: number): Promise<PartPerson[]> {
+  const r = await db.execute(sql`
+    with b as (select i.id, i.author_id, i.translator_id, i.editor_id, i.publication_id from package_components pc join items i on i.id = pc.component_id where pc.package_id = ${id}),
+    m as (select id, 'author' as role, author_id as pid, 0 as o from b union all select id, 'translator', translator_id, 0 from b union all select id, 'editor', editor_id, 0 from b
+          union all select id, 'publisher', publication_id, 0 from b union all select b.id, ip.role, ip.person_id, 1 + ip.sort_order from b join item_people ip on ip.item_id = b.id),
+    g as (select role, pid, count(distinct id) as n, min(o) as o from m where pid is not null group by role, pid)
+    select * from (
+      select g.role, x.id, coalesce(nullif(x.name_bn, ''), x.name) as name, coalesce(nullif(x.slug, ''), x.id::text) as slug, x.bio, x.photo_url as image, g.n, g.o from g join authors x on x.id = g.pid where g.role <> 'publisher'
+      union all
+      select g.role, x.id, coalesce(nullif(x.name_bn, ''), x.name), coalesce(nullif(x.slug, ''), x.id::text), x.bio, x.logo_url, g.n, g.o from g join publications x on x.id = g.pid where g.role = 'publisher') z
+    order by n desc, o, name`);
+  return r.rows as PartPerson[];
+}
+
 export async function getProduct(id: number): Promise<Product | null> {
   if (!Number.isInteger(id) || id <= 0) return null;
   const r = await db.execute(sql`
@@ -300,6 +316,7 @@ export async function getProduct(id: number): Promise<Product | null> {
            (case when ${Boolean(x.is_package)}::boolean then ${pkgStockSql(sql`v.item_id`)}
                  else coalesce((select sum(m.qty) from stock_movements m where m.item_id = v.item_id and m.barcode = v.barcode), 0) end) > 0 as in_stock
     from item_variants v where v.item_id = ${id} and v.status <> 'CLOSED' order by v.id`);
+  const inside = x.is_package ? await packagePeople(id) : [];
   type V = { id: number; label: string; mrp: number; status: string; disc: number | null; in_stock: boolean; launch: string | null };
   const itemDisc = Number(x.discount) || 0;
   const campDisc = Number(x.camp_disc) || 0;
@@ -314,6 +331,12 @@ export async function getProduct(id: number): Promise<Product | null> {
   });
   const s = (k: string) => (x[k] === null || x[k] === undefined || x[k] === "" ? null : String(x[k]));
   const n = (k: string) => (x[k] === null || x[k] === undefined ? null : Number(x[k]) || null);
+  // প্যাকেজে নিজের লেখক/প্রকাশনী না বসালে আর ভেতরের সব বইয়ে একজনই হলে পরিচিতিও তার
+  const sole = (role: PartPerson["role"]) => {
+    const l = inside.filter((m) => m.role === role);
+    return l.length === 1 ? l[0] : null;
+  };
+  const soleAu = sole("author"), solePu = sole("publisher");
   return {
     id: Number(x.id),
     sku: String(x.sku),
@@ -334,20 +357,30 @@ export async function getProduct(id: number): Promise<Product | null> {
     video: youtubeId(s("video_url")),
     categoryId: n("category_id"),
     extraCategoryIds: (Array.isArray(x.extra_cats) ? (x.extra_cats as unknown[]) : []).map(Number).filter((v) => v > 0),
-    author: x.a_name ? { name: String(x.a_name), slug: String(x.a_slug), bio: s("a_bio"), image: s("a_img") } : null,
+    author: x.a_name ? { name: String(x.a_name), slug: String(x.a_slug), bio: s("a_bio"), image: s("a_img") } : soleAu && { name: soleAu.name, slug: soleAu.slug, bio: soleAu.bio, image: soleAu.image },
     translator: x.t_name ? { name: String(x.t_name), slug: String(x.t_slug) } : null,
     editor: x.e_name ? { name: String(x.e_name), slug: String(x.e_slug) } : null,
-    publisher: x.p_name ? { id: Number(x.publication_id), name: String(x.p_name), slug: String(x.p_slug), bio: s("p_bio"), image: s("p_img") } : null,
+    publisher: x.p_name ? { id: Number(x.publication_id), name: String(x.p_name), slug: String(x.p_slug), bio: s("p_bio"), image: s("p_img") } : solePu && { id: Number(solePu.id), name: solePu.name, slug: solePu.slug, bio: solePu.bio, image: solePu.image },
     people: (() => {
       type P = { role: string; name: string; slug: string };
       const more = [...((x.more_people as P[]) ?? []), ...((x.more_pubs as P[]) ?? [])];
       const first = (n: unknown, sl: unknown) => (n ? [{ name: String(n), slug: String(sl) }] : []);
       const of = (role: string) => more.filter((m) => m.role === role).map((m) => ({ name: m.name, slug: m.slug }));
+      // প্যাকেজ হলে ভেতরের বইগুলোর নামও, এক নাম একবার (নিজেরটা আগে)
+      const uniq = (role: PartPerson["role"], own: { name: string; slug: string }[]) => {
+        const seen = new Set<string>();
+        return [...own, ...inside.filter((m) => m.role === role).map((m) => ({ name: m.name, slug: m.slug }))].filter((m) => {
+          const k = m.name.trim().replace(/\s+/g, " ");
+          if (seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        });
+      };
       return {
-        author: [...first(x.a_name, x.a_slug), ...of("author")],
-        translator: [...first(x.t_name, x.t_slug), ...of("translator")],
-        editor: [...first(x.e_name, x.e_slug), ...of("editor")],
-        publisher: [...first(x.p_name, x.p_slug), ...of("publisher")],
+        author: uniq("author", [...first(x.a_name, x.a_slug), ...of("author")]),
+        translator: uniq("translator", [...first(x.t_name, x.t_slug), ...of("translator")]),
+        editor: uniq("editor", [...first(x.e_name, x.e_slug), ...of("editor")]),
+        publisher: uniq("publisher", [...first(x.p_name, x.p_slug), ...of("publisher")]),
       };
     })(),
     specs: { language: s("language"), binding: s("binding"), pageCount: n("page_count"), country: s("country"), pubYear: n("pub_year"), weightGm: n("weight_gm"), isbn: s("isbn") },

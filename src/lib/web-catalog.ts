@@ -109,12 +109,19 @@ const inList = (l: number[]) => sql`(${sql.join(l.map((x) => sql`${x}`), sql`, `
 
 /** একজন মানুষ এক বইয়ে লেখক, আরেকটায় অনুবাদক বা সম্পাদক হতে পারেন, তাই ভূমিকা ধরে আলাদা। প্রথমজন items-এর ঘরে, বাকিরা item_people-এ */
 const ROLE = {
-  author: { col: sql`i.author_id`, key: "authorIds" },
-  translator: { col: sql`i.translator_id`, key: "translatorIds" },
-  editor: { col: sql`i.editor_id`, key: "editorIds" },
-  publisher: { col: sql`i.publication_id`, key: "publicationIds" },
+  author: { col: "author_id", key: "authorIds" },
+  translator: { col: "translator_id", key: "translatorIds" },
+  editor: { col: "editor_id", key: "editorIds" },
+  publisher: { col: "publication_id", key: "publicationIds" },
 } as const;
-type Role = keyof typeof ROLE;
+export type Role = keyof typeof ROLE;
+
+/** এই বইয়ে (i) এই ভূমিকায় এই মানুষদের কেউ আছেন কি না। প্যাকেজ হলে ভেতরের বইগুলোর মানুষও প্যাকেজের মানুষ */
+export function hasRole(role: Role, l: number[]): SQL {
+  const c = sql.raw(ROLE[role].col), li = inList(l);
+  const own = (t: SQL) => sql`(coalesce(${t}.${c} in ${li}, false) or exists (select 1 from item_people ip where ip.item_id = ${t}.id and ip.role = ${role} and ip.person_id in ${li}))`;
+  return sql`(${own(sql`i`)} or (i.is_package and exists (select 1 from package_components pc join items ci on ci.id = pc.component_id where pc.package_id = i.id and ${own(sql`ci`)})))`;
+}
 
 /** ফিল্টার থেকে FROM / WHERE / ORDER — তালিকা আর ফিল্টারের সংখ্যা দুই জায়গাতেই লাগে */
 export function itemFilter(o: ItemQuery): { from: SQL; where: SQL; order: SQL } {
@@ -142,13 +149,12 @@ export function itemFilter(o: ItemQuery): { from: SQL; where: SQL; order: SQL } 
   if (o.sortBy === "manual" && o.source !== "manual" && o.source !== "campaign") order = ORDER.newest;
   // একাধিক লেখক/প্রকাশনী: প্রথমজন items-এ, বাকিরা item_people-এ
   if (o.authorId)
-    conds.push(sql`(i.author_id = ${o.authorId} or i.translator_id = ${o.authorId} or i.editor_id = ${o.authorId}
-      or exists (select 1 from item_people ip where ip.item_id = i.id and ip.role <> 'publisher' and ip.person_id = ${o.authorId}))`);
+    conds.push(sql`(${hasRole("author", [o.authorId])} or ${hasRole("translator", [o.authorId])} or ${hasRole("editor", [o.authorId])})`);
   if (o.publicationId)
-    conds.push(sql`(i.publication_id = ${o.publicationId} or exists (select 1 from item_people ip where ip.item_id = i.id and ip.role = 'publisher' and ip.person_id = ${o.publicationId}))`);
-  for (const [role, r] of Object.entries(ROLE)) {
-    const l = ids(o[r.key]);
-    if (l.length) conds.push(sql`(${r.col} in ${inList(l)} or exists (select 1 from item_people ip where ip.item_id = i.id and ip.role = ${role} and ip.person_id in ${inList(l)}))`);
+    conds.push(hasRole("publisher", [o.publicationId]));
+  for (const role of Object.keys(ROLE) as Role[]) {
+    const l = ids(o[ROLE[role].key]);
+    if (l.length) conds.push(hasRole(role, l));
   }
   const cids = ids(o.categoryIds).slice(0, 20);
   if (cids.length)
@@ -317,9 +323,12 @@ export async function webFacets(
     jobs.push(
       db
         .execute(
-          sql`with it as (select i.id, ${col} as pid from ${f.from} where ${f.where}),
+          sql`with w as (select i.id, i.is_package from ${f.from} where ${f.where}),
+                   -- src = যে বইয়ের মানুষ: বইটা নিজে, আর প্যাকেজ হলে ভেতরের বইগুলো
+                   s as (select id, id as src from w union select w.id, pc.component_id from w join package_components pc on pc.package_id = w.id where w.is_package),
+                   it as (select s.id, s.src, b.${sql.raw(col)} as pid from s join items b on b.id = s.src),
                    m as (select id, pid from it where pid is not null
-                         union select it.id, ip.person_id from it join item_people ip on ip.item_id = it.id and ip.role = ${role})
+                         union select it.id, ip.person_id from it join item_people ip on ip.item_id = it.src and ip.role = ${role})
               select p.id::text as value, coalesce(nullif(p.name_bn, ''), p.name) as label, count(distinct m.id)::int as count
               from ${table} p left join m on m.pid = p.id
               where m.id is not null ${sel.length ? sql`or p.id in ${inList(sel)}` : sql``}
