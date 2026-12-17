@@ -353,7 +353,7 @@ export function BookPicker({ lines, onChange, pct = "", optional = false, plain 
             })}
           </ul>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-gray-200 bg-gray-50 px-3 py-2 text-xs text-gray-600">
-            <span>{plain ? "ক্রম বদলাতে বাম পাশের ⠿ ধরে টানুন।" : <>ওয়েবসাইটে এই ক্রমেই দেখাবে। ছাড়ের ঘর খালি রাখলে উপরের সাধারণ ছাড়{base ? ` (${base}%)` : ""} বসবে।</>}</span>
+            <span>{plain ? <><span className="hidden md:inline">ক্রম বদলাতে বাম পাশের ⠿ ধরে টানুন।</span><span className="md:hidden">যে ক্রমে যোগ করবেন সেভাবেই দেখাবে।</span></> : <>ওয়েবসাইটে এই ক্রমেই দেখাবে। ছাড়ের ঘর খালি রাখলে উপরের সাধারণ ছাড়{base ? ` (${base}%)` : ""} বসবে।</>}</span>
             {offWeb > 0 && <span className="text-amber-700">{bn(offWeb)}টা বই ওয়েবসাইটে দেখানো হয় না, তাই {plain ? "সেকশনেও" : "অফারেও"} আসবে না।</span>}
             <button type="button" onClick={() => window.confirm("তালিকার সব বই বাদ দেবেন?") && put([])} className="ml-auto text-red-600 hover:underline">
               সব বাদ দিন
