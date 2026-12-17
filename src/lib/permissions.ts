@@ -94,6 +94,7 @@ export const MENU: MenuGroup[] = [
         perm: `${r.key}.view`,
         label: r.key === "customers" ? { en: "Customers / Suppliers", bn: "কাস্টমার / সাপ্লায়ার" } : r.label,
       })),
+      { href: "/collect", perm: "reports.view", label: { en: "Collections (who to call)", bn: "আদায় সহকারী (আজ কাকে ফোন করবেন)" } },
       { href: "/transactions", perm: "transactions.view", label: { en: "Transactions", bn: "লেনদেন (Transactions)" } },
       { href: "/receives", perm: "vouchers.view", label: { en: "Receives", bn: "আদায় (Receive)" } },
       { href: "/collection-discounts", perm: "vouchers.view", label: { en: "Collection Discounts", bn: "আদায়ে ছাড় (কাস্টমার)" } },
@@ -166,6 +167,7 @@ export const MENU: MenuGroup[] = [
     items: [
       { href: "/reports/ledger", perm: "reports.view", label: { en: "Ledger", bn: "লেজার" } },
       { href: "/challans", perm: "sales.view", label: { en: "Challans", bn: "চালান (ইনভয়েস · ডেলিভারি চালান · ৮০ মিমি)" } },
+      { href: "/collect", perm: "reports.view", label: { en: "Receivables, Advances & Loans", bn: "দেনা-পাওনা ও আদায় (বাকি, অগ্রিম, ঋণ)" } },
       { href: "/reports/dues", perm: "reports.view", label: { en: "Dues (receivable / payable)", bn: "বাকি / দেনার তালিকা" } },
       { href: "/reports/cash-flow", perm: "reports.view", label: { en: "Cash Flow Statement", bn: "ক্যাশ ফ্লো স্টেটমেন্ট" } },
       { href: "/reports/sales", perm: "reports.view", label: { en: "Sales report", bn: "বিক্রয় রিপোর্ট" } },

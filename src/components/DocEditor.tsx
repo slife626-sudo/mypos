@@ -15,7 +15,7 @@ import { defaultPayMethods, pickable, type PayMethod } from "@/lib/pay-methods";
 export type DocMode = "sale" | "purchase" | "transfer" | "adjust";
 export type ActionState = { error?: string } | null;
 type Opt = { id: number; name: string };
-export type PartyOpt = Opt & { phone?: string | null; balance?: number; priceTier?: string | null };
+export type PartyOpt = Opt & { phone?: string | null; balance?: number; priceTier?: string | null; /** বাকির সীমা (০ বা খালি = সীমা নেই) */ limit?: number };
 
 export type EditorLine = {
   itemId: number;
@@ -1145,6 +1145,9 @@ function PartyBalance({ kind, lang, party, due }: { kind: "customer" | "supplier
           {t.after}: <b className={txt[tone(after)]}>{fmtB(after)}</b> ({Math.abs(after) < 0.005 ? t.noBal : word(after)})
         </div>
       )}
+      {cust && party?.limit && after > party.limit + 0.004 ? (
+        <p role="alert" className="mt-2 rounded-lg bg-amber-100 px-2 py-1.5 text-xs font-medium text-amber-950">{lang === "bn" ? `বাকির সীমা ${fmtB(party.limit)}। এই বিলসহ ${fmtB(after - party.limit)} বেশি হচ্ছে।` : `Credit limit ${fmtB(party.limit)}. This bill goes over by ${fmtB(after - party.limit)}.`}</p>
+      ) : null}
     </div>
   );
 }

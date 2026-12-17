@@ -12,7 +12,7 @@ import { SectionHead } from "./SectionHead";
 import { VoucherForm } from "./VoucherForm";
 
 /** অংশের "নতুন যোগ করুন" পেইজ (একাধিক ধরন থাকলে ভেতরে ধরন বাছাই) */
-export async function SectionNew({ secKey, searchParams }: { secKey: SectionKey; searchParams: Promise<{ kind?: string; party?: string; due?: string; amount?: string }> }) {
+export async function SectionNew({ secKey, searchParams }: { secKey: SectionKey; searchParams: Promise<{ kind?: string; party?: string; due?: string; amount?: string; ctr?: string }> }) {
   await requirePerm("vouchers.create");
   const sec = sectionByKey(secKey)!;
   const { lang } = await getT();
@@ -50,7 +50,7 @@ export async function SectionNew({ secKey, searchParams }: { secKey: SectionKey;
         </div>
       )}
       <VoucherForm
-        key={kind}
+        key={`${kind}${sp.ctr ?? ""}`}
         action={createVoucher}
         kind={kind}
         lang={lang}
@@ -59,6 +59,7 @@ export async function SectionNew({ secKey, searchParams }: { secKey: SectionKey;
         counters={counters ? counters.map(opt) : null}
         parties={parties}
         initialPartyId={Number(sp.party) || undefined}
+        initialCounterId={Number(sp.ctr) || undefined}
         installmentDueId={due?.id}
         initialAmount={due && /^\d+(\.\d+)?$/.test(sp.amount ?? "") ? sp.amount : undefined}
         noAccount={meta.noAccount}

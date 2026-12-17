@@ -1,4 +1,6 @@
+import { sql } from "drizzle-orm";
 import Link from "next/link";
+import { db } from "@/db";
 import { requirePerm } from "@/lib/auth";
 import { fmtDate, isDate, todayDhaka } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
@@ -16,8 +18,10 @@ export default async function Loans({ searchParams }: { searchParams: Promise<{ 
   const sp = await searchParams;
   const upto = isDate(sp.upto) ? sp.upto : todayDhaka();
   const rows = await accountTotals({ to: upto, types: ["liability", "asset"] });
-  const taken = rows.filter((r) => r.type === "liability" && (r.sys_key ?? "loan_taken") === "loan_taken");
-  const given = rows.filter((r) => r.type === "asset" && (r.sys_key ?? "loan_given") === "loan_given" && !["cash", "bkash", "nagad", "bank"].includes(r.sys_key ?? ""));
+  // দেনা-পাওনা পাতায় "ঋণ নয়" বলে দেওয়া খাত (আসবাব ইত্যাদি) এখানে আসে না
+  const not = new Set((await db.execute(sql`select id from accounts a where to_jsonb(a) ->> 'loan_type' = 'none'`)).rows.map((r) => Number((r as { id: number }).id)));
+  const taken = rows.filter((r) => r.type === "liability" && (r.sys_key ?? "loan_taken") === "loan_taken" && !not.has(Number(r.id)));
+  const given = rows.filter((r) => r.type === "asset" && (r.sys_key ?? "loan_given") === "loan_given" && !not.has(Number(r.id)) && !["cash", "bkash", "nagad", "bank"].includes(r.sys_key ?? ""));
   const nm = (r: AcctBal) => (bn && r.name_bn ? r.name_bn : r.name);
   const canV = user.perms.has("vouchers.create");
 

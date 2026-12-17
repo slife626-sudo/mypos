@@ -57,6 +57,7 @@ export default async function Dues({ searchParams }: { searchParams: Promise<{ t
         </div>
       </div>
 
+      <p className="no-print text-sm"><Link href="/collect" className="text-brand hover:underline">{lang === "bn" ? "আজ কাকে ফোন করবেন, বাকির বয়স, অগ্রিম ও ঋণ একসাথে দেখুন" : "See who to call today, ageing, advances and loans"}</Link></p>
       <form action="/reports/dues" className="no-print card flex flex-wrap items-end gap-3 py-3">
         <input type="hidden" name="type" value={kind} />
         <div>

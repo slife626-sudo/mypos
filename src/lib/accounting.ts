@@ -126,7 +126,7 @@ export async function counterAccounts(cat: CounterCat): Promise<AcctOpt[]> {
       ? sql`${accounts.type} = ${cat} and coalesce(${accounts.sysKey}, '') not in ('cogs', 'inv_adjust', 'purchase_adjust', 'sales', 'sales_return')`
       : cat === "loan_liab"
         ? sql`${accounts.type} = 'liability' and coalesce(${accounts.sysKey}, 'loan_taken') = 'loan_taken'`
-        : sql`${accounts.type} = 'asset' and coalesce(${accounts.sysKey}, 'loan_given') = 'loan_given'`;
+        : sql`${accounts.type} = 'asset' and coalesce(${accounts.sysKey}, 'loan_given') = 'loan_given' and coalesce(to_jsonb(${accounts}) ->> 'loan_type', '') <> 'none'`;
   return db
     .select({ id: accounts.id, code: accounts.code, name: accounts.name, nameBn: accounts.nameBn })
     .from(accounts)
@@ -164,11 +164,11 @@ export async function partyBalances(kind: "customer" | "supplier", ids?: number[
 }
 
 export async function partyOptionsWithBalance(kind: "customer" | "supplier") {
-  type Row = { id: number; name: string; phone: string | null; priceTier: string | null };
+  type Row = { id: number; name: string; phone: string | null; priceTier: string | null; limit?: string };
   const listQ: Promise<Row[]> =
     kind === "customer"
       ? db
-          .select({ id: customers.id, name: customers.name, phone: customers.phone, priceTier: customers.priceTier })
+          .select({ id: customers.id, name: customers.name, phone: customers.phone, priceTier: customers.priceTier, limit: customers.creditLimit })
           .from(customers)
           .where(eq(customers.active, true))
           .orderBy(asc(customers.name))
@@ -180,7 +180,7 @@ export async function partyOptionsWithBalance(kind: "customer" | "supplier") {
           .orderBy(asc(suppliers.name))
           .then((r) => r.map((x) => ({ ...x, priceTier: null })));
   const [list, bal] = await Promise.all([listQ, partyBalances(kind)]);
-  return list.map((p) => ({ ...p, balance: bal.get(p.id) ?? 0 }));
+  return list.map(({ limit, ...p }) => ({ ...p, balance: bal.get(p.id) ?? 0, ...(Number(limit) > 0 ? { limit: Number(limit) } : {}) }));
 }
 
 export async function partyName(kind: "customer" | "supplier", id: number | null): Promise<string | null> {
