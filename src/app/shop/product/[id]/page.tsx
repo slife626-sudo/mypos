@@ -26,6 +26,7 @@ export async function generateMetadata({ params }: P): Promise<Metadata> {
   return { title: p.name, description: desc, openGraph: { title: p.name, description: desc, images: p.image ? [p.image] : undefined } };
 }
 
+const ROLE_BN = { author: "লেখক", translator: "অনুবাদক", editor: "সম্পাদক", publisher: "প্রকাশনী" } as const;
 const LBL: Record<string, [string, string]> = {
   translator: ["translate", "অনুবাদক"],
   editor: ["pencil", "সম্পাদক"],
@@ -94,26 +95,21 @@ export default async function ProductPage({ params }: P) {
 
   const tabs: InfoTab[] = [
     { key: "intro", label: isBook ? "বইয়ের পরিচিতি" : "পণ্যের বিবরণ", html: safeHtml(p.description) || "<p>বিবরণ শীঘ্রই যোগ হবে।</p>" },
-    ...(on("author") && p.author
-      ? [
-          {
-            key: "au",
-            label: "লেখক পরিচিতি",
-            html: safeHtml(p.author.bio) || "<p>লেখকের পরিচিতি শীঘ্রই যোগ হবে।</p>",
-            head: { name: p.author.name, image: p.author.image, href: `${base}/author/${p.author.slug}`, linkText: "লেখকের সব বই" },
-          },
-        ]
-      : []),
-    ...(on("publisher") && p.publisher
-      ? [
-          {
-            key: "pu",
-            label: "প্রকাশনী পরিচিতি",
-            html: safeHtml(p.publisher.bio) || "<p>প্রকাশনীর পরিচিতি শীঘ্রই যোগ হবে।</p>",
-            head: { name: p.publisher.name, image: p.publisher.image, href: `${base}/publisher/${p.publisher.slug}`, linkText: "প্রকাশনীর সব বই" },
-          },
-        ]
-      : []),
+    // বইয়ে যে যে ভূমিকায় নাম বসানো আছে শুধু সেগুলোর ট্যাব; কয়েকজন হলে সবাই
+    ...(["author", "translator", "editor", "publisher"] as const)
+      .filter((r) => on(r) && p.people[r].length > 0)
+      .map((r) => ({
+        key: r,
+        label: `${ROLE_BN[r]} পরিচিতি`,
+        people: p.people[r].map((x) => ({
+          name: x.name,
+          image: x.image,
+          href: `${base}/${r === "publisher" ? "publisher" : "author"}/${x.slug}`,
+          // অনুবাদক/সম্পাদকের পাতায় তাঁর সব ভূমিকার বই থাকে
+          linkText: r === "publisher" ? "প্রকাশনীর সব বই" : r === "author" ? "লেখকের সব বই" : "তাঁর সব বই",
+          html: plain(x.bio) || /<(img|iframe)/i.test(x.bio ?? "") ? safeHtml(x.bio) : "",
+        })),
+      })),
   ];
   const excerpt = plain(p.description).slice(0, 400);
   const ld = {

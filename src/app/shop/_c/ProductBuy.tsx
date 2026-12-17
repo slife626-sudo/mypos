@@ -162,9 +162,9 @@ function Share({ title }: { title: string }) {
   );
 }
 
-export type InfoTab = { key: string; label: string; html: string; head?: { name: string; image: string | null; href: string; linkText: string } };
+export type InfoTab = { key: string; label: string; html?: string; people?: { name: string; image: string | null; href: string; linkText: string; html: string }[] };
 
-/** বইয়ের পরিচিতি / লেখক / প্রকাশনী — ট্যাব; লম্বা লেখা ছোট করে "আরও দেখুন" */
+/** বইয়ের পরিচিতি / লেখক / অনুবাদক / সম্পাদক / প্রকাশনী — ট্যাব; লম্বা লেখা ছোট করে "আরও দেখুন" */
 export function InfoTabs({ tabs }: { tabs: InfoTab[] }) {
   const [t, setT] = useState(tabs[0]?.key);
   const [open, setOpen] = useState(false);
@@ -198,24 +198,33 @@ export function InfoTabs({ tabs }: { tabs: InfoTab[] }) {
         ))}
       </nav>
       <div className="tc">
-        {cur.head && (
-          <div className="tch">
-            {cur.head.image ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={cur.head.image} alt="" />
-            ) : (
-              <span>{cur.head.name.trim()[0]}</span>
-            )}
-            <div>
-              <b>{cur.head.name}</b>
-              <a href={cur.head.href}>
-                {cur.head.linkText} <i className="bi bi-arrow-right" />
-              </a>
-            </div>
-          </div>
-        )}
-        <Clamp key={cur.key} html={cur.html} open={open} setOpen={setOpen} />
+        {cur.html !== undefined && <Clamp key={cur.key} html={cur.html} open={open} setOpen={setOpen} />}
+        {cur.people?.map((x) => <PersonInfo key={cur.key + x.href} x={x} />)}
       </div>
+    </div>
+  );
+}
+
+/** একজনের ছবি, নাম, লিংক ও পরিচিতি (পরিচিতি না থাকলে শুধু নাম) */
+function PersonInfo({ x }: { x: NonNullable<InfoTab["people"]>[number] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="tcp">
+      <div className="tch">
+        {x.image ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={x.image} alt="" />
+        ) : (
+          <span>{x.name.trim()[0]}</span>
+        )}
+        <div>
+          <b>{x.name}</b>
+          <a href={x.href}>
+            {x.linkText} <i className="bi bi-arrow-right" />
+          </a>
+        </div>
+      </div>
+      {x.html && <Clamp html={x.html} open={open} setOpen={setOpen} />}
     </div>
   );
 }

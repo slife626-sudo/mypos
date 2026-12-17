@@ -225,6 +225,8 @@ export async function catIndex(): Promise<CatIndex> {
 
 // ───────────────────────── বইয়ের পাতা ─────────────────────────
 export type ProductVariant = { id: number; label: string; mrp: number; price: number; discount: number; status: string; inStock: boolean; launch: string | null };
+/** bio = পরিচিতি, না থাকলে null */
+export type ProductPerson = { name: string; slug: string; bio: string | null; image: string | null };
 export type Product = {
   id: number;
   sku: string;
@@ -253,7 +255,7 @@ export type Product = {
   editor: { name: string; slug: string } | null;
   publisher: { id: number; name: string; slug: string; bio: string | null; image: string | null } | null;
   /** সবাই (প্রথমজনসহ) — একাধিক লেখক/অনুবাদক/সম্পাদক/প্রকাশনী, কমা দিয়ে দেখাতে */
-  people: Record<"author" | "translator" | "editor" | "publisher", { name: string; slug: string }[]>;
+  people: Record<"author" | "translator" | "editor" | "publisher", ProductPerson[]>;
   specs: { language: string | null; binding: string | null; pageCount: number | null; country: string | null; pubYear: number | null; weightGm: number | null; isbn: string | null };
   attributes: Record<string, unknown>;
   variants: ProductVariant[];
@@ -290,12 +292,12 @@ export async function getProduct(id: number): Promise<Product | null> {
            exists (select 1 from item_variants v where v.item_id = i.id and v.status = 'PRE-ORDER') as preorder,
            exists (select 1 from item_variants v where v.item_id = i.id and v.status = 'UPCOMING') as upcoming,
            coalesce(a.name_bn, a.name) as a_name, coalesce(nullif(a.slug, ''), a.id::text) as a_slug, a.bio as a_bio, a.photo_url as a_img,
-           coalesce(t.name_bn, t.name) as t_name, coalesce(nullif(t.slug, ''), t.id::text) as t_slug,
-           coalesce(e.name_bn, e.name) as e_name, coalesce(nullif(e.slug, ''), e.id::text) as e_slug,
+           coalesce(t.name_bn, t.name) as t_name, coalesce(nullif(t.slug, ''), t.id::text) as t_slug, t.bio as t_bio, t.photo_url as t_img,
+           coalesce(e.name_bn, e.name) as e_name, coalesce(nullif(e.slug, ''), e.id::text) as e_slug, e.bio as e_bio, e.photo_url as e_img,
            coalesce(p.name_bn, p.name) as p_name, coalesce(nullif(p.slug, ''), p.id::text) as p_slug, p.bio as p_bio, p.logo_url as p_img,
-           (select coalesce(jsonb_agg(jsonb_build_object('role', ip.role, 'name', coalesce(nullif(x.name_bn, ''), x.name), 'slug', coalesce(nullif(x.slug, ''), x.id::text)) order by ip.sort_order), '[]'::jsonb)
+           (select coalesce(jsonb_agg(jsonb_build_object('role', ip.role, 'name', coalesce(nullif(x.name_bn, ''), x.name), 'slug', coalesce(nullif(x.slug, ''), x.id::text), 'bio', x.bio, 'image', x.photo_url) order by ip.sort_order), '[]'::jsonb)
               from item_people ip join authors x on x.id = ip.person_id where ip.item_id = i.id and ip.role <> 'publisher') as more_people,
-           (select coalesce(jsonb_agg(jsonb_build_object('role', 'publisher', 'name', coalesce(nullif(x.name_bn, ''), x.name), 'slug', coalesce(nullif(x.slug, ''), x.id::text)) order by ip.sort_order), '[]'::jsonb)
+           (select coalesce(jsonb_agg(jsonb_build_object('role', 'publisher', 'name', coalesce(nullif(x.name_bn, ''), x.name), 'slug', coalesce(nullif(x.slug, ''), x.id::text), 'bio', x.bio, 'image', x.logo_url) order by ip.sort_order), '[]'::jsonb)
               from item_people ip join publications x on x.id = ip.person_id where ip.item_id = i.id and ip.role = 'publisher') as more_pubs,
            web_camp_disc(i.id)::float as camp_disc,
            (select jsonb_build_object('title', wc.title, 'slug', wc.slug, 'badge', coalesce(nullif(wc.badge, ''), case wc.kind when 'flash' then 'ফ্ল্যাশ সেল' when 'freeship' then 'ফ্রি শিপিং' else 'অফার' end),
@@ -362,14 +364,15 @@ export async function getProduct(id: number): Promise<Product | null> {
     editor: x.e_name ? { name: String(x.e_name), slug: String(x.e_slug) } : null,
     publisher: x.p_name ? { id: Number(x.publication_id), name: String(x.p_name), slug: String(x.p_slug), bio: s("p_bio"), image: s("p_img") } : solePu && { id: Number(solePu.id), name: solePu.name, slug: solePu.slug, bio: solePu.bio, image: solePu.image },
     people: (() => {
-      type P = { role: string; name: string; slug: string };
+      type P = ProductPerson & { role: string };
       const more = [...((x.more_people as P[]) ?? []), ...((x.more_pubs as P[]) ?? [])];
-      const first = (n: unknown, sl: unknown) => (n ? [{ name: String(n), slug: String(sl) }] : []);
-      const of = (role: string) => more.filter((m) => m.role === role).map((m) => ({ name: m.name, slug: m.slug }));
+      const pp = (m: ProductPerson): ProductPerson => ({ name: m.name, slug: m.slug, bio: m.bio || null, image: m.image || null });
+      const first = (k: "a" | "t" | "e" | "p") => (x[`${k}_name`] ? [{ name: String(x[`${k}_name`]), slug: String(x[`${k}_slug`]), bio: s(`${k}_bio`), image: s(`${k}_img`) }] : []);
+      const of = (role: string) => more.filter((m) => m.role === role).map(pp);
       // প্যাকেজ হলে ভেতরের বইগুলোর নামও, এক নাম একবার (নিজেরটা আগে)
-      const uniq = (role: PartPerson["role"], own: { name: string; slug: string }[]) => {
+      const uniq = (role: PartPerson["role"], own: ProductPerson[]) => {
         const seen = new Set<string>();
-        return [...own, ...inside.filter((m) => m.role === role).map((m) => ({ name: m.name, slug: m.slug }))].filter((m) => {
+        return [...own, ...inside.filter((m) => m.role === role).map(pp)].filter((m) => {
           const k = m.name.trim().replace(/\s+/g, " ");
           if (seen.has(k)) return false;
           seen.add(k);
@@ -377,10 +380,10 @@ export async function getProduct(id: number): Promise<Product | null> {
         });
       };
       return {
-        author: uniq("author", [...first(x.a_name, x.a_slug), ...of("author")]),
-        translator: uniq("translator", [...first(x.t_name, x.t_slug), ...of("translator")]),
-        editor: uniq("editor", [...first(x.e_name, x.e_slug), ...of("editor")]),
-        publisher: uniq("publisher", [...first(x.p_name, x.p_slug), ...of("publisher")]),
+        author: uniq("author", [...first("a"), ...of("author")]),
+        translator: uniq("translator", [...first("t"), ...of("translator")]),
+        editor: uniq("editor", [...first("e"), ...of("editor")]),
+        publisher: uniq("publisher", [...first("p"), ...of("publisher")]),
       };
     })(),
     specs: { language: s("language"), binding: s("binding"), pageCount: n("page_count"), country: s("country"), pubYear: n("pub_year"), weightGm: n("weight_gm"), isbn: s("isbn") },
