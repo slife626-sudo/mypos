@@ -95,7 +95,7 @@ export function Section({ s, base, alt }: { s: ShopSection; base: string; alt: b
   return (
     <div className={`sec ${alt ? "alt" : ""}`}>
       <div className="sc">
-        <SecHead title={s.title} href={more} more={`সকল ${s.title}`} bar={BAR[s.source]} logo={s.logo} />
+        <SecHead title={s.title} href={more} more="সকল বই" bar={BAR[s.source]} logo={s.logo} />
         <Slider>
           {items.map((b) => (
             <BookCard key={b.id} b={b} base={base} />
