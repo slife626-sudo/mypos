@@ -145,40 +145,47 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
 
   return (
     <div className="space-y-4">
-      <ReportHead title={title} sub={`${MODES.find((m) => m[0] === mode)![1]} · ${fmtDate(from, lang)} — ${fmtDate(to, lang)}${filterNote.length ? " · " + filterNote.join(" · ") : ""}`} action={base_} lang={lang}>
-        <Field label={bn ? "ধরন" : "Group by"}>
-          <select name="mode" defaultValue={mode} className="input w-48">
-            {MODES.map(([m, l]) => (
-              <option key={m} value={m}>
-                {l}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label={bn ? "থেকে" : "From"}>
-          <input type="date" name="from" defaultValue={from} className="input" />
-        </Field>
-        <Field label={bn ? "পর্যন্ত" : "To"}>
-          <input type="date" name="to" defaultValue={to} className="input" />
-        </Field>
-        <Field label={bn ? "বই (নাম / কোড / বারকোড)" : "Item (name / code / barcode)"}>
-          <SuggestInput kind="item" name="item" idName="item_id" defaultText={itemId ? itemName : itemQ} defaultId={itemId || null} className="w-56" placeholder={bn ? "সব বই" : "All items"} />
-        </Field>
-        <Field label={bn ? `${partyWord} (নাম / মোবাইল)` : `${partyWord} (name / phone)`}>
-          <SuggestInput kind={S ? "customer" : "supplier"} name="party" idName="party_id" defaultText={partyId ? partyName : partyQ} defaultId={partyId || null} className="w-48" placeholder={bn ? "সবাই" : "All"} />
-        </Field>
-        <Field label={bn ? "প্রকাশনী" : "Publisher"}>
-          <SuggestInput kind="pub" name="pub" defaultText={pubQ} className="w-48" placeholder={bn ? "সব প্রকাশনী" : "All publishers"} />
-        </Field>
-        <Field label={bn ? "ইউজার (কে এন্ট্রি দিয়েছে)" : "User (entered by)"}>
-          <SuggestInput kind="user" name="user" defaultText={userQ} className="w-44" placeholder={bn ? "সব ইউজার" : "All users"} />
-        </Field>
-        <Field label={bn ? "ফেরত বাদ যাবে" : "Returns counted"}>
-          <select name="ret" defaultValue={bySale ? "sale" : ""} className="input w-56">
-            <option value="">{bn ? "ফেরতের তারিখে (মাসের হিসাব)" : "On return date"}</option>
-            <option value="sale">{bn ? `${S ? "বিক্রির" : "ক্রয়ের"} তারিখে (কত কপি রেখেছেন)` : "On sale date"}</option>
-          </select>
-        </Field>
+      <ReportHead title={title} sub={`${MODES.find((m) => m[0] === mode)![1]} · ${fmtDate(from, lang)} — ${fmtDate(to, lang)}${filterNote.length ? " · " + filterNote.join(" · ") : ""}`} action={base_} lang={lang} rows>
+        {/* সারি ১: কী আর কবের; সারি ২: কোন বই/কে — দুই সারির ঘর একই মাপে সারিবদ্ধ */}
+        <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
+  <Field label={bn ? "ধরন" : "Group by"}>
+            <select name="mode" defaultValue={mode} className="input w-full">
+              {MODES.map(([m, l]) => (
+                <option key={m} value={m}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </Field>
+  <Field label={bn ? "থেকে" : "From"}>
+            <input type="date" name="from" defaultValue={from} className="input w-full" />
+          </Field>
+  <Field label={bn ? "পর্যন্ত" : "To"}>
+            <input type="date" name="to" defaultValue={to} className="input w-full" />
+          </Field>
+  <Field label={bn ? "ফেরত বাদ যাবে" : "Returns counted"}>
+            <select name="ret" defaultValue={bySale ? "sale" : ""} className="input w-full">
+              <option value="">{bn ? "ফেরতের তারিখে" : "On return date"}</option>
+              <option value="sale">{bn ? `${S ? "বিক্রির" : "ক্রয়ের"} তারিখে` : "On sale date"}</option>
+            </select>
+          </Field>
+          <span className="hidden w-24 md:block" aria-hidden />
+        </div>
+        <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
+  <Field label={bn ? "বই (নাম / কোড / বারকোড)" : "Item (name / code / barcode)"}>
+            <SuggestInput kind="item" name="item" idName="item_id" defaultText={itemId ? itemName : itemQ} defaultId={itemId || null} className="w-full" placeholder={bn ? "সব বই" : "All items"} />
+          </Field>
+  <Field label={bn ? `${partyWord} (নাম / মোবাইল)` : `${partyWord} (name / phone)`}>
+            <SuggestInput kind={S ? "customer" : "supplier"} name="party" idName="party_id" defaultText={partyId ? partyName : partyQ} defaultId={partyId || null} className="w-full" placeholder={bn ? "সবাই" : "All"} />
+          </Field>
+  <Field label={bn ? "প্রকাশনী" : "Publisher"}>
+            <SuggestInput kind="pub" name="pub" defaultText={pubQ} className="w-full" placeholder={bn ? "সব প্রকাশনী" : "All publishers"} />
+          </Field>
+  <Field label={bn ? "ইউজার (কে এন্ট্রি দিয়েছে)" : "User (entered by)"}>
+            <SuggestInput kind="user" name="user" defaultText={userQ} className="w-full" placeholder={bn ? "সব ইউজার" : "All users"} />
+          </Field>
+          <button className="btn-primary col-span-2 h-10 justify-center text-center md:col-span-1 md:w-24">{bn ? "দেখুন" : "Show"}</button>
+        </div>
         {partyId === 0 && <input type="hidden" name="party_id" value={0} />}
       </ReportHead>
 

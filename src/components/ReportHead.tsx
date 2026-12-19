@@ -7,12 +7,15 @@ export function ReportHead({
   action,
   children,
   lang,
+  rows = false,
 }: {
   title: string;
   sub?: string;
   action: string;
   children: React.ReactNode;
   lang: "bn" | "en";
+  /** true: ভেতরের সাজানো সারিগুলো নিজেই দেয় (দেখুন বোতামসহ) */
+  rows?: boolean;
 }) {
   return (
     <div className="space-y-3">
@@ -25,10 +28,16 @@ export function ReportHead({
           <PrintButton label={lang === "bn" ? "প্রিন্ট" : "Print"} />
         </div>
       </div>
-      <form action={action} className="no-print card flex flex-wrap items-end gap-3 py-3">
-        {children}
-        <button className="btn-primary">{lang === "bn" ? "দেখুন" : "Show"}</button>
-      </form>
+      {rows ? (
+        <form action={action} className="no-print card space-y-3 py-3">
+          {children}
+        </form>
+      ) : (
+        <form action={action} className="no-print card flex flex-wrap items-end gap-3 py-3">
+          {children}
+          <button className="btn-primary">{lang === "bn" ? "দেখুন" : "Show"}</button>
+        </form>
+      )}
     </div>
   );
 }
