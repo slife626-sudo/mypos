@@ -158,6 +158,7 @@ export const MENU: MenuGroup[] = [
       { href: "/sales", perm: "sales.view", label: { en: "Search Sale", bn: "বিক্রয় তালিকা" } },
       { href: "/sales/new", perm: "sales.create", label: { en: "Add Sale", bn: "নতুন বিক্রয়" } },
       { href: "/sales/drafts", perm: "sales.create", label: { en: "Orders & Drafts", bn: "অর্ডার ও ড্রাফট" } },
+      { href: "/courier", perm: "sales.view", label: { en: "Courier (Steadfast)", bn: "কুরিয়ার (Steadfast)" } },
       { href: "/sales/returns", perm: "sales.view", label: { en: "Sale Returns", bn: "বিক্রয় ফেরত তালিকা" } },
       { href: "/sales/returns/customer", perm: "sales.return", label: { en: "Customer Return (multi-invoice)", bn: "কাস্টমার ধরে ফেরত" } },
     ],
@@ -167,7 +168,6 @@ export const MENU: MenuGroup[] = [
     label: MODULE_LABELS.report,
     items: [
       { href: "/reports/ledger", perm: "reports.view", label: { en: "Ledger", bn: "লেজার" } },
-      { href: "/courier", perm: "sales.view", label: { en: "Courier (Steadfast)", bn: "কুরিয়ার (Steadfast)" } },
       { href: "/challans", perm: "sales.view", label: { en: "Challans", bn: "চালান (ইনভয়েস · ডেলিভারি চালান · ৮০ মিমি)" } },
       { href: "/collect", perm: "reports.view", label: { en: "Receivables, Advances & Loans", bn: "দেনা-পাওনা ও আদায় (বাকি, অগ্রিম, ঋণ)" } },
       { href: "/reports/dues", perm: "reports.view", label: { en: "Dues (receivable / payable)", bn: "বাকি / দেনার তালিকা" } },
