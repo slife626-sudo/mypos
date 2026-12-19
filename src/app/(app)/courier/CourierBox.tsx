@@ -9,9 +9,11 @@ import { bookAction, refreshAction } from "./actions";
 const tk = (n: number) => `৳ ${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
 /** বিলের পাতায়: Steadfast-এ পাঠানো, ট্র্যাকিং ও অবস্থা */
-export function CourierBox({ draft, parcels, ready, keys, canBook }: { draft: Draft; parcels: Parcel[]; ready: boolean; keys: boolean; canBook: boolean }) {
+export function CourierBox({ draft, parcels, ready, keys, canBook, start = false }: { draft: Draft; parcels: Parcel[]; ready: boolean; keys: boolean; canBook: boolean; start?: boolean }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const active0 = parcels.some((p) => !REBOOK.includes(p.status));
+  // কুরিয়ার পাতা থেকে "ঠিকানা লিখুন" চাপলে ফর্ম খোলা অবস্থায় আসে
+  const [open, setOpen] = useState(start && !active0 && canBook && ready && keys && draft.status === "posted");
   const [f, setF] = useState({ name: draft.name, phone: draft.phone, address: draft.address, cod: String(draft.cod), note: draft.note });
   const [err, setErr] = useState("");
   const [busy, go] = useTransition();
@@ -36,7 +38,7 @@ export function CourierBox({ draft, parcels, ready, keys, canBook }: { draft: Dr
     });
   if (!ready && !parcels.length) return null;
   return (
-    <section className="no-print card space-y-3" aria-label="কুরিয়ার">
+    <section id="courier" className="no-print card scroll-mt-4 space-y-3" aria-label="কুরিয়ার">
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="mr-auto font-bold">কুরিয়ার (Steadfast)</h2>
         {can && !open && (
@@ -87,7 +89,7 @@ export function CourierBox({ draft, parcels, ready, keys, canBook }: { draft: Dr
             </label>
             <label className="sm:col-span-2">
               <span className="label">পুরো ঠিকানা (এলাকা, থানা, জেলা)</span>
-              <textarea name="caddr" value={f.address} maxLength={490} rows={2} onChange={(e) => setF({ ...f, address: e.target.value })} className="input" required />
+              <textarea name="caddr" autoFocus={start} value={f.address} maxLength={490} rows={2} onChange={(e) => setF({ ...f, address: e.target.value })} className="input" required />
             </label>
             <label>
               <span className="label">COD: কুরিয়ার কত টাকা তুলবে</span>

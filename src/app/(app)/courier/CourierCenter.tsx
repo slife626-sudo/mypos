@@ -85,7 +85,7 @@ export function CourierCenter({ ready, keys, balance, pending, parcels, tab: t0,
       {tab === "pending" && (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-3">
-            <p className="mr-auto text-sm text-gray-700">ঠিকানা আছে এমন বিল, শেষ {bn(days)} দিনের। COD = বিলের বাকি টাকা। কোনোটা বদলাতে হলে বিল খুলে সেখান থেকে পাঠান।</p>
+            <p className="mr-auto text-sm text-gray-700">ঠিকানা আছে এমন বিল, শেষ {bn(days)} দিনের। COD = বিলের বাকি টাকা। নাম, ঠিকানা বা COD বদলাতে বিল নম্বরে চাপ দিন।</p>
             <select value={days} onChange={(e) => router.push(`/courier?tab=pending&days=${e.target.value}`)} className="input w-auto" aria-label="কত দিনের">
               <option value={7}>শেষ ৭ দিন</option>
               <option value={30}>শেষ ৩০ দিন</option>
@@ -113,7 +113,7 @@ export function CourierCenter({ ready, keys, balance, pending, parcels, tab: t0,
                     <tr key={d.saleId} data-pend={d.saleId}>
                       <td>{canBook && <input type="checkbox" disabled={Boolean(why)} aria-label={`${d.no} বাছুন`} checked={pick.has(d.saleId)} onChange={(e) => { const s = new Set(pick); if (e.target.checked) s.add(d.saleId); else s.delete(d.saleId); setPick(s); }} className="h-5 w-5" />}</td>
                       <td className="whitespace-nowrap"><Link href={`/sales/${d.saleId}`} className="font-medium text-brand hover:underline">{d.no}</Link><div className="text-sm text-gray-600">{day(d.date)}</div></td>
-                      <td className="min-w-36"><div className="font-medium">{d.name || "—"}</div><div className={`text-sm ${d.phoneOk ? "text-gray-600" : "text-red-700"}`}>{d.phone || "মোবাইল নেই"}</div>{why && <Link href={`/sales/${d.saleId}`} className="text-sm text-red-700 underline">{why}, বিল খুলে ঠিক করুন</Link>}</td>
+                      <td className="min-w-36"><div className="font-medium">{d.name || "—"}</div><div className={`text-sm ${d.phoneOk ? "text-gray-600" : "text-red-700"}`}>{d.phone || "মোবাইল নেই"}</div>{why && <Link href={`/sales/${d.saleId}?courier=1#courier`} className="text-sm text-red-700 underline">{why}, এখানে চাপ দিয়ে লিখুন</Link>}</td>
                       <td className="max-w-80 min-w-48 text-sm text-gray-700">{d.address}<div className="truncate text-gray-500" title={d.items}>{d.items}</div></td>
                       <td className="text-right font-semibold whitespace-nowrap tabular-nums">{tk(d.cod)}</td>
                     </tr>

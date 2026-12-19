@@ -26,7 +26,7 @@ export default async function SaleView({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ ok?: string; err?: string }>;
+  searchParams: Promise<{ ok?: string; err?: string; courier?: string }>;
 }) {
   const user = await requirePerm("sales.view");
   const id = Number((await params).id);
@@ -105,7 +105,7 @@ export default async function SaleView({
       )}
       {!voided && <SalePrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} share={share} />}
 
-      {!voided && (cReady || parcels.length > 0) && dr && <CourierBox draft={dr} parcels={parcels} ready={cReady} keys={sfReady()} canBook={user.perms.has("sales.create")} />}
+      {!voided && (cReady || parcels.length > 0) && dr && <CourierBox draft={dr} parcels={parcels} ready={cReady} keys={sfReady()} canBook={user.perms.has("sales.create")} start={sp.courier === "1"} />}
       <div className="card space-y-5">
         <div className="flex flex-wrap justify-between gap-4">
           <div>
