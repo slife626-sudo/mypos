@@ -167,6 +167,7 @@ export const MENU: MenuGroup[] = [
     label: MODULE_LABELS.report,
     items: [
       { href: "/reports/ledger", perm: "reports.view", label: { en: "Ledger", bn: "লেজার" } },
+      { href: "/courier", perm: "sales.view", label: { en: "Courier (Steadfast)", bn: "কুরিয়ার (Steadfast)" } },
       { href: "/challans", perm: "sales.view", label: { en: "Challans", bn: "চালান (ইনভয়েস · ডেলিভারি চালান · ৮০ মিমি)" } },
       { href: "/collect", perm: "reports.view", label: { en: "Receivables, Advances & Loans", bn: "দেনা-পাওনা ও আদায় (বাকি, অগ্রিম, ঋণ)" } },
       { href: "/reports/dues", perm: "reports.view", label: { en: "Dues (receivable / payable)", bn: "বাকি / দেনার তালিকা" } },

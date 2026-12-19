@@ -2,6 +2,8 @@ import { CoLogo } from "@/components/print/CoLogo";
 import { payMethods } from "@/lib/pay-methods";
 import { readSplit, splitText } from "@/lib/pay-split";
 import { loadSplit } from "@/lib/pay-split-server";
+import { parcelsOf } from "@/lib/courier";
+import { REBOOK } from "@/lib/courier-shared";
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -93,6 +95,8 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
   const mName = (v: string) => pms.find((m) => m.v === v)?.label ?? v;
   // একাধিক মাধ্যম হলে: "নগদ ক্যাশ ৳10 + বিকাশ ৳5"
   const paySp = readSplit(await loadSplit("sales", s.id));
+  // Steadfast-এ পাঠানো থাকলে চালানে ট্র্যাকিং কোড
+  const track = (await parcelsOf(s.id)).find((p) => p.tracking_code && !REBOOK.includes(p.status))?.tracking_code ?? null;
   const method = paySp ? splitText(paySp, mName, (a) => `৳${a.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`) : mName(s.paymentMethod);
   const customer = row.customer ?? (bn ? "নগদ কাস্টমার" : "Walk-in customer");
 
@@ -258,6 +262,7 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
             <tbody>
               <tr>
                 <td>{bn ? "চালান / ইনভয়েস নং" : "Ref / invoice no"}: <b>{no}</b></td>
+                {track && <td>Steadfast: <b>{track}</b></td>}
                 <td>{bn ? "তারিখ" : "Date"}: {fmtDate(s.docDate, lang)}</td>
                 <td>{bn ? "ডেলিভারি তারিখ" : "Delivery date"}: <b>{s.shipDate ? fmtDate(s.shipDate, lang) : "—"}</b></td>
               </tr>

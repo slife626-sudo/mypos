@@ -15,6 +15,10 @@ import { DocLinesTable } from "@/components/DocLinesTable";
 import { Flash } from "@/components/Flash";
 import { SalePrintActions } from "@/components/print/SalePrintActions";
 import { voidSale } from "../actions";
+import { CourierBox } from "../../courier/CourierBox";
+import { courierReady, drafts, parcelsOf } from "@/lib/courier";
+import { sfReady } from "@/lib/steadfast";
+import { sql } from "drizzle-orm";
 
 
 export default async function SaleView({
@@ -62,6 +66,7 @@ export default async function SaleView({
   const editable = !voided && returns.length === 0;
   const split = readSplit(await loadSplit("sales", id));
   const due = Number(s.total) - Number(s.paid);
+  const [cReady, parcels, [dr]] = await Promise.all([courierReady(), parcelsOf(id), drafts(sql`s.id = ${id}`, 1)]);
   const retTotal = returns.reduce((a, r) => a + Number(r.total), 0);
 
   const ok = { saved: bn ? "সেভ হয়েছে" : "Saved", voided: bn ? "ইনভয়েস বাতিল হয়েছে" : "Invoice voided", returned: bn ? "ফেরত সেভ হয়েছে" : "Return saved" }[
@@ -100,6 +105,7 @@ export default async function SaleView({
       )}
       {!voided && <SalePrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} share={share} />}
 
+      {!voided && (cReady || parcels.length > 0) && dr && <CourierBox draft={dr} parcels={parcels} ready={cReady} keys={sfReady()} canBook={user.perms.has("sales.create")} />}
       <div className="card space-y-5">
         <div className="flex flex-wrap justify-between gap-4">
           <div>
