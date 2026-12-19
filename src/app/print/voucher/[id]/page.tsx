@@ -6,7 +6,9 @@ import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { accounts, companies, customers, suppliers, users, vouchers } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
-import { isVoucherKind, VOUCHER_KINDS, type VoucherKind } from "@/lib/accounting";
+import { acctLabel, cashAccounts, isVoucherKind, VOUCHER_KINDS, type VoucherKind } from "@/lib/accounting";
+import { readSplit, splitText } from "@/lib/pay-split";
+import { loadSplit } from "@/lib/pay-split-server";
 import { docNo, fmtDate } from "@/lib/docs";
 import { getT, tr } from "@/lib/i18n";
 import { takaInWords } from "@/lib/num-words";
@@ -146,7 +148,16 @@ export default async function PrintVoucher({
   const rows: [string, React.ReactNode][] = [];
   if (meta.party && party) rows.push([partyLabel, <><b>{party}</b>{phone ? ` · ${phone}` : ""}{addr ? <div style={{ fontSize: "0.9em", color: "#444" }}>{addr}</div> : null}</>]);
   if (meta.counterLabel) rows.push([tr(meta.counterLabel, lang), nm(row.counter, row.counterBn)]);
-  if (!meta.noAccount) rows.push([tr(meta.accountLabel, lang), nm(row.account, row.accountBn)]);
+  // একাধিক হিসাব থেকে হলে: "নগদ ক্যাশ ৳10 + বিকাশ ৳5"
+  const paySp = readSplit(await loadSplit("vouchers", v.id));
+  const cashL = paySp ? await cashAccounts() : [];
+  if (!meta.noAccount)
+    rows.push([
+      tr(meta.accountLabel, lang),
+      paySp
+        ? splitText(paySp, (m) => { const a = cashL.find((x) => `acc:${x.id}` === m); return a ? acctLabel(a, lang) : m; }, (n) => `৳${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`)
+        : nm(row.account, row.accountBn),
+    ]);
   if (lc && lcMeta) rows.push([tr(lcMeta.label, lang), `৳ ${tk(Number(lc.amount))} (${docNo(lcMeta.prefix, lc.id)})`]);
   if (v.note) rows.push([bn ? "বিবরণ" : "Description", v.note]);
 

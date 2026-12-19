@@ -15,6 +15,9 @@ import { voidVoucher } from "../actions";
 import { sectionOfKind } from "@/lib/voucher-sections";
 import { VoucherPrintActions } from "@/components/print/VoucherPrintActions";
 import { takaInWords } from "@/lib/num-words";
+import { readSplit } from "@/lib/pay-split";
+import { loadSplit } from "@/lib/pay-split-server";
+import { acctLabel, cashAccounts } from "@/lib/accounting";
 
 export default async function VoucherView({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string }> }) {
   const user = await requirePerm("vouchers.view");
@@ -47,6 +50,7 @@ export default async function VoucherView({ params, searchParams }: { params: Pr
     .where(eq(vouchers.id, id));
   if (!row || !isVoucherKind(row.v.kind)) notFound();
   const v = row.v;
+  const [split, cash] = await Promise.all([loadSplit("vouchers", id).then(readSplit), cashAccounts()]);
   // পরিশোধ ↔ কমিশন সংযোগ
   const [linkedComm] = await db
     .select({ id: vouchers.id, amount: vouchers.amount, kind: vouchers.kind })
@@ -111,7 +115,20 @@ export default async function VoucherView({ params, searchParams }: { params: Pr
             {!meta.noAccount && (
               <tr>
                 <td>{tr(meta.accountLabel, lang)}</td>
-                <td className="font-medium">{nm(row.account, row.accountBn)}</td>
+                <td className="font-medium">
+                  {split ? (
+                    <ul>
+                      {split.map((x) => (
+                        <li key={x.m} className="flex justify-between gap-4 tabular-nums">
+                          <span>{cash.find((a) => `acc:${a.id}` === x.m) ? acctLabel(cash.find((a) => `acc:${a.id}` === x.m)!, lang) : x.m}</span>
+                          <span>{money(x.a, lang)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    nm(row.account, row.accountBn)
+                  )}
+                </td>
               </tr>
             )}
             <tr>

@@ -1,4 +1,6 @@
 import { payMethods } from "@/lib/pay-methods";
+import { readSplit } from "@/lib/pay-split";
+import { loadSplit, splitReady } from "@/lib/pay-split-server";
 import { shipFromRow } from "@/lib/shipping";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -56,6 +58,7 @@ export default async function EditSale({ params }: { params: Promise<{ id: strin
         {bn ? "বিক্রয় পরিবর্তন" : "Modify sale"} — {docNo("S", id, s.legacyNo)}
       </h1>
       <DocEditor methods={await payMethods(lang)}
+        canSplit={await splitReady()}
         mode="sale"
         lang={lang}
         action={updateSale.bind(null, id)}
@@ -69,6 +72,7 @@ export default async function EditSale({ params }: { params: Promise<{ id: strin
           serviceCharge: String(Number(s.serviceCharge)),
           paid: String(Number(s.paid)),
           paymentMethod: s.paymentMethod,
+          paySplit: readSplit(await loadSplit("sales", id)),
           note: s.note ?? "",
           ship: shipFromRow(s),
           priceTier: lines.find((l) => l.priceTier)?.priceTier ?? "",

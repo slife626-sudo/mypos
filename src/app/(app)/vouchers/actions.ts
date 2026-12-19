@@ -13,6 +13,7 @@ import { asBatch } from "@/lib/doc-actions";
 import { counterFits, isVoucherKind, VOUCHER_KINDS } from "@/lib/accounting";
 import { getT } from "@/lib/i18n";
 import type { ActionState } from "@/components/DocEditor";
+import { SPLIT_MSG, parseSplit, splitOps, splitOut, splitReady } from "@/lib/pay-split-server";
 
 const M = {
   kind: { bn: "ভাউচারের ধরন সঠিক নয়", en: "Invalid voucher kind" },
@@ -34,6 +35,8 @@ type VoucherVals = {
   partyId: number | null;
   amount: string;
   note: string | null;
+  /** একাধিক নগদ/ব্যাংক হিসাব: JSON, না থাকলে null */
+  paySplit: string | null;
 };
 
 /** ভাউচার ফর্ম যাচাই (নতুন ও এডিট দুই জায়গায়) */
@@ -44,9 +47,32 @@ async function readVoucher(fd: FormData, lang: "bn" | "en"): Promise<{ error: st
 
   const docDate = String(fd.get("docDate") ?? "");
   if (!isDate(docDate)) return { error: M.date[lang] };
-  const amount = parseMoney(fd.get("amount"));
+  let amount = parseMoney(fd.get("amount"));
+  let accountId = Number(fd.get("accountId"));
+  // একাধিক হিসাব (নগদ + বিকাশ): টাকা = ভাগের যোগফল, মূল হিসাব = সবচেয়ে বড় ভাগ
+  let paySplit: string | null = null;
+  const rawSplit = (() => {
+    try {
+      return JSON.parse(String(fd.get("paySplit") ?? "null")) as unknown;
+    } catch {
+      return null;
+    }
+  })();
+  if (rawSplit && !meta.noAccount && kind !== "transfer") {
+    const cashIds = new Set(
+      (await db.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.isCash, true), eq(accounts.active, true)))).map((a) => a.id),
+    );
+    const sp = await parseSplit(rawSplit, async (m) => (/^acc:\d{1,9}$/.test(m) && cashIds.has(Number(m.slice(4))) ? m : null));
+    if (sp && "error" in sp) return { error: SPLIT_MSG[sp.error][lang] };
+    if (sp) {
+      const o = splitOut(sp.parts);
+      if (o.json && !(await splitReady())) return { error: SPLIT_MSG.sql[lang] };
+      amount = o.total;
+      accountId = Number(o.main.slice(4));
+      paySplit = o.json;
+    }
+  }
   if (amount === null || amount <= 0n) return { error: M.amount[lang] };
-  const accountId = Number(fd.get("accountId"));
   const counterId = Number(fd.get("counterAccountId")) || null;
   const partyId = Number(fd.get("partyId")) || null;
   const note = String(fd.get("note") ?? "").trim().slice(0, 2000) || null;
@@ -92,8 +118,11 @@ async function readVoucher(fd: FormData, lang: "bn" | "en"): Promise<{ error: st
     partyId: meta.party ? partyId : null,
     amount: moneyStr(amount),
     note,
+    paySplit,
   };
 }
+
+const noSplit = ({ paySplit: _p, ...v }: VoucherVals) => v;
 
 /** পরিশোধের সাথে দেওয়া কমিশনের টাকা (না থাকলে ০) */
 function readCommission(fd: FormData, kind: string): bigint | null {
@@ -132,7 +161,8 @@ export async function createVoucher(_prev: ActionState, fd: FormData): Promise<A
   const [id, cid] = await nextIds("vouchers", comm > 0n ? 2 : 1);
   await db.batch(
     asBatch([
-      db.insert(vouchers).values({ ...v, id, createdBy: user.id }),
+      db.insert(vouchers).values({ ...noSplit(v), id, createdBy: user.id }),
+      ...(await splitOps("vouchers", id, v.paySplit)),
       ...(comm > 0n
         ? [
             db.insert(vouchers).values({
@@ -169,7 +199,7 @@ export async function updateVoucher(id: number, _prev: ActionState, fd: FormData
   if ("error" in v) return v;
   const comm = readCommission(fd, v.kind);
   if (comm === null) return { error: lang === "bn" ? "কমিশনের টাকা সঠিক নয়" : "Invalid commission amount" };
-  await db.update(vouchers).set({ ...v, updatedAt: new Date() }).where(eq(vouchers.id, id));
+  await db.batch(asBatch([db.update(vouchers).set({ ...noSplit(v), updatedAt: new Date() }).where(eq(vouchers.id, id)), ...(await splitOps("vouchers", id, v.paySplit))]));
   // সাথে যুক্ত কমিশন/ছাড়/মাফ: থাকলে আপডেট, নতুন হলে তৈরি, ০ হলে বাতিল
   if (v.kind === "payment" || v.kind === "receive") {
     const adj = adjKindOf(fd, v.kind);

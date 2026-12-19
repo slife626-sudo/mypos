@@ -1,4 +1,5 @@
 import { checkPayMethod } from "./pay-methods";
+import { SPLIT_MSG, parseSplit, splitOut, splitReady } from "./pay-split-server";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { items } from "@/db/schema";
@@ -45,6 +46,8 @@ export type ParsedDoc = {
   /** বিক্রয়ে ভাংতি ছাড় (মোটের দশমিক অংশ) — discount-এর ভেতরেই ধরা, আলাদা দেখানোর জন্য রাখা */
   roundOff: string;
   paid: string;
+  /** একাধিক মাধ্যম: JSON (ডাটাবেসের pay_split), না থাকলে null */
+  paySplit: string | null;
 };
 
 const MSG = {
@@ -156,7 +159,21 @@ export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): 
   const paidIn = hasMoney ? parseMoney(p.paid) : 0n;
   if (paidIn === null || paidIn < 0n) return { error: docMsg("paid", lang) };
   // বেশি দিলে বাকিটা ফেরত (change) — রেকর্ডে মোটের বেশি পরিশোধ রাখা হয় না
-  const paid = paidIn > total ? total : paidIn;
+  let paid = paidIn > total ? total : paidIn;
+  // একাধিক মাধ্যম: পরিশোধ = ভাগের যোগফল, মূল মাধ্যম = সবচেয়ে বড় ভাগ
+  let method = payMethod;
+  let paySplit: string | null = null;
+  if (hasMoney) {
+    const sp = await parseSplit(p.paySplit, checkPayMethod, total);
+    if (sp && "error" in sp) return { error: SPLIT_MSG[sp.error][lang] };
+    if (sp) {
+      const o = splitOut(sp.parts);
+      if (o.json && !(await splitReady())) return { error: SPLIT_MSG.sql[lang] };
+      paid = o.total;
+      method = o.main;
+      paySplit = o.json;
+    }
+  }
 
   const str = (v: unknown, max: number) => {
     const s = String(v ?? "").trim().slice(0, max);
@@ -164,7 +181,7 @@ export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): 
   };
 
   // মাধ্যম = Account list-এর সক্রিয় নগদ/ব্যাংক খাত (টাকা নেওয়া/দেওয়া থাকলে)
-  if (!payMethod) return { error: lang === "bn" ? "পেমেন্ট মাধ্যমটি (নগদ/ব্যাংক খাত) আর সক্রিয় নেই — অন্যটা বাছুন" : "Payment account is no longer active — choose another" };
+  if (!method) return { error: lang === "bn" ? "পেমেন্ট মাধ্যমটি (নগদ/ব্যাংক খাত) আর সক্রিয় নেই — অন্যটা বাছুন" : "Payment account is no longer active — choose another" };
   return {
     doc: {
       docDate: p.docDate as string,
@@ -172,7 +189,7 @@ export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): 
       toWarehouseId,
       partyId: hasMoney ? posInt(p.partyId) : null,
       supplierRef: mode === "purchase" ? str(p.supplierRef, 64) : null,
-      paymentMethod: payMethod,
+      paymentMethod: method,
       note: str(p.note, 2000),
       adjustKind: p.adjustKind === "opening" ? "opening" : "adjust",
       lines,
@@ -182,6 +199,7 @@ export async function parseDocPayload(fd: FormData, mode: DocMode, lang: Lang): 
       total: moneyStr(total),
       roundOff: moneyStr(roundOff),
       paid: moneyStr(paid),
+      paySplit,
     },
   };
 }

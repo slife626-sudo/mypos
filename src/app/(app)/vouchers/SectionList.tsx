@@ -20,6 +20,7 @@ const addDays = (d: string, n: number) => {
 const fmt = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 type Row = {
+  parts?: { id: number; n: string; a: number }[] | null;
   id: number;
   doc_date: string;
   tm: string;
@@ -80,7 +81,11 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
   const res = await db.execute(sql`
     select v.id, v.doc_date::text as doc_date, to_char(v.created_at at time zone 'Asia/Dhaka', 'HH12:MI AM') as tm,
            v.kind, v.amount::text as amount, v.note, v.status, v.party_type, v.party_id,
-           a.id as acc_id, ${nameCol("a")} as acc, c.id as ctr_id, ${nameCol("c")} as ctr,
+           a.id as acc_id, ${nameCol("a")} as acc,
+           -- একাধিক হিসাব থেকে হলে প্রতিটা ভাগ: [{ id, n, a }]
+           (select jsonb_agg(jsonb_build_object('id', x.id, 'n', ${nameCol("x")}, 'a', (e->>'a')::numeric) order by (e->>'a')::numeric desc)
+              from jsonb_array_elements(case when jsonb_typeof(to_jsonb(v)->'pay_split') = 'array' then to_jsonb(v)->'pay_split' end) e
+              join accounts x on 'acc:' || x.id = e->>'m') as parts, c.id as ctr_id, ${nameCol("c")} as ctr,
            coalesce(cu.name, su.name) as party, coalesce(cu.phone, su.phone) as phone, u.full_name as by,
            (select sum(c.amount) from vouchers c where c.linked_id = v.id and c.status = 'posted')::text as linked_amt,
            (select p.id from vouchers p where p.id = v.linked_id) as link_to,
@@ -94,7 +99,7 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
     where v.kind in (${sql.join(kinds.map((k) => sql`${k}`), sql`, `)})
       and v.doc_date between ${from} and ${to}
       ${showVoid ? sql`` : sql`and v.status = 'posted'`}
-      ${accF ? sql`and v.account_id = ${accF}` : sql``}
+      ${accF ? sql`and (v.account_id = ${accF} or coalesce(to_jsonb(v)->'pay_split', '[]') @> jsonb_build_array(jsonb_build_object('m', ${"acc:" + accF}::text)))` : sql``}
       ${ctrF ? sql`and v.counter_account_id = ${ctrF}` : sql``}
       ${grp ? sql`and cu.price_tier = ${grp}` : sql``}
       and ${qCond}
@@ -108,7 +113,9 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
 
   // ভাগ করে মোট (কোথায় জমা / কোন খাত / কোন ধরন)
   const groups = new Map<string, { label: string; sum: number; n: number; href: Record<string, string> }>();
-  for (const r of posted) {
+  for (const r0 of posted) {
+    // হিসাব ধরে ভাগ করলে: কয়েক হিসাব থেকে দেওয়া ভাউচারের প্রতিটা ভাগ তার নিজের হিসাবে
+    for (const r of sec.groupBy === "account" && r0.parts?.length ? r0.parts.map((p) => ({ ...r0, acc_id: p.id, acc: p.n, amt: Number(p.a) })) : [r0]) {
     const key =
       sec.groupBy === "account" ? `a${r.acc_id}` : sec.groupBy === "counter" ? `c${r.ctr_id}` : sec.groupBy === "party" ? `p${r.party_type}${r.party_id}` : `k${r.kind}`;
     const label =
@@ -131,6 +138,7 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
     g.sum += r.amt;
     g.n++;
     groups.set(key, g);
+    }
   }
   const groupList = [...groups.values()].sort((a, b) => b.sum - a.sum);
 
@@ -378,7 +386,19 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
                   {hasCounter && <td>{r.ctr ?? <span className="text-gray-300">—</span>}</td>}
                   {hasAccount && (
                     <td className="whitespace-nowrap">
-                      {r.acc ? <span className="rounded-md bg-gray-100 px-2 py-0.5 text-[13px]">{r.acc}</span> : <span className="text-gray-300">—</span>}
+                      {r.parts?.length ? (
+                        <span className="flex flex-wrap gap-1">
+                          {r.parts.map((p) => (
+                            <span key={p.id} className="rounded-md bg-gray-100 px-2 py-0.5 text-[13px] whitespace-nowrap">
+                              {p.n} {Number(p.a).toLocaleString("en-IN")}
+                            </span>
+                          ))}
+                        </span>
+                      ) : r.acc ? (
+                        <span className="rounded-md bg-gray-100 px-2 py-0.5 text-[13px]">{r.acc}</span>
+                      ) : (
+                        <span className="text-gray-300">—</span>
+                      )}
                     </td>
                   )}
                   <td className="max-w-[320px]">

@@ -1,4 +1,6 @@
 import { payMethods } from "@/lib/pay-methods";
+import { readSplit } from "@/lib/pay-split";
+import { loadSplit, splitReady } from "@/lib/pay-split-server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
@@ -50,6 +52,7 @@ export default async function EditPurchase({ params }: { params: Promise<{ id: s
         {bn ? "ক্রয় পরিবর্তন" : "Modify purchase"} — <Link href={`/purchases/${id}`} className="text-brand hover:underline">{no}</Link>
       </h1>
       <DocEditor methods={await payMethods(lang)}
+        canSplit={await splitReady()}
         mode="purchase"
         lang={lang}
         action={updatePurchase.bind(null, id)}
@@ -64,6 +67,7 @@ export default async function EditPurchase({ params }: { params: Promise<{ id: s
           serviceCharge: String(Number(p.serviceCharge)),
           paid: String(Number(p.paid)),
           paymentMethod: p.paymentMethod,
+          paySplit: readSplit(await loadSplit("purchases", id)),
           note: p.note ?? "",
           lines: lines.map((l) => {
             const it = info.get(l.itemId);

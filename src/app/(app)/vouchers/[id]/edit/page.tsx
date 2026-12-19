@@ -7,6 +7,8 @@ import { acctLabel, cashAccounts, counterAccounts, isVoucherKind, partyOptionsWi
 import { getT, tr } from "@/lib/i18n";
 import { updateVoucher } from "../../actions";
 import { VoucherForm } from "../../VoucherForm";
+import { readSplit } from "@/lib/pay-split";
+import { loadSplit, splitReady } from "@/lib/pay-split-server";
 
 export const metadata = { title: "Edit voucher" };
 
@@ -63,6 +65,8 @@ export default async function EditVoucher({ params }: { params: Promise<{ id: st
         initialCommission={lc ? String(Number(lc.amount)) : ""}
         initialAdjustKind={lc?.kind}
         noAccount={meta.noAccount}
+        canSplit={await splitReady()}
+        initialSplit={readSplit(await loadSplit("vouchers", id))?.map((x) => ({ id: Number(x.m.slice(4)), a: x.a }))}
         submitLabel={bn ? "পরিবর্তন সেভ করুন" : "Save changes"}
         labels={{
           account: tr(meta.accountLabel, lang),

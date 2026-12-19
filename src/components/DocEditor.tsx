@@ -11,6 +11,7 @@ import { DRAFT_SOURCES } from "@/lib/draft-sources";
 import { EMPTY_SHIP, type ShipInfo } from "@/lib/shipping";
 import { ShipToggle } from "@/components/ShipFields";
 import { defaultPayMethods, pickable, type PayMethod } from "@/lib/pay-methods";
+import { MAX_PARTS, splitSum, type SplitPart } from "@/lib/pay-split";
 
 export type DocMode = "sale" | "purchase" | "transfer" | "adjust";
 export type ActionState = { error?: string } | null;
@@ -58,6 +59,8 @@ export type EditorInitial = {
   serviceCharge?: string;
   paid?: string;
   paymentMethod?: string;
+  /** একাধিক মাধ্যম (নগদ ১০ + বিকাশ ৫) */
+  paySplit?: SplitPart[] | null;
   note?: string;
   adjustKind?: "opening" | "adjust";
   /** বিক্রয়: পুরো ভাউচারের প্রাইস লিস্ট */
@@ -114,6 +117,7 @@ export function DocEditor({
   saveDraft,
   draftId,
   reqIds,
+  canSplit = false,
 }: {
   mode: DocMode;
   lang: "bn" | "en";
@@ -128,6 +132,8 @@ export function DocEditor({
   draftId?: number | null;
   /** ক্রয়ের চাহিদা তালিকা থেকে এলে সেই সারিগুলোর id (ক্রয় হলে "কেনা হয়েছে" হবে) */
   reqIds?: number[];
+  /** একাধিক মাধ্যমে টাকা (split-pay.sql চালানো থাকলে) */
+  canSplit?: boolean;
 }) {
   const t = L[lang];
   const [state, formAction, pending] = useActionState(action, null);
@@ -145,6 +151,23 @@ export function DocEditor({
   // বিক্রয়: ডিফল্ট বাকি (পরিশোধ ০); ক্রয়: আগের মতো পুরো পরিশোধ ধরে নেওয়া
   const [paidTouched, setPaidTouched] = useState(mode === "sale" || mode === "purchase" || Boolean(initial.paid && initial.lines.length));
   const [method, setMethod] = useState(initial.paymentMethod ?? "cash");
+  // একাধিক মাধ্যম: থাকলে পরিশোধ = ভাগের যোগফল, মাধ্যম = সবচেয়ে বড় ভাগ
+  const [split, setSplitRaw] = useState<SplitPart[] | null>(initial.paySplit && initial.paySplit.length >= 2 ? initial.paySplit : null);
+  const setSplit = (l: SplitPart[] | null) => {
+    if (l && l.length < 2) {
+      if (l[0]) {
+        setMethod(l[0].m);
+        setPaid(l[0].a || "0");
+      }
+      l = null;
+    }
+    setSplitRaw(l);
+    if (l) {
+      setPaid(String(splitSum(l)));
+      setPaidTouched(true);
+      setMethod([...l].sort((a, b) => n(b.a) - n(a.a))[0].m);
+    }
+  };
   const [note, setNote] = useState(initial.note ?? "");
   const [ship, setShip] = useState<ShipInfo>(initial.ship ?? EMPTY_SHIP);
   const [adjustKind, setAdjustKind] = useState<"opening" | "adjust">(initial.adjustKind ?? "adjust");
@@ -305,6 +328,7 @@ export function DocEditor({
     serviceCharge: hasMoney ? charge : "0",
     paid,
     paymentMethod: method,
+    paySplit: split,
     note,
     adjustKind,
     lines: lines.map((l) => ({ itemId: l.itemId, qty: l.qty, price: l.price, discount: l.discount, priceTier: l.tier || null, remarks: l.remarks ?? "", barcode: l.barcode ?? null })),
@@ -372,6 +396,7 @@ export function DocEditor({
           serviceCharge: charge,
           paid,
           paymentMethod: method,
+          paySplit: split,
           note,
           priceTier: docTier,
           total: grand,
@@ -821,29 +846,23 @@ export function DocEditor({
           )}
           {roundOff > 0 && <Row label={lang === "bn" ? "ভাংতি ছাড় (−)" : "Rounding (−)"} value={"− " + fmt(roundOff)} />}
           <Row label={t.grand} value={fmt(grand)} strong />
-          <div className="flex items-center justify-between gap-4">
-            <span>{t.method}</span>
-            <select id="pay-method" value={method} onChange={(e) => setMethod(e.target.value)} className="input w-36">
-              {pickable(methods ?? defaultPayMethods(lang), method).map((m) => (
-                <option key={m.v} value={m.v}>{m.label}</option>
-              ))}
-            </select>
-          </div>
-          <div className="flex items-center justify-between gap-4">
-            <span>{t.paid}</span>
-            <div className="flex gap-1">
-              <button type="button" onClick={() => { setPaid(grand.toFixed(2)); setPaidTouched(false); }} className="btn-outline px-2 text-xs">
-                {t.fullPaid}
-              </button>
-              <input
-                value={paid}
-                id="pay-paid"
-                onChange={(e) => { setPaid(e.target.value); setPaidTouched(true); }}
-                inputMode="decimal"
-                className="input w-36 text-right tabular-nums"
-              />
-            </div>
-          </div>
+          <PayBox
+            lang={lang}
+            t={t}
+            methods={pickable(methods ?? defaultPayMethods(lang), method)}
+            all={methods ?? defaultPayMethods(lang)}
+            method={method}
+            setMethod={setMethod}
+            paid={paid}
+            setPaid={(v, touched) => {
+              setPaid(v);
+              setPaidTouched(touched);
+            }}
+            grand={grand}
+            split={split}
+            setSplit={setSplit}
+            canSplit={canSplit}
+          />
           {due >= 0 ? (
             <Row label={t.due} value={fmt(due)} className={due > 0 ? "text-red-600" : "text-green-700"} />
           ) : (
@@ -863,6 +882,109 @@ export function DocEditor({
     )}
     </div>
     </form>
+  );
+}
+
+/** পরিশোধ: এক মাধ্যম, বা "+ আরেক মাধ্যম" চাপলে কয়েকটা (নগদ ১০ + বিকাশ ৫) */
+function PayBox({ lang, t, methods, all, method, setMethod, paid, setPaid, grand, split, setSplit, canSplit }: {
+  lang: "bn" | "en";
+  t: (typeof L)["bn"];
+  methods: PayMethod[];
+  all: PayMethod[];
+  method: string;
+  setMethod: (v: string) => void;
+  paid: string;
+  setPaid: (v: string, touched: boolean) => void;
+  grand: number;
+  split: SplitPart[] | null;
+  setSplit: (l: SplitPart[] | null) => void;
+  canSplit: boolean;
+}) {
+  const bn = lang === "bn";
+  const active = all.filter((m) => m.active && m.v !== "card");
+  const free = (used: string[]) => active.find((m) => !used.includes(m.v))?.v;
+  const left = (l: SplitPart[]) => Math.max(0, Math.round((grand - splitSum(l)) * 100) / 100);
+  const add = () => {
+    const base = split ?? [{ m: method, a: n(paid) > 0 ? String(n(paid)) : String(grand) }];
+    const m = free(base.map((x) => x.m));
+    if (!m || base.length >= MAX_PARTS) return;
+    setSplit([...base, { m, a: String(left(base)) }]);
+    setTimeout(() => (document.getElementById(`pay-split-${base.length}`) as HTMLInputElement | null)?.select(), 0);
+  };
+  const more = canSplit && active.length > 1 && (!split || split.length < Math.min(MAX_PARTS, active.length));
+  const addBtn = more && (
+    <button type="button" onClick={add} className="text-sm font-medium text-brand hover:underline">
+      + {bn ? "আরেক মাধ্যম" : "Another method"}
+    </button>
+  );
+  if (!split)
+    return (
+      <>
+        <div className="flex items-center justify-between gap-4">
+          <span>{t.method}</span>
+          <select id="pay-method" value={method} onChange={(e) => setMethod(e.target.value)} className="input w-36">
+            {methods.map((m) => (
+              <option key={m.v} value={m.v}>{m.label}</option>
+            ))}
+          </select>
+        </div>
+        <div className="flex items-center justify-between gap-4">
+          <span>{t.paid}</span>
+          <div className="flex gap-1">
+            <button type="button" onClick={() => setPaid(grand.toFixed(2), false)} className="btn-outline px-2 text-xs">
+              {t.fullPaid}
+            </button>
+            <input value={paid} id="pay-paid" onChange={(e) => setPaid(e.target.value, true)} inputMode="decimal" className="input w-36 text-right tabular-nums" />
+          </div>
+        </div>
+        {addBtn && <div className="text-right">{addBtn}</div>}
+      </>
+    );
+  const opts = (cur: string) => all.filter((m) => (m.active && m.v !== "card" && !split.some((x) => x.m === m.v && x.m !== cur)) || m.v === cur);
+  return (
+    <div className="space-y-1.5 rounded-lg border border-blue-200 bg-blue-50/60 p-2" role="group" aria-label={bn ? "পরিশোধের মাধ্যম" : "Payment methods"}>
+      <div className="flex items-center justify-between text-xs font-medium text-gray-700">
+        <span>{t.method}</span>
+        <span>{t.paid}</span>
+      </div>
+      {split.map((x, i) => (
+        <div key={i} className="flex items-center gap-1.5" data-split={i}>
+          <select
+            id={i === 0 ? "pay-method" : undefined}
+            value={x.m}
+            onChange={(e) => setSplit(split.map((y, k) => (k === i ? { ...y, m: e.target.value } : y)))}
+            className="input min-w-0 flex-1 px-2"
+            aria-label={`${t.method} ${i + 1}`}
+          >
+            {opts(x.m).map((m) => (
+              <option key={m.v} value={m.v}>{m.label}</option>
+            ))}
+          </select>
+          <input
+            id={i === 0 ? "pay-paid" : `pay-split-${i}`}
+            value={x.a}
+            onChange={(e) => setSplit(split.map((y, k) => (k === i ? { ...y, a: e.target.value } : y)))}
+            inputMode="decimal"
+            className="input w-28 text-right tabular-nums"
+            aria-label={`${all.find((m) => m.v === x.m)?.label ?? x.m} ${t.paid}`}
+          />
+          <button type="button" onClick={() => setSplit(split.filter((_, k) => k !== i))} title={bn ? "বাদ দিন" : "Remove"} aria-label={bn ? "এই মাধ্যম বাদ দিন" : "Remove this method"} className="grid h-9 w-7 shrink-0 place-items-center rounded text-lg text-gray-500 hover:bg-red-50 hover:text-red-700">
+            ×
+          </button>
+        </div>
+      ))}
+      <div className="flex items-center justify-between gap-2 pt-1">
+        {addBtn || <span />}
+        <span className="font-semibold tabular-nums">
+          {bn ? "মোট পরিশোধ" : "Total paid"} {fmt(splitSum(split))}
+        </span>
+      </div>
+      {left(split) > 0 && splitSum(split) > 0 && (
+        <button type="button" onClick={() => setSplit(split.map((y, k) => (k === split.length - 1 ? { ...y, a: String(Math.round((n(y.a) + left(split)) * 100) / 100) } : y)))} className="text-xs text-brand hover:underline">
+          {bn ? `বাকি ${fmt(left(split))} শেষ মাধ্যমে যোগ করুন` : `Add remaining ${fmt(left(split))} to the last`}
+        </button>
+      )}
+    </div>
   );
 }
 

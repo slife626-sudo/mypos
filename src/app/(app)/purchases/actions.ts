@@ -14,6 +14,7 @@ import { canUseWarehouse, nextIds } from "@/lib/docs";
 import { docMsg, parseDocPayload, type ParsedDoc } from "@/lib/doc-input";
 import { asBatch, parseReturnPayload, partyExists, returnedSoFar } from "@/lib/doc-actions";
 import { getT } from "@/lib/i18n";
+import { splitOps } from "@/lib/pay-split-server";
 import { purchaseChargeLeft } from "@/lib/sale-return";
 import type { ActionState } from "@/components/DocEditor";
 
@@ -53,6 +54,7 @@ export async function createPurchase(_prev: ActionState, fd: FormData): Promise<
         createdBy: user.id,
       }),
       ...purchaseLineOps(id, d, stock),
+      ...(await splitOps("purchases", id, d.paySplit)),
     ]),
   );
   // চাহিদা তালিকা থেকে এলে সেই সারিগুলো "কেনা হয়েছে"
@@ -105,6 +107,7 @@ export async function updatePurchase(id: number, _prev: ActionState, fd: FormDat
       db.delete(stockMovements).where(and(eq(stockMovements.refType, "purchase"), eq(stockMovements.refId, id))),
       db.delete(purchaseLines).where(eq(purchaseLines.purchaseId, id)),
       ...purchaseLineOps(id, d, stock),
+      ...(await splitOps("purchases", id, d.paySplit)),
     ]),
   );
   revalidatePath("/purchases");

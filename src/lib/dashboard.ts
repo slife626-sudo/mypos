@@ -3,6 +3,11 @@ import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { partyDues } from "./reports";
 
+/** বিক্রির টাকা মাধ্যম ধরে: একাধিক মাধ্যম (pay_split) থাকলে প্রতিটা ভাগ, না হলে পুরো পরিশোধ এক মাধ্যমে। SQL না চালানো থাকলেও চলে */
+const PARTS = sql`(select e->>'m' as m, (e->>'a')::numeric as a from jsonb_array_elements(
+    case when jsonb_typeof(to_jsonb(s)->'pay_split') = 'array' and jsonb_array_length(to_jsonb(s)->'pay_split') >= 2 then to_jsonb(s)->'pay_split'
+         else jsonb_build_array(jsonb_build_object('m', s.payment_method, 'a', s.paid)) end) e) x`;
+
 export type Range = "today" | "7d" | "30d" | "month";
 export const RANGES: Range[] = ["today", "7d", "30d", "month"];
 
@@ -179,8 +184,10 @@ export async function loadDashboard(opts: { range: Range; wh: number[]; allWh: {
 
   /* ── পেমেন্ট মাধ্যম ── */
   const payRes = await db.execute(sql`
-    select s.payment_method as m, coalesce(sum(s.paid), 0)::float as paid, coalesce(sum(s.total - s.paid), 0)::float as due
-    from sales s where ${salesWhere(P.from, P.to, wh, null)} group by 1`);
+    select x.m, coalesce(sum(x.a), 0)::float as paid, 0::float as due
+    from sales s cross join lateral ${PARTS} where ${salesWhere(P.from, P.to, wh, null)} group by 1
+    union all
+    select '', 0, coalesce(sum(s.total - s.paid), 0)::float from sales s where ${salesWhere(P.from, P.to, wh, null)}`);
   // মাধ্যমের নাম Account list থেকে (নতুন খাত যোগ করলে এখানেও আসে)
   const methods = await payMethods("bn");
   const PAY: Record<string, string> = Object.fromEntries(methods.map((m) => [m.v, m.label]));
@@ -196,7 +203,7 @@ export async function loadDashboard(opts: { range: Range; wh: number[]; allWh: {
   let cashToday: number | null = null;
   if (range === "today") {
     const c = await db.execute(sql`
-      select coalesce((select sum(s.paid) from sales s where ${salesWhere(P.from, P.to, wh, null)} and s.payment_method = 'cash'), 0)::float
+      select coalesce((select sum(x.a) from sales s cross join lateral ${PARTS} where ${salesWhere(P.from, P.to, wh, null)} and x.m = 'cash'), 0)::float
            - coalesce((select sum(r.refunded) from sale_returns r join sales s on s.id = r.sale_id
                        where r.doc_date = ${P.from} and r.warehouse_id in (${inList(wh)}) and s.payment_method = 'cash'), 0)::float as v`);
     cashToday = Number((c.rows[0] as { v: number }).v);

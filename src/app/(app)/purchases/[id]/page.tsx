@@ -1,5 +1,8 @@
 import { purchaseShare } from "@/lib/share";
 import Link from "next/link";
+import { payMethods } from "@/lib/pay-methods";
+import { readSplit } from "@/lib/pay-split";
+import { loadSplit } from "@/lib/pay-split-server";
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -43,6 +46,7 @@ export default async function PurchaseView({
 
   const [info, share, bdesc] = await Promise.all([itemInfo(lines.map((l) => l.itemId)), purchaseShare(id, lang), barcodeDescs(lines)]);
   const due = Number(p.total) - Number(p.paid);
+  const [split, methods] = await Promise.all([loadSplit("purchases", id).then(readSplit), payMethods(lang)]);
   const ok = { saved: bn ? "সেভ হয়েছে" : "Saved", returned: bn ? "ফেরত সেভ হয়েছে" : "Return saved" }[sp.ok ?? ""];
 
   return (
@@ -93,6 +97,9 @@ export default async function PurchaseView({
           {Number(p.serviceCharge) > 0 && <Line label={bn ? "ডেলিভারি/সার্ভিস চার্জ" : "Delivery/service charge"} value={"+ " + money(p.serviceCharge, lang)} />}
           <Line label={bn ? "সর্বমোট" : "Total"} value={money(p.total, lang)} strong />
           <Line label={bn ? "পরিশোধ" : "Paid"} value={money(p.paid, lang)} />
+          {split?.map((x) => (
+            <Line key={x.m} label={`  · ${methods.find((m) => m.v === x.m)?.label ?? x.m}`} value={money(x.a, lang)} />
+          ))}
           {due > 0 && <Line label={bn ? "বাকি (পাওনা)" : "Due"} value={money(due, lang)} red />}
         </div>
         {p.note && <p className="text-sm text-gray-600">{p.note}</p>}

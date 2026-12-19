@@ -28,6 +28,8 @@ export function VoucherForm({
   submitLabel,
   initialCommission,
   initialAdjustKind,
+  canSplit = false,
+  initialSplit,
 }: {
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
   kind: string;
@@ -50,12 +52,38 @@ export function VoucherForm({
   initialCommission?: string;
   /** আদায়: collect_discount | writeoff */
   initialAdjustKind?: string;
+  /** একাধিক নগদ/ব্যাংক হিসাব থেকে (split-pay.sql চালানো থাকলে) */
+  canSplit?: boolean;
+  initialSplit?: { id: number; a: string }[] | null;
 }) {
   const bn = lang === "bn";
   const [state, formAction, pending] = useActionState(action, null);
   const [partyId, setPartyId] = useState<number | "">(initialPartyId ?? "");
   const [filter, setFilter] = useState("");
-  const [amount, setAmount] = useState(initialAmount ?? "");
+  const [amount, setAmountRaw] = useState(initialAmount ?? "");
+  // টাকা কোন হিসাব থেকে: একটা, অথবা কয়েকটা ভাগে (নগদ ১০ + বিকাশ ৫)
+  const [acc, setAcc] = useState<number>(initialAccountId ?? accounts[0]?.id ?? 0);
+  const [split, setSplitRaw] = useState<{ id: number; a: string }[] | null>(initialSplit && initialSplit.length >= 2 ? initialSplit : null);
+  const sum = (l: { a: string }[]) => Math.round(l.reduce((s, x) => s + (Number(x.a) || 0), 0) * 100) / 100;
+  const setSplit = (l: { id: number; a: string }[] | null) => {
+    if (l && l.length < 2) {
+      if (l[0]) {
+        setAcc(l[0].id);
+        setAmountRaw(l[0].a);
+      }
+      l = null;
+    }
+    setSplitRaw(l);
+    if (l) setAmountRaw(String(sum(l)));
+  };
+  // "পুরোটা" চাপলে: ভাগ থাকলে শেষ ভাগে বাকিটা বসে
+  const setAmount = (v: string) => {
+    if (!split) return setAmountRaw(v);
+    const rest = sum(split.slice(0, -1));
+    setSplit(split.map((x, k) => (k === split.length - 1 ? { ...x, a: String(Math.max(0, Math.round((Number(v) - rest) * 100) / 100)) } : x)));
+  };
+  const splitOk = canSplit && !noAccount && kind !== "transfer" && accounts.length > 1;
+  const main = split ? [...split].sort((a, b) => (Number(b.a) || 0) - (Number(a.a) || 0))[0].id : acc;
   // পরিশোধ: সাপ্লায়ারের কমিশন; আদায়: ছাড় / মাফ (রাইট-অফ)
   const withComm = kind === "payment" || kind === "receive";
   const isRecv = kind === "receive";
@@ -120,7 +148,16 @@ export function VoucherForm({
         </div>
         <div>
           <label className="label">{withComm ? (bn ? "পরিশোধ (নগদ/ব্যাংক)" : "Paid (cash/bank)") : bn ? "টাকার পরিমাণ" : "Amount"}</label>
-          <input name="amount" value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" required className="input text-right text-lg font-semibold tabular-nums" />
+          <input
+            name="amount"
+            value={amount}
+            onChange={(e) => setAmountRaw(e.target.value)}
+            readOnly={Boolean(split)}
+            title={split ? (bn ? "নিচের হিসাবগুলোর যোগফল" : "Sum of the accounts below") : undefined}
+            inputMode="decimal"
+            required
+            className={`input text-right text-lg font-semibold tabular-nums ${split ? "bg-gray-50" : ""}`}
+          />
         </div>
         {withComm && (
           <div>
@@ -248,11 +285,62 @@ export function VoucherForm({
         {!noAccount && (
           <div>
             <label className="label">{labels.account}</label>
-            <select name="accountId" required className="input" defaultValue={initialAccountId ?? undefined}>
-              {accounts.map((a) => (
-                <option key={a.id} value={a.id}>{a.label}</option>
-              ))}
-            </select>
+            {split ? (
+              <>
+                <input type="hidden" name="accountId" value={main} />
+                <input type="hidden" name="paySplit" value={JSON.stringify(split.map((x) => ({ m: `acc:${x.id}`, a: x.a })))} />
+                <div className="space-y-1.5 rounded-lg border border-blue-200 bg-blue-50/60 p-2" role="group" aria-label={labels.account}>
+                  {split.map((x, i) => (
+                    <div key={i} className="flex items-center gap-1.5" data-split={i}>
+                      <select
+                        value={x.id}
+                        onChange={(e) => setSplit(split.map((y, k) => (k === i ? { ...y, id: Number(e.target.value) } : y)))}
+                        className="input min-w-0 flex-1 px-2"
+                        aria-label={`${labels.account} ${i + 1}`}
+                      >
+                        {accounts
+                          .filter((a) => a.id === x.id || !split.some((y) => y.id === a.id))
+                          .map((a) => (
+                            <option key={a.id} value={a.id}>{a.label}</option>
+                          ))}
+                      </select>
+                      <input
+                        id={`v-split-${i}`}
+                        value={x.a}
+                        onChange={(e) => setSplit(split.map((y, k) => (k === i ? { ...y, a: e.target.value } : y)))}
+                        inputMode="decimal"
+                        className="input w-28 text-right tabular-nums"
+                        aria-label={`${accounts.find((a) => a.id === x.id)?.label ?? ""} ${bn ? "টাকা" : "amount"}`}
+                      />
+                      <button type="button" onClick={() => setSplit(split.filter((_, k) => k !== i))} title={bn ? "বাদ দিন" : "Remove"} aria-label={bn ? "এই হিসাব বাদ দিন" : "Remove this account"} className="grid h-9 w-7 shrink-0 place-items-center rounded text-lg text-gray-500 hover:bg-red-50 hover:text-red-700">
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <select name="accountId" required className="input" value={acc} onChange={(e) => setAcc(Number(e.target.value))}>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>{a.label}</option>
+                ))}
+              </select>
+            )}
+            {splitOk && (!split || split.length < Math.min(6, accounts.length)) && (
+              <button
+                type="button"
+                onClick={() => {
+                  const base = split ?? [{ id: acc, a: amount }];
+                  const next = accounts.find((a) => !base.some((y) => y.id === a.id));
+                  if (!next) return;
+                  setSplit([...base, { id: next.id, a: "" }]);
+                  setTimeout(() => (document.getElementById(`v-split-${base.length}`) as HTMLInputElement | null)?.focus(), 0);
+                }}
+                className="mt-1 text-sm font-medium text-brand hover:underline"
+              >
+                + {bn ? "আরেক হিসাব (যেমন নগদ + বিকাশ)" : "Another account"}
+              </button>
+            )}
           </div>
         )}
         {counters && (

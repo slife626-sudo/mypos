@@ -1,5 +1,7 @@
 import { CoLogo } from "@/components/print/CoLogo";
 import { payMethods } from "@/lib/pay-methods";
+import { readSplit, splitText } from "@/lib/pay-split";
+import { loadSplit } from "@/lib/pay-split-server";
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -87,7 +89,11 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
   const addr = row.warehouseAddress || row.companyAddress;
   const phone = row.companyPhone;
   const voided = s.status === "void";
-  const method = ((await payMethods(lang)).find((m) => m.v === s.paymentMethod)?.label ?? s.paymentMethod);
+  const pms = await payMethods(lang);
+  const mName = (v: string) => pms.find((m) => m.v === v)?.label ?? v;
+  // একাধিক মাধ্যম হলে: "নগদ ক্যাশ ৳10 + বিকাশ ৳5"
+  const paySp = readSplit(await loadSplit("sales", s.id));
+  const method = paySp ? splitText(paySp, mName, (a) => `৳${a.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`) : mName(s.paymentMethod);
   const customer = row.customer ?? (bn ? "নগদ কাস্টমার" : "Walk-in customer");
 
   const css = `

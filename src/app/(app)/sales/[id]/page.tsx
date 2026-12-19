@@ -1,6 +1,8 @@
 import { payMethods } from "@/lib/pay-methods";
 import { saleShare } from "@/lib/share";
 import Link from "next/link";
+import { readSplit } from "@/lib/pay-split";
+import { loadSplit } from "@/lib/pay-split-server";
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -58,6 +60,7 @@ export default async function SaleView({
   const [info, share, methods, bdesc] = await Promise.all([itemInfo(lines.map((l) => l.itemId)), saleShare(id, lang), payMethods(lang), barcodeDescs(lines)]);
   const voided = s.status === "void";
   const editable = !voided && returns.length === 0;
+  const split = readSplit(await loadSplit("sales", id));
   const due = Number(s.total) - Number(s.paid);
   const retTotal = returns.reduce((a, r) => a + Number(r.total), 0);
 
@@ -144,7 +147,16 @@ export default async function SaleView({
           {Number(s.serviceCharge) > 0 && <Line label={bn ? "সার্ভিস চার্জ" : "Service charge"} value={"+ " + money(s.serviceCharge, lang)} />}
           {Number(s.roundOff) > 0 && <Line label={bn ? "ভাংতি ছাড়" : "Rounding"} value={"− " + money(s.roundOff, lang)} />}
           <Line label={bn ? "সর্বমোট" : "Total"} value={money(s.total, lang)} strong />
-          <Line label={`${bn ? "পরিশোধ" : "Paid"} (${(methods.find((m) => m.v === s.paymentMethod)?.label ?? s.paymentMethod)})`} value={money(s.paid, lang)} />
+          {split ? (
+            <>
+              <Line label={bn ? "পরিশোধ" : "Paid"} value={money(s.paid, lang)} />
+              {split.map((x) => (
+                <Line key={x.m} label={`  · ${methods.find((m) => m.v === x.m)?.label ?? x.m}`} value={money(x.a, lang)} />
+              ))}
+            </>
+          ) : (
+            <Line label={`${bn ? "পরিশোধ" : "Paid"} (${(methods.find((m) => m.v === s.paymentMethod)?.label ?? s.paymentMethod)})`} value={money(s.paid, lang)} />
+          )}
           {due > 0 && <Line label={bn ? "বাকি" : "Due"} value={money(due, lang)} red />}
           {retTotal > 0 && <Line label={bn ? "ফেরত (মোট)" : "Returned (total)"} value={"− " + money(retTotal, lang)} />}
         </div>

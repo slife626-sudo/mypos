@@ -10,6 +10,7 @@ import { sectionByKey, type SectionKey } from "@/lib/voucher-sections";
 import { createVoucher } from "./actions";
 import { SectionHead } from "./SectionHead";
 import { VoucherForm } from "./VoucherForm";
+import { splitReady } from "@/lib/pay-split-server";
 
 /** অংশের "নতুন যোগ করুন" পেইজ (একাধিক ধরন থাকলে ভেতরে ধরন বাছাই) */
 export async function SectionNew({ secKey, searchParams }: { secKey: SectionKey; searchParams: Promise<{ kind?: string; party?: string; due?: string; amount?: string; ctr?: string }> }) {
@@ -63,6 +64,7 @@ export async function SectionNew({ secKey, searchParams }: { secKey: SectionKey;
         installmentDueId={due?.id}
         initialAmount={due && /^\d+(\.\d+)?$/.test(sp.amount ?? "") ? sp.amount : undefined}
         noAccount={meta.noAccount}
+        canSplit={await splitReady()}
         labels={{
           account: tr(meta.accountLabel, lang),
           counter: meta.counterLabel ? tr(meta.counterLabel, lang) : undefined,

@@ -1,4 +1,5 @@
 import { payMethods } from "@/lib/pay-methods";
+import { splitReady } from "@/lib/pay-split-server";
 import Link from "next/link";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -103,6 +104,7 @@ export default async function NewPurchase({ searchParams }: { searchParams: Prom
         </p>
       )}
       <DocEditor methods={await payMethods(lang)}
+        canSplit={await splitReady()}
         mode="purchase"
         lang={lang}
         action={createPurchase}

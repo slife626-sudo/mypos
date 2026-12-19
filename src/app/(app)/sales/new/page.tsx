@@ -1,4 +1,6 @@
 import { payMethods } from "@/lib/pay-methods";
+import { readSplit } from "@/lib/pay-split";
+import { splitReady } from "@/lib/pay-split-server";
 import { normShip } from "@/lib/shipping";
 import Link from "next/link";
 import { eq, sql } from "drizzle-orm";
@@ -46,6 +48,7 @@ export default async function NewSale({ searchParams }: { searchParams: Promise<
         serviceCharge: x.serviceCharge ?? "0",
         paid: x.paid ?? "0",
         paymentMethod: x.paymentMethod ?? "cash",
+        paySplit: readSplit((x as { paySplit?: unknown }).paySplit),
         note: x.note ?? "",
         priceTier: x.priceTier ?? "",
         ship: normShip((x as { ship?: unknown }).ship),
@@ -67,6 +70,7 @@ export default async function NewSale({ searchParams }: { searchParams: Promise<
       </div>
       {draftNote && <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">{draftNote}</p>}
       <DocEditor methods={await payMethods(lang)}
+        canSplit={await splitReady()}
         key={draftId ?? "new"}
         mode="sale"
         lang={lang}
