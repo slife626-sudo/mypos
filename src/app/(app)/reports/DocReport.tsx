@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SuggestInput } from "@/components/SuggestInput";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { prettyQty } from "@/lib/amount";
@@ -16,6 +17,8 @@ export type ReportSP = {
   item_id?: string;
   party_id?: string;
   user?: string;
+  /** ফেরত কোন তারিখ ধরে: "sale" = বিক্রি/ক্রয়ের তারিখে (ওই সময়ে কিনে কত রেখেছেন), না হলে ফেরতের তারিখে */
+  ret?: string;
 };
 type Mode = "item" | "party" | "publisher" | "user" | "day" | "detail";
 type Kind = "sale" | "purchase";
@@ -36,6 +39,7 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
   const userQ = (sp.user ?? "").trim().slice(0, 100);
   const itemId = Number(sp.item_id) || 0;
   const partyId = sp.party_id === "0" ? 0 : Number(sp.party_id) || null;
+  const bySale = sp.ret === "sale";
   const lk = (s: string) => `%${s.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
 
   // লাইনভিত্তিক: ক্রয়/বিক্রয় (+) আর ফেরত (−)
@@ -44,27 +48,28 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
     with x as (
       select s.doc_date, s.id as doc_id, s.legacy_no, false as ret, s.customer_id as party_id, s.created_by as uid, sl.item_id, sl.qty,
              case when s.subtotal > 0 then sl.line_total * s.total / s.subtotal else 0 end as amount,
-             sl.qty * sl.unit_cost as cost
+             sl.qty * sl.unit_cost as cost, null::date as rd
       from sale_lines sl join sales s on s.id = sl.sale_id
       where s.status = 'posted' and s.doc_date between ${from} and ${to}
       union all
-      select r.doc_date, s.id, s.legacy_no, true, s.customer_id, s.created_by, rl.item_id, -rl.qty, -rl.amount, -rl.qty * sl.unit_cost
+      select ${bySale ? sql`s.doc_date` : sql`r.doc_date`}, s.id, s.legacy_no, true, s.customer_id, s.created_by, rl.item_id, -rl.qty, -rl.amount, -rl.qty * sl.unit_cost, r.doc_date
       from sale_return_lines rl join sale_returns r on r.id = rl.return_id
       join sale_lines sl on sl.id = rl.sale_line_id join sales s on s.id = r.sale_id
-      where r.doc_date between ${from} and ${to}
+      -- বিক্রির তারিখ ধরলে: ওই সময়ের বিক্রির ফেরত, যখনই হোক (বাতিল বিলের ফেরত বাদ)
+      where ${bySale ? sql`s.status = 'posted' and s.doc_date between ${from} and ${to}` : sql`r.doc_date between ${from} and ${to}`}
     )`
     : sql`
     with x as (
       select p.doc_date, p.id as doc_id, p.legacy_no, false as ret, p.supplier_id as party_id, p.created_by as uid, pl.item_id, pl.qty,
              case when p.subtotal > 0 then pl.line_total * (p.subtotal - p.discount) / p.subtotal else 0 end as amount,
-             0::numeric as cost
+             0::numeric as cost, null::date as rd
       from purchase_lines pl join purchases p on p.id = pl.purchase_id
       where p.status = 'posted' and p.doc_date between ${from} and ${to}
       union all
-      select r.doc_date, p.id, p.legacy_no, true, p.supplier_id, p.created_by, rl.item_id, -rl.qty, -rl.amount, 0
+      select ${bySale ? sql`p.doc_date` : sql`r.doc_date`}, p.id, p.legacy_no, true, p.supplier_id, p.created_by, rl.item_id, -rl.qty, -rl.amount, 0, r.doc_date
       from purchase_return_lines rl join purchase_returns r on r.id = rl.return_id
       join purchases p on p.id = r.purchase_id
-      where r.doc_date between ${from} and ${to}
+      where ${bySale ? sql`p.status = 'posted' and p.doc_date between ${from} and ${to}` : sql`r.doc_date between ${from} and ${to}`}
     )`;
   const PT = sql.raw(S ? "customers" : "suppliers");
 
@@ -97,21 +102,20 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
     q = sql`${base} select coalesce(u.id, 0) as key, coalesce(u.username, '') as code, coalesce(nullif(u.full_name, ''), u.username, '—') as label, null as sub, ${agg} ${from_} group by u.id order by amount desc`;
   else if (mode === "day") q = sql`${base} select x.doc_date::text as key, '' as code, x.doc_date::text as label, null as sub, ${agg} ${from_} group by x.doc_date order by x.doc_date`;
   else
-    q = sql`${base} select x.doc_date::text as d, x.doc_id, x.legacy_no, x.ret, coalesce(pt.name, ${walk}) as party, pt.id as pid, i.id as iid, i.name as item,
+    q = sql`${base} select x.doc_date::text as d, x.rd::text as rd, x.doc_id, x.legacy_no, x.ret, coalesce(pt.name, ${walk}) as party, pt.id as pid, i.id as iid, i.name as item,
                   coalesce(pb.name_bn, pb.name) as pub, coalesce(nullif(u.full_name, ''), u.username) as uname, sum(x.qty)::float as qty, sum(x.amount)::float as amount, sum(x.cost)::float as cost
-           ${from_} group by x.doc_date, x.doc_id, x.legacy_no, x.ret, pt.id, i.id, pb.id, u.id order by x.doc_date, x.doc_id limit 2000`;
+           ${from_} group by x.doc_date, x.rd, x.doc_id, x.legacy_no, x.ret, pt.id, i.id, pb.id, u.id order by x.doc_date, x.doc_id, x.ret, x.rd limit 2000`;
 
-  const [res, pubs, usersR] = await Promise.all([
+  // বাছা বই/পার্টির নাম (সাজেস্টের ঘরে দেখানোর জন্য)
+  const [res, itemName, partyName] = await Promise.all([
     db.execute(q),
-    db.execute(sql`select id, coalesce(name_bn, name) as name from publications where active order by 2`),
-    db.execute(sql`select id, coalesce(nullif(full_name, ''), username) as name from users order by active desc, 2`),
+    itemId ? db.execute(sql`select coalesce(nullif(name_bn, ''), name) as n from items where id = ${itemId}`).then((r) => (r.rows[0] as { n: string } | undefined)?.n ?? "") : Promise.resolve(""),
+    partyId ? db.execute(sql`select name as n from ${PT} where id = ${partyId}`).then((r) => (r.rows[0] as { n: string } | undefined)?.n ?? "") : Promise.resolve(""),
   ]);
   type G = { key: string | number; code: string; label: string; sub: string | null; qty: number; amount: number; cost: number; n: number };
-  type D = { d: string; doc_id: number; legacy_no: string | null; ret: boolean; party: string; pid: number | null; iid: number; item: string; pub: string | null; uname: string | null; qty: number; amount: number; cost: number };
+  type D = { d: string; rd: string | null; doc_id: number; legacy_no: string | null; ret: boolean; party: string; pid: number | null; iid: number; item: string; pub: string | null; uname: string | null; qty: number; amount: number; cost: number };
   const rows = res.rows as (G & D)[];
   const T = rows.reduce((a, r) => ({ qty: a.qty + Number(r.qty), amount: a.amount + Number(r.amount), cost: a.cost + Number(r.cost) }), { qty: 0, amount: 0, cost: 0 });
-  const pubList = pubs.rows as { id: number; name: string }[];
-  const userList = usersR.rows as { id: number; name: string }[];
 
   const partyWord = S ? (bn ? "কাস্টমার" : "Customer") : bn ? "সাপ্লায়ার" : "Supplier";
   const MODES: [Mode, string][] = [
@@ -129,10 +133,11 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
     return `${base_}?${p}`;
   };
   const filterNote = [
-    itemId ? `${bn ? "বই" : "Item"} #${itemId}` : itemQ && `${bn ? "বই" : "Item"}: ${itemQ}`,
-    partyId !== null ? `${partyWord} #${partyId}` : partyQ && `${partyWord}: ${partyQ}`,
+    itemId ? `${bn ? "বই" : "Item"}: ${itemName || `#${itemId}`}` : itemQ && `${bn ? "বই" : "Item"}: ${itemQ}`,
+    partyId !== null ? `${partyWord}: ${partyId ? partyName || `#${partyId}` : walk}` : partyQ && `${partyWord}: ${partyQ}`,
     pubQ && `${bn ? "প্রকাশনী" : "Publisher"}: ${pubQ}`,
     userQ && `${bn ? "ইউজার" : "User"}: ${userQ}`,
+    bySale && (bn ? `ফেরত ${S ? "বিক্রির" : "ক্রয়ের"} তারিখে` : "returns by sale date"),
   ].filter(Boolean);
   const showProfit = S;
   const title = S ? (bn ? "বিক্রয় রিপোর্ট" : "Sales report") : bn ? "ক্রয় রিপোর্ট" : "Purchase report";
@@ -157,34 +162,29 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
           <input type="date" name="to" defaultValue={to} className="input" />
         </Field>
         <Field label={bn ? "বই (নাম / কোড / বারকোড)" : "Item (name / code / barcode)"}>
-          <input name="item" defaultValue={itemQ} className="input w-56" placeholder={bn ? "সব বই" : "All items"} />
+          <SuggestInput kind="item" name="item" idName="item_id" defaultText={itemId ? itemName : itemQ} defaultId={itemId || null} className="w-56" placeholder={bn ? "সব বই" : "All items"} />
         </Field>
         <Field label={bn ? `${partyWord} (নাম / মোবাইল)` : `${partyWord} (name / phone)`}>
-          <input name="party" defaultValue={partyQ} className="input w-48" placeholder={bn ? "সবাই" : "All"} />
+          <SuggestInput kind={S ? "customer" : "supplier"} name="party" idName="party_id" defaultText={partyId ? partyName : partyQ} defaultId={partyId || null} className="w-48" placeholder={bn ? "সবাই" : "All"} />
         </Field>
         <Field label={bn ? "প্রকাশনী" : "Publisher"}>
-          <input name="pub" list="rep-pub-list" defaultValue={pubQ} className="input w-48" placeholder={bn ? "সব প্রকাশনী" : "All publishers"} autoComplete="off" />
-          <datalist id="rep-pub-list">
-            {pubList.map((p) => (
-              <option key={p.id} value={p.name} />
-            ))}
-          </datalist>
+          <SuggestInput kind="pub" name="pub" defaultText={pubQ} className="w-48" placeholder={bn ? "সব প্রকাশনী" : "All publishers"} />
         </Field>
         <Field label={bn ? "ইউজার (কে এন্ট্রি দিয়েছে)" : "User (entered by)"}>
-          <input name="user" list="rep-user-list" defaultValue={userQ} className="input w-44" placeholder={bn ? "সব ইউজার" : "All users"} autoComplete="off" />
-          <datalist id="rep-user-list">
-            {userList.map((u) => (
-              <option key={u.id} value={u.name} />
-            ))}
-          </datalist>
+          <SuggestInput kind="user" name="user" defaultText={userQ} className="w-44" placeholder={bn ? "সব ইউজার" : "All users"} />
         </Field>
-        {itemId > 0 && <input type="hidden" name="item_id" value={itemId} />}
-        {partyId !== null && <input type="hidden" name="party_id" value={partyId} />}
+        <Field label={bn ? "ফেরত বাদ যাবে" : "Returns counted"}>
+          <select name="ret" defaultValue={bySale ? "sale" : ""} className="input w-56">
+            <option value="">{bn ? "ফেরতের তারিখে (মাসের হিসাব)" : "On return date"}</option>
+            <option value="sale">{bn ? `${S ? "বিক্রির" : "ক্রয়ের"} তারিখে (কত কপি রেখেছেন)` : "On sale date"}</option>
+          </select>
+        </Field>
+        {partyId === 0 && <input type="hidden" name="party_id" value={0} />}
       </ReportHead>
 
       {(itemId > 0 || partyId !== null) && (
         <p className="no-print text-sm">
-          <Link href={href({ item_id: "", party_id: "" })} className="text-brand hover:underline">
+          <Link href={href({ item_id: "", party_id: "", item: "", party: "" })} className="text-brand hover:underline">
             ✕ {bn ? "নির্দিষ্ট বই/পার্টির ফিল্টার তুলে দিন" : "Clear item/party filter"}
           </Link>
         </p>
@@ -221,7 +221,7 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
                     <Link href={`/${S ? "sales" : "purchases"}/${r.doc_id}`} className="font-mono text-brand hover:underline">
                       {docNo(S ? "S" : "P", Number(r.doc_id), r.legacy_no)}
                     </Link>
-                    {r.ret && <span className="ml-1 rounded bg-red-100 px-1 text-[10px] font-semibold text-red-700">{bn ? "ফেরত" : "return"}</span>}
+                    {r.ret && <span className="ml-1 rounded bg-red-100 px-1 text-[10px] font-semibold text-red-700">{bn ? "ফেরত" : "return"}{bySale && r.rd && r.rd !== r.d ? ` ${fmtDate(r.rd, lang)}` : ""}</span>}
                   </td>
                   <td>
                     <Link href={href({ party_id: String(r.pid ?? 0), party: "" })} className="hover:text-brand hover:underline">
@@ -366,6 +366,10 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
           ? `ফেরত বাদ দিয়ে নিট হিসাব। 🔍 চাপলে ভেঙে দেখা যায় — বই → কোন কোন ইনভয়েসে, ${partyWord} → কী কী বই। যেমন: "বই" ঘরে বইয়ের নাম আর "${partyWord}" ঘরে নাম লিখে খুঁজলে ওই ${partyWord.toLowerCase()}কে ওই বই কত কপি ${S ? "বিক্রি" : "থেকে কেনা"} হয়েছে দেখাবে।`
           : "Net of returns. 🔍 drills down."}
         {S && (bn ? " ক্রয়মূল্য = বিক্রির সময়ের আইটেমের ক্রয়মূল্য।" : " Cost = purchase price at time of sale.")}
+        {bn &&
+          (bySale
+            ? ` ফেরত ধরা হয়েছে ${S ? "বিক্রির" : "ক্রয়ের"} তারিখে: এই সময়ে ${S ? "বিক্রি" : "কেনা"} বইয়ের যত ফেরত আজ পর্যন্ত হয়েছে সব বাদ, আগের ${S ? "বিক্রির" : "কেনার"} ফেরত এখানে নেই। কাউকে কপি ধরে ছাড় দিতে এটাই দেখুন।`
+            : " ফেরত ধরা হয়েছে ফেরতের তারিখে (মাসের বিক্রি ও লাভের হিসাবে এটাই ঠিক)।")}
       </p>
     </div>
   );
