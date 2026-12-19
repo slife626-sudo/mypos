@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { AreaFields } from "./AreaFields";
 import { saveContact } from "@/app/(app)/contacts/actions";
 import type { ContactInput, ContactResult } from "@/lib/contact-types";
 import { TIERS } from "@/lib/tiers";
@@ -144,15 +145,20 @@ export function ContactForm({
           {withIcon(I.mail, <input type="email" value={f.email} onChange={(e) => up({ email: e.target.value })} placeholder="name@example.com" maxLength={200} className={field} />)}
         </div>
       </div>
-      <div>
-        <label className={lbl}>{t.address}</label>
-        <div className="relative">
+      <AreaFields
+        value={f.address}
+        onChange={(v) => up({ address: v })}
+        bn={lang === "bn"}
+        idPrefix="ct-area"
+        addressLabel={t.address}
+        labelClass={lbl}
+        textareaClass={field + " resize-y"}
+        icon={
           <span className="pointer-events-none absolute top-2.5 left-3 text-gray-400">
             <Icon d={I.pin} />
           </span>
-          <textarea value={f.address} onChange={(e) => up({ address: e.target.value })} rows={2} className={field + " resize-y"} />
-        </div>
-      </div>
+        }
+      />
       <div>
         <label className={lbl}>{t.type}</label>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -222,7 +228,7 @@ export function ContactForm({
   );
 
   const onKey = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") {
+    if (e.key === "Enter" && !e.defaultPrevented && (e.target as HTMLElement).tagName === "INPUT") {
       e.preventDefault();
       submit();
     }

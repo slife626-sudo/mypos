@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { ShipInfo } from "@/lib/shipping";
+import { AreaFields } from "./AreaFields";
 
 type Sender = { name: string; phone?: string | null; address?: string | null };
 
@@ -61,8 +62,7 @@ export function ShipFields({
               <input value={value.note} onChange={(e) => set({ note: e.target.value })} maxLength={300} className="input" placeholder={bn ? "যেমন: সুন্দরবন কুরিয়ার" : "e.g. courier name"} />
             </div>
             <div className="md:col-span-12">
-              <label className="label">{bn ? "ঠিকানা" : "Address"}</label>
-              <textarea value={value.address} onChange={(e) => set({ address: e.target.value })} rows={2} maxLength={1000} className="input" />
+              <AreaFields value={value.address} onChange={(v) => set({ address: v })} bn={bn} idPrefix="ship-area" addressLabel={bn ? "ঠিকানা" : "Address"} textareaClass="input" />
             </div>
           </div>
 
