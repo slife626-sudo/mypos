@@ -39,7 +39,9 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
   const userQ = (sp.user ?? "").trim().slice(0, 100);
   const itemId = Number(sp.item_id) || 0;
   const partyId = sp.party_id === "0" ? 0 : Number(sp.party_id) || null;
-  const bySale = sp.ret === "sale";
+  // কী দেখাবে: নিট (ফেরতের তারিখে বাদ) / শুধু বিক্রি / শুধু ফেরত / এই সময়ে কিনে কত রইল (ফেরত বিক্রির তারিখে)
+  const show: "" | "sale" | "only" | "ret" = sp.ret === "sale" || sp.ret === "only" || sp.ret === "ret" ? sp.ret : "";
+  const bySale = show === "sale";
   const lk = (s: string) => `%${s.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
 
   // লাইনভিত্তিক: ক্রয়/বিক্রয় (+) আর ফেরত (−)
@@ -73,7 +75,7 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
     )`;
   const PT = sql.raw(S ? "customers" : "suppliers");
 
-  const conds = [sql`true`];
+  const conds = [show === "only" ? sql`not x.ret` : show === "ret" ? sql`x.ret` : sql`true`];
   if (itemId) conds.push(sql`x.item_id = ${itemId}`);
   else if (itemQ) conds.push(sql`(i.name ilike ${lk(itemQ)} or i.sku ilike ${lk(itemQ)} or i.barcode = ${itemQ})`);
   if (partyId !== null) conds.push(partyId === 0 ? sql`x.party_id is null` : sql`x.party_id = ${partyId}`);
@@ -137,7 +139,7 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
     partyId !== null ? `${partyWord}: ${partyId ? partyName || `#${partyId}` : walk}` : partyQ && `${partyWord}: ${partyQ}`,
     pubQ && `${bn ? "প্রকাশনী" : "Publisher"}: ${pubQ}`,
     userQ && `${bn ? "ইউজার" : "User"}: ${userQ}`,
-    bySale && (bn ? `ফেরত ${S ? "বিক্রির" : "ক্রয়ের"} তারিখে` : "returns by sale date"),
+    show && (bn ? { only: `শুধু ${S ? "বিক্রি" : "ক্রয়"}`, ret: "শুধু ফেরত", sale: `এই সময়ে ${S ? "কিনে" : "কেনা"} কত রইল` }[show] : show),
   ].filter(Boolean);
   const showProfit = S;
   const title = S ? (bn ? "বিক্রয় রিপোর্ট" : "Sales report") : bn ? "ক্রয় রিপোর্ট" : "Purchase report";
@@ -163,12 +165,14 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
   <Field label={bn ? "পর্যন্ত" : "To"}>
             <input type="date" name="to" defaultValue={to} className="input w-full" />
           </Field>
-  <Field label={bn ? "ফেরত বাদ যাবে" : "Returns counted"}>
-            <select name="ret" defaultValue={bySale ? "sale" : ""} className="input w-full">
-              <option value="">{bn ? "ফেরতের তারিখে" : "On return date"}</option>
-              <option value="sale">{bn ? `${S ? "বিক্রির" : "ক্রয়ের"} তারিখে` : "On sale date"}</option>
-            </select>
-          </Field>
+  <Field label={bn ? "কী দেখবেন" : "Show"}>
+    <select name="ret" defaultValue={show} className="input w-full">
+      <option value="">{bn ? `নিট ${S ? "বিক্রি" : "ক্রয়"} (ফেরত বাদ)` : "Net (less returns)"}</option>
+      <option value="only">{bn ? `শুধু ${S ? "বিক্রি" : "ক্রয়"}` : S ? "Sales only" : "Purchases only"}</option>
+      <option value="ret">{bn ? "শুধু ফেরত" : "Returns only"}</option>
+      <option value="sale">{bn ? `এই সময়ে ${S ? "কিনে" : "কেনা"} কত কপি রইল` : "Kept from this period"}</option>
+    </select>
+  </Field>
           <span className="hidden w-24 md:block" aria-hidden />
         </div>
         <div className="grid grid-cols-2 items-end gap-3 md:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
@@ -370,13 +374,16 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
       </div>
       <p className="no-print text-xs text-gray-500">
         {bn
-          ? `ফেরত বাদ দিয়ে নিট হিসাব। 🔍 চাপলে ভেঙে দেখা যায় — বই → কোন কোন ইনভয়েসে, ${partyWord} → কী কী বই। যেমন: "বই" ঘরে বইয়ের নাম আর "${partyWord}" ঘরে নাম লিখে খুঁজলে ওই ${partyWord.toLowerCase()}কে ওই বই কত কপি ${S ? "বিক্রি" : "থেকে কেনা"} হয়েছে দেখাবে।`
+          ? `🔍 চাপলে ভেঙে দেখা যায় — বই → কোন কোন ইনভয়েসে, ${partyWord} → কী কী বই। যেমন: "বই" ঘরে বইয়ের নাম আর "${partyWord}" ঘরে নাম লিখে খুঁজলে ওই ${partyWord.toLowerCase()}কে ওই বই কত কপি ${S ? "বিক্রি" : "থেকে কেনা"} হয়েছে দেখাবে।`
           : "Net of returns. 🔍 drills down."}
         {S && (bn ? " ক্রয়মূল্য = বিক্রির সময়ের আইটেমের ক্রয়মূল্য।" : " Cost = purchase price at time of sale.")}
         {bn &&
-          (bySale
-            ? ` ফেরত ধরা হয়েছে ${S ? "বিক্রির" : "ক্রয়ের"} তারিখে: এই সময়ে ${S ? "বিক্রি" : "কেনা"} বইয়ের যত ফেরত আজ পর্যন্ত হয়েছে সব বাদ, আগের ${S ? "বিক্রির" : "কেনার"} ফেরত এখানে নেই। কাউকে কপি ধরে ছাড় দিতে এটাই দেখুন।`
-            : " ফেরত ধরা হয়েছে ফেরতের তারিখে (মাসের বিক্রি ও লাভের হিসাবে এটাই ঠিক)।")}
+          {
+            "": ` নিট: এই সময়ে হওয়া ${S ? "বিক্রি" : "ক্রয়"} থেকে এই সময়ে হওয়া ফেরত বাদ (মাসের ${S ? "বিক্রি ও লাভের" : "ক্রয়ের"} হিসাবে এটাই ঠিক)।`,
+            only: ` শুধু ${S ? "বিক্রি" : "ক্রয়"}, ফেরত বাদ দেওয়া হয়নি।`,
+            ret: " শুধু এই সময়ে হওয়া ফেরত।",
+            sale: ` এই সময়ে ${S ? "বিক্রি" : "কেনা"} বইয়ের যত ফেরত আজ পর্যন্ত হয়েছে সব বাদ, আগের ${S ? "বিক্রির" : "কেনার"} ফেরত এখানে নেই। কাউকে কপি ধরে ছাড় দিতে এটাই দেখুন।`,
+          }[show]}
       </p>
     </div>
   );
