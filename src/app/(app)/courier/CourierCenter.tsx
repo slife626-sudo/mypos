@@ -3,24 +3,31 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
+import { FlowStrip } from "@/components/FlowStrip";
 import type { Draft, Parcel } from "@/lib/courier";
+import type { Flow } from "@/lib/order-flow";
 import { GROUP_COLOR, statusBn, trackUrl, type Group } from "@/lib/courier-shared";
 import { bookAction, refreshAction } from "./actions";
 
 const tk = (n: number) => `৳ ${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const bn = (n: number) => n.toLocaleString("bn-BD");
 const day = (d: string) => new Intl.DateTimeFormat("bn-BD", { day: "numeric", month: "short", timeZone: "Asia/Dhaka" }).format(new Date(d.length === 10 ? `${d}T00:00:00+06:00` : d));
-type P = Parcel & { group: Group };
+type P = Parcel & { group: Group; cur: boolean };
 const TABS = [["pending", "পাঠানো বাকি"], ["moving", "পথে আছে"], ["problem", "সমস্যা"], ["back", "বাতিল / ফেরত"], ["done", "পৌঁছেছে"]] as const;
 type Tab = (typeof TABS)[number][0];
 
-export function CourierCenter({ ready, keys, balance, pending, parcels, tab: t0, days, canBook }: { ready: boolean; keys: boolean; balance: { amount?: number; error?: string } | null; pending: Draft[]; parcels: P[]; tab: string; days: number; canBook: boolean }) {
+export function CourierCenter({ ready, keys, balance, pending, parcels, tab: t0, days, canBook, flow }: { flow: Flow; ready: boolean; keys: boolean; balance: { amount?: number; error?: string } | null; pending: Draft[]; parcels: P[]; tab: string; days: number; canBook: boolean }) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>(TABS.some((x) => x[0] === t0) ? (t0 as Tab) : "pending");
   const [pick, setPick] = useState<Set<number>>(new Set());
   const [msg, setMsg] = useState<{ ok: boolean; t: string; list?: { saleId: number; ok: boolean; text: string }[] } | null>(null);
   const [busy, go] = useTransition();
-  const count = (g: Tab) => (g === "pending" ? pending.length : parcels.filter((p) => p.group === g || (g === "moving" && p.group === "booking")).length);
+  const [old, setOld] = useState(false);
+  // পৌঁছেছে / ফেরত / বুক না হওয়া: উপরের সংখ্যার মতো এই মাসেরগুলো, চাইলে আগেরও
+  const monthly = (p: P) => p.group === "done" || p.group === "back" || p.status === "failed";
+  const inTab = (p: P) => p.group === tab || (tab === "moving" && p.group === "booking");
+  const rows = parcels.filter((p) => inTab(p) && (old || !monthly(p) || p.cur));
+  const hidden = parcels.filter((p) => inTab(p) && !old && monthly(p) && !p.cur).length;
   const okRows = pending.filter((d) => d.phoneOk && d.address.trim().length >= 10 && d.name.trim());
   const show = (t: Tab) => {
     setTab(t);
@@ -74,13 +81,7 @@ export function CourierCenter({ ready, keys, balance, pending, parcels, tab: t0,
           ))}
         </div>
       )}
-      <div role="tablist" className="flex gap-1 overflow-x-auto pb-1">
-        {TABS.map(([k, n]) => (
-          <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => show(k)} className={`min-h-11 shrink-0 rounded-lg px-4 py-2 font-medium ${tab === k ? "bg-[#0b2350] text-white" : "border border-gray-300 bg-white hover:bg-gray-50"}`}>
-            {n} <span className={`ml-1 rounded-full px-2 text-sm ${tab === k ? "bg-orange-500 text-gray-950" : "bg-gray-100"}`}>{bn(count(k))}</span>
-          </button>
-        ))}
-      </div>
+      <FlowStrip f={flow} active={tab} onTab={(t) => show(t as Tab)} />
 
       {tab === "pending" && (
         <div className="space-y-3">
@@ -140,7 +141,7 @@ export function CourierCenter({ ready, keys, balance, pending, parcels, tab: t0,
               <tr><th>বিল</th><th>প্রাপক</th><th>ট্র্যাকিং</th><th>অবস্থা</th><th className="text-right">COD</th></tr>
             </thead>
             <tbody>
-              {parcels.filter((p) => p.group === tab || (tab === "moving" && p.group === "booking")).map((p) => (
+              {rows.map((p) => (
                 <tr key={p.id} data-parcel={p.id}>
                   <td className="whitespace-nowrap"><Link href={`/sales/${p.sale_id}`} className="font-medium text-brand hover:underline">{p.invoice}</Link><div className="text-sm text-gray-600">{day(p.created_at)}{p.by && `, ${p.by}`}</div></td>
                   <td className="min-w-36"><div className="font-medium">{p.recipient_name}</div><div className="text-sm text-gray-600">{p.recipient_phone}</div></td>
@@ -149,9 +150,14 @@ export function CourierCenter({ ready, keys, balance, pending, parcels, tab: t0,
                   <td className="text-right font-semibold whitespace-nowrap tabular-nums">{tk(Number(p.cod_amount))}</td>
                 </tr>
               ))}
-              {!count(tab) && <tr><td colSpan={5} className="py-8 text-center text-gray-600">কিছু নেই</td></tr>}
+              {!rows.length && <tr><td colSpan={5} className="py-8 text-center text-gray-600">{hidden ? "এই মাসে কিছু নেই" : "কিছু নেই"}</td></tr>}
             </tbody>
           </table>
+          {hidden > 0 && (
+            <button type="button" onClick={() => setOld(true)} className="w-full border-t border-gray-200 px-3 py-3 text-sm text-brand hover:bg-gray-50">
+              আগের মাসগুলোর আরও {bn(hidden)}টা দেখুন
+            </button>
+          )}
         </div>
       )}
     </div>

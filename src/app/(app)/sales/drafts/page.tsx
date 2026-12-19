@@ -9,6 +9,8 @@ import { getT } from "@/lib/i18n";
 import { DRAFT_SOURCES } from "@/lib/draft-sources";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { deleteSaleDraft } from "../actions";
+import { FlowStrip } from "@/components/FlowStrip";
+import { flowCounts } from "@/lib/order-flow";
 
 export const metadata = { title: "Orders & drafts" };
 
@@ -44,7 +46,7 @@ type Row = {
  * ফাইনাল করলে যে করছে তার ওয়্যারহাউস থেকে স্টক যায়।
  */
 export default async function SaleDrafts({ searchParams }: { searchParams: Promise<{ ok?: string; src?: string; q?: string }> }) {
-  await requirePerm("sales.create");
+  const u = await requirePerm("sales.create");
   const { lang } = await getT();
   const bn = lang === "bn";
   const company = await companyName(lang);
@@ -54,7 +56,7 @@ export default async function SaleDrafts({ searchParams }: { searchParams: Promi
   const like = `%${q.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
   const digits = q.replace(/\D/g, "");
 
-  const [res, sum] = await Promise.all([
+  const [res, sum, flow] = await Promise.all([
     db.execute(sql`
       select d.id, to_char(d.created_at at time zone 'Asia/Dhaka', 'DD Mon, HH12:MI AM') as created,
              to_char(d.updated_at at time zone 'Asia/Dhaka', 'DD Mon, HH12:MI AM') as updated,
@@ -78,6 +80,7 @@ export default async function SaleDrafts({ searchParams }: { searchParams: Promi
              count(*) filter (where (d.created_at at time zone 'Asia/Dhaka')::date = (now() at time zone 'Asia/Dhaka')::date)::int as today,
              max(current_date - (d.created_at at time zone 'Asia/Dhaka')::date)::int as oldest
       from sale_drafts d group by d.source`),
+    flowCounts(u.perms),
   ]);
   const rows = res.rows as Row[];
   const bySrc = new Map((sum.rows as { source: string; n: number; total: string; today: number; oldest: number }[]).map((r) => [r.source, r]));
@@ -109,6 +112,7 @@ export default async function SaleDrafts({ searchParams }: { searchParams: Promi
           ＋ {bn ? "নতুন অর্ডার / বিক্রয়" : "New order / sale"}
         </Link>
       </div>
+      <FlowStrip f={flow} active="orders" />
       {sp.ok === "deleted" && <p className="rounded-lg border border-green-200 bg-green-50 p-2 text-sm text-green-800">✓ {bn ? "ড্রাফট মুছে ফেলা হয়েছে" : "Draft deleted"}</p>}
 
       {/* সারসংক্ষেপ */}
