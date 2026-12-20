@@ -1,5 +1,6 @@
 "use client";
 
+import { BillPhotos } from "@/components/BillPhotos";
 import { scrollHi } from "@/lib/ui-keys";
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import type { ActionState } from "@/components/DocEditor";
@@ -30,7 +31,10 @@ export function VoucherForm({
   initialAdjustKind,
   canSplit = false,
   initialSplit,
+  bills = false,
 }: {
+  /** নতুন ভাউচারে বিল/রশিদের ছবি */
+  bills?: boolean;
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
   kind: string;
   lang: "bn" | "en";
@@ -360,6 +364,7 @@ export function VoucherForm({
         <label className="label">{bn ? "নোট / বিবরণ" : "Note"}</label>
         <textarea name="note" rows={2} className="input" defaultValue={initialNote ?? ""} />
       </div>
+      {bills && <BillPhotos name="attach" />}
 
       <div className="flex justify-end">
         <button disabled={pending} className="btn-primary px-6 py-2 text-base disabled:opacity-50">

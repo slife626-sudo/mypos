@@ -8,6 +8,7 @@ import { partyOptionsWithBalance } from "@/lib/accounting";
 import { allowedWarehouses, itemVariantLists, todayDhaka } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
 import { DocEditor, type EditorLine } from "@/components/DocEditor";
+import { attachReady } from "@/lib/attachments";
 import { NoWarehouse } from "@/components/NoWarehouse";
 import { createPurchase } from "../actions";
 
@@ -104,6 +105,7 @@ export default async function NewPurchase({ searchParams }: { searchParams: Prom
         </p>
       )}
       <DocEditor methods={await payMethods(lang)}
+        bills={await attachReady()}
         canSplit={await splitReady()}
         mode="purchase"
         lang={lang}

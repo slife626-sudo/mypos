@@ -1,5 +1,6 @@
 "use server";
 
+import { addAttachments, parseAttach } from "@/lib/attachments";
 import { markRequestsPurchased } from "@/lib/purchase-requests";
 import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -57,6 +58,8 @@ export async function createPurchase(_prev: ActionState, fd: FormData): Promise<
       ...(await splitOps("purchases", id, d.paySplit)),
     ]),
   );
+  // বিলের ছবি (হিসাবে কোনো প্রভাব নেই; না গেলেও ক্রয় সেভ থাকে)
+  await addAttachments("purchase", id, parseAttach(fd.get("attach")), user.id).catch(() => {});
   // চাহিদা তালিকা থেকে এলে সেই সারিগুলো "কেনা হয়েছে"
   await markRequestsPurchased(fd.get("reqIds"), id);
   revalidatePath("/purchases");

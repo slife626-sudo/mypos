@@ -1,5 +1,6 @@
 "use server";
 
+import { addAttachments, parseAttach } from "@/lib/attachments";
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -182,6 +183,7 @@ export async function createVoucher(_prev: ActionState, fd: FormData): Promise<A
         : []),
     ]),
   );
+  await addAttachments("voucher", id, parseAttach(fd.get("attach")), user.id).catch(() => {});
   revalidatePath("/vouchers");
   if (installmentDueId) revalidatePath("/installments");
   redirect(`/vouchers/${id}?ok=saved`);

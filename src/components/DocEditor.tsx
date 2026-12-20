@@ -10,6 +10,7 @@ import { TIERS } from "@/lib/tiers";
 import { DRAFT_SOURCES } from "@/lib/draft-sources";
 import { EMPTY_SHIP, type ShipInfo } from "@/lib/shipping";
 import { ShipToggle } from "@/components/ShipFields";
+import { BillPhotos } from "@/components/BillPhotos";
 import { defaultPayMethods, pickable, type PayMethod } from "@/lib/pay-methods";
 import { MAX_PARTS, splitSum, type SplitPart } from "@/lib/pay-split";
 
@@ -118,6 +119,7 @@ export function DocEditor({
   draftId,
   reqIds,
   canSplit = false,
+  bills = false,
 }: {
   mode: DocMode;
   lang: "bn" | "en";
@@ -134,6 +136,8 @@ export function DocEditor({
   reqIds?: number[];
   /** একাধিক মাধ্যমে টাকা (split-pay.sql চালানো থাকলে) */
   canSplit?: boolean;
+  /** নতুন ক্রয়ে বিলের ছবি (attachments.sql চালানো থাকলে) */
+  bills?: boolean;
 }) {
   const t = L[lang];
   const [state, formAction, pending] = useActionState(action, null);
@@ -872,6 +876,7 @@ export function DocEditor({
         {/* ভিন্ন ঠিকানায় পাঠানো (বিক্রয়) ও নোট — সেভের ঠিক উপরে */}
         <div className="card space-y-3 text-sm">
           {mode === "sale" && <ShipToggle value={ship} onChange={setShip} lang={lang} customerId={partyId} />}
+          {mode === "purchase" && bills && <BillPhotos name="attach" />}
           <div>
             <label className="label">{t.note}</label>
             <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} className="input" />

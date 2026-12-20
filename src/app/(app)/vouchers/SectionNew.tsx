@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { attachReady } from "@/lib/attachments";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { installmentDues } from "@/db/schema";
@@ -51,6 +52,7 @@ export async function SectionNew({ secKey, searchParams }: { secKey: SectionKey;
         </div>
       )}
       <VoucherForm
+        bills={await attachReady()}
         key={`${kind}${sp.ctr ?? ""}`}
         action={createVoucher}
         kind={kind}

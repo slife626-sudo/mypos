@@ -15,10 +15,15 @@ export async function POST(request: Request) {
       onBeforeGenerateToken: async (pathname) => {
         const user = await getCurrentUser();
         // items/… = বইয়ের ফাইল · people/… = লেখকের ছবি / প্রকাশনীর লোগো · categories/… ও banners/… = ক্যাটাগরির ছবি / ওয়েবসাইটের ব্যানার
-        const kind = (/^(items|people|categories|banners|logos)\/[\w.\-]+$/.exec(pathname) ?? [])[1];
+        const kind = (/^(items|people|categories|banners|logos|bills)\/[\w.\-]+$/.exec(pathname) ?? [])[1];
         if (!kind) throw new Error("Bad path");
         // নতুন যোগ বা এডিট — যেকোনোটার অনুমতি থাকলেই ছবি/ফাইল তোলা যায়
         const can = (r: string) => Boolean(user && (user.perms.has(`${r}.create`) || user.perms.has(`${r}.edit`)));
+        // bills/… = ক্রয় বা খরচের বিল/রশিদের ছবি
+        if (kind === "bills") {
+          if (!(can("purchases") || can("vouchers"))) throw new Error("Not allowed");
+          return { allowedContentTypes: ["image/jpeg", "image/png", "image/webp", "application/pdf"], maximumSizeInBytes: 10 * 1024 * 1024, addRandomSuffix: true };
+        }
         const ok =
           kind === "items" ? can("items") : kind === "people" ? can("authors") || can("publications") : kind === "logos" ? can("companies") : can("item-categories");
         if (!ok) throw new Error("Not allowed");

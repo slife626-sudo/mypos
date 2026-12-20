@@ -1,4 +1,6 @@
 import { voucherShare } from "@/lib/share";
+import { BillPanel } from "@/components/BillPanel";
+import { attachReady, attachmentsOf } from "@/lib/attachments";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, eq, inArray } from "drizzle-orm";
@@ -175,6 +177,7 @@ export default async function VoucherView({ params, searchParams }: { params: Pr
           {row.by ?? "—"}
         </p>
       </div>
+      <BillPanel refType="voucher" id={id} initial={await attachmentsOf("voucher", id)} canEdit={!voided && (await attachReady()) && (user.perms.has("vouchers.create") || user.perms.has("vouchers.edit"))} />
     </div>
   );
 }

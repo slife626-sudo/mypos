@@ -1,4 +1,6 @@
 import { purchaseShare } from "@/lib/share";
+import { BillPanel } from "@/components/BillPanel";
+import { attachReady, attachmentsOf } from "@/lib/attachments";
 import Link from "next/link";
 import { payMethods } from "@/lib/pay-methods";
 import { readSplit } from "@/lib/pay-split";
@@ -134,6 +136,7 @@ export default async function PurchaseView({
           </table>
         </div>
       )}
+      <BillPanel refType="purchase" id={id} initial={await attachmentsOf("purchase", id)} canEdit={(await attachReady()) && (user.perms.has("purchases.create") || user.perms.has("purchases.edit"))} />
     </div>
   );
 }
