@@ -49,7 +49,7 @@ export default async function EditContact({ searchParams }: { searchParams: Prom
   });
 
   return (
-    <div className="space-y-4">
+    <div className="mx-auto max-w-2xl space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-xl font-bold">{base.name}</h1>
         <div className="ml-auto flex flex-wrap gap-2">
