@@ -98,7 +98,7 @@ function Today({ picks, data, company, can, talk }: { picks: Pick[]; data: Data;
               <Ledger href={ledger(p)} name={p.name} />
               {p.phone && <a href={`tel:${p.phone.replace(/[^\d+]/g, "")}`} className="btn-outline">ফোন {p.phone}</a>}
               <Wa p={p} data={data} company={company} />
-              {can.write && <button type="button" onClick={() => talk(p)} className="btn-outline">📞 কথা লিখুন</button>}
+              {can.write && <button type="button" onClick={() => talk(p)} className="btn-outline">📝 নোট দিন</button>}
               {can.money && <Link href={recv(p)} className="btn-primary">টাকা নিন</Link>}
             </div>
           </article>
@@ -106,7 +106,7 @@ function Today({ picks, data, company, can, talk }: { picks: Pick[]; data: Data;
         {picks.length > n && <button type="button" onClick={() => setN(n + 15)} className="btn-outline w-full py-2.5">আরও {num(picks.length - n)} জন দেখুন</button>}
       </section>
       <aside className="space-y-4">
-        <section className="card"><h2 className="font-bold">সামনে যারা দেবেন বলেছেন</h2>{!wait.length && <p className="mt-1 text-sm text-gray-600">{can.write ? 'এখনো কারও কথা দেওয়া লেখা নেই। কথা হলে "📞 কথা লিখুন" চাপুন, ওই দিন নাম নিজে উঠে আসবে।' : "এখনো কারও কথা দেওয়া লেখা নেই।"}</p>}<ul className="mt-1 divide-y divide-gray-100">{wait.slice(0, 15).map(({ p, f }) => <li key={`${p.kind}${p.id}`} className="flex justify-between gap-3 py-2 text-sm"><span><b className="font-medium">{p.name}</b><span className="block text-gray-600">{day(f!.promise)}</span></span><span className="font-medium whitespace-nowrap tabular-nums">{tk(f!.amount ? Math.min(f!.amount, p.balance) : p.balance)}</span></li>)}</ul></section>
+        <section className="card"><h2 className="font-bold">সামনে যারা দেবেন বলেছেন</h2>{!wait.length && <p className="mt-1 text-sm text-gray-600">{can.write ? 'এখনো কারও কথা দেওয়া লেখা নেই। কথা হলে "📝 নোট দিন" চাপুন, ওই দিন নাম নিজে উঠে আসবে।' : "এখনো কারও কথা দেওয়া লেখা নেই।"}</p>}<ul className="mt-1 divide-y divide-gray-100">{wait.slice(0, 15).map(({ p, f }) => <li key={`${p.kind}${p.id}`} className="flex justify-between gap-3 py-2 text-sm"><span><b className="font-medium">{p.name}</b><span className="block text-gray-600">{day(f!.promise)}</span></span><span className="font-medium whitespace-nowrap tabular-nums">{tk(f!.amount ? Math.min(f!.amount, p.balance) : p.balance)}</span></li>)}</ul></section>
         <AgeSum list={data.due} />
       </aside>
     </div>
@@ -162,7 +162,7 @@ function Due({ data, company, can, talk }: { data: Data; company: string; can: C
                 <td><div className="no-print"><AgeBar a={p.ages} /></div><span className="text-sm text-gray-600">{num(p.oldest)} দিন</span></td>
                 <td className="text-sm whitespace-nowrap">{p.lastPay ? day(p.lastPay) : "কখনো না"}</td>
                 <td className="no-print min-w-28 text-sm">{note(p)}</td>
-                <td className="no-print"><div className="flex items-center justify-end gap-1.5"><Ledger href={ledger(p)} name={p.name} />{can.write && <button type="button" onClick={() => talk(p)} className="btn-outline whitespace-nowrap" title="ফোনে বা সামনে কথা হলে লিখে রাখুন: কবে কত দেবেন">📞 কথা লিখুন</button>}<WaIcon p={p} data={data} company={company} />{can.money && <Link href={recv(p)} className="btn-outline whitespace-nowrap">টাকা নিন</Link>}</div></td>
+                <td className="no-print"><div className="flex items-center justify-end gap-1.5"><Ledger href={ledger(p)} name={p.name} />{can.write && <button type="button" onClick={() => talk(p)} className="btn-outline whitespace-nowrap" title="ফোনে বা সামনে কথা হলে লিখে রাখুন: কবে কত দেবেন">📝 নোট দিন</button>}<WaIcon p={p} data={data} company={company} />{can.money && <Link href={recv(p)} className="btn-outline whitespace-nowrap">টাকা নিন</Link>}</div></td>
                 <td className="hidden print:table-cell" />
               </tr>
             ))}
@@ -246,7 +246,7 @@ function Loans({ given, taken, unsure, data, can, talk }: { given: LoanRow[]; ta
         <div className="min-w-40 flex-1"><Link href={`/reports/ledger?account=${l.id}&from=2000-01-01`} className="font-medium text-brand hover:underline">{l.name}</Link><div className="text-sm text-gray-600">{[l.phone, l.customer && `কাস্টমার: ${l.customer}`, l.last && `শেষ লেনদেন ${day(l.last)}`].filter(Boolean).join(" · ")}</div>{l.general && Math.abs(l.balance) > 0.004 && <span className="text-sm text-orange-800">কার টাকা, নাম নেই। লেজার খুলে লেনদেন দেখুন।</span>}{f && s !== "kept" && s !== "none" && <span className={`text-sm ${s === "broken" ? "text-orange-800" : "text-green-800"}`}>{day(f.promise)} দেওয়ার কথা{s === "broken" && " ছিল"}</span>}{l.balance < -0.004 && <span className="text-sm text-red-700">{l.given ? "যত দিয়েছেন তার বেশি ফেরত লেখা" : "যত নিয়েছেন তার বেশি শোধ লেখা"}</span>}</div>
         <b className="whitespace-nowrap tabular-nums">{l.balance < 0 ? `(${tk(-l.balance)})` : tk(l.balance)}</b>
         <Ledger href={`/reports/ledger?account=${l.id}&from=2000-01-01`} name={l.name} />
-        {can.money && <div className="no-print flex gap-1.5">{p && can.write && <button type="button" className="btn-outline" onClick={() => talk(p)}>📞 কথা লিখুন</button>}<Link href={`/loans/new?kind=${l.given ? "loan_give" : "loan_take"}&ctr=${l.id}`} className="btn-outline">{l.given ? "আরও দিন" : "আরও নিন"}</Link>{l.balance > 0.004 && <Link href={`/loans/new?kind=${l.given ? "loan_collect" : "loan_repay"}&ctr=${l.id}`} className="btn-primary">{l.given ? "ফেরত নিন" : "শোধ করুন"}</Link>}</div>}
+        {can.money && <div className="no-print flex gap-1.5">{p && can.write && <button type="button" className="btn-outline" onClick={() => talk(p)}>📝 নোট দিন</button>}<Link href={`/loans/new?kind=${l.given ? "loan_give" : "loan_take"}&ctr=${l.id}`} className="btn-outline">{l.given ? "আরও দিন" : "আরও নিন"}</Link>{l.balance > 0.004 && <Link href={`/loans/new?kind=${l.given ? "loan_collect" : "loan_repay"}&ctr=${l.id}`} className="btn-primary">{l.given ? "ফেরত নিন" : "শোধ করুন"}</Link>}</div>}
       </div>
     );
   };
