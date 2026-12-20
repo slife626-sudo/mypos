@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { attachReady } from "@/lib/attachments";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { requirePerm } from "@/lib/auth";
@@ -18,6 +19,7 @@ const addDays = (d: string, n: number) => {
 const fmt = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 type Row = {
+  bills?: number;
   id: number;
   legacy_no: string | null;
   doc_date: string;
@@ -80,7 +82,8 @@ export async function DocList({ kind, searchParams }: { kind: "sale" | "purchase
       select d.id, d.legacy_no, d.doc_date::text as doc_date, to_char(d.created_at at time zone 'Asia/Dhaka', 'HH12:MI AM') as tm,
              p.name as party, p.phone, ${refCol} as ref, d.note,
              d.subtotal::text as subtotal, d.discount::text as discount, d.service_charge::text as charge,
-             d.total::text as total, d.paid::text as paid, d.status, u.full_name as by, ${shipCols}
+             d.total::text as total, d.paid::text as paid, d.status, u.full_name as by, ${shipCols},
+             ${!isSale && (await attachReady()) ? sql`(select count(*)::int from doc_attachments x where x.ref_type = 'purchase' and x.ref_id = d.id)` : sql`0`} as bills
       from ${T} d ${partyJoin} left join users u on u.id = d.created_by
       where ${where} and ${stCond} ${showVoid ? sql`` : sql`and d.status = 'posted'`}
       order by d.doc_date desc, d.id desc
@@ -336,6 +339,12 @@ export async function DocList({ kind, searchParams }: { kind: "sale" | "purchase
                     <Link href={`${base}/${r.id}`} title={bn ? "দেখুন" : "View"} className="inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
                       👁
                     </Link>
+                    {Number(r.bills) > 0 && (
+                      <Link href={`${base}/${r.id}#bills`} title={bn ? `বিলের ছবি (${r.bills}টা)` : `Bill photos (${r.bills})`} className="relative inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
+                        🧾
+                        {Number(r.bills) > 1 && <span className="absolute -top-1 -right-1 rounded-full bg-amber-500 px-1 text-[10px] leading-4 font-bold text-white">{r.bills}</span>}
+                      </Link>
+                    )}
                     {!voided && (
                       <a href={`${isSale ? "/print/sale" : "/print/purchase"}/${r.id}?size=pos`} target="_blank" rel="noreferrer" title={bn ? "রিসিট প্রিন্ট" : "Print receipt"} className="inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
                         🖨

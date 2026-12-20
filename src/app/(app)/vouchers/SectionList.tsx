@@ -1,4 +1,5 @@
 import { WhatsAppButton } from "@/components/WhatsAppButton";
+import { attachReady } from "@/lib/attachments";
 import { companyName, docImages, shortText } from "@/lib/share";
 import { phoneList, waTk } from "@/lib/wa";
 import Link from "next/link";
@@ -20,6 +21,7 @@ const addDays = (d: string, n: number) => {
 const fmt = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 type Row = {
+  bills?: number;
   parts?: { id: number; n: string; a: number }[] | null;
   id: number;
   doc_date: string;
@@ -89,7 +91,8 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
            coalesce(cu.name, su.name) as party, coalesce(cu.phone, su.phone) as phone, u.full_name as by,
            (select sum(c.amount) from vouchers c where c.linked_id = v.id and c.status = 'posted')::text as linked_amt,
            (select p.id from vouchers p where p.id = v.linked_id) as link_to,
-           (select p.kind from vouchers p where p.id = v.linked_id) as link_kind
+           (select p.kind from vouchers p where p.id = v.linked_id) as link_kind,
+           ${(await attachReady()) ? sql`(select count(*)::int from doc_attachments x where x.ref_type = 'voucher' and x.ref_id = v.id)` : sql`0`} as bills
     from vouchers v
     left join accounts a on a.id = v.account_id
     left join accounts c on c.id = v.counter_account_id
@@ -424,6 +427,12 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
                     <Link href={`/vouchers/${r.id}`} title={bn ? "দেখুন" : "View"} className="inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
                       👁
                     </Link>
+                    {Number(r.bills) > 0 && (
+                      <Link href={`/vouchers/${r.id}#bills`} title={bn ? `বিলের ছবি (${r.bills}টা)` : `Bill photos (${r.bills})`} className="relative inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
+                        🧾
+                        {Number(r.bills) > 1 && <span className="absolute -top-1 -right-1 rounded-full bg-amber-500 px-1 text-[10px] leading-4 font-bold text-white">{r.bills}</span>}
+                      </Link>
+                    )}
                     {!voided && (
                       <a href={`/print/voucher/${r.id}?size=pos`} target="_blank" rel="noreferrer" title={bn ? "রিসিট প্রিন্ট" : "Print receipt"} className="inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
                         🖨

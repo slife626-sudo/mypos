@@ -8,7 +8,7 @@ import { BillPhotos } from "./BillPhotos";
 export function BillPanel({ refType, id, initial, canEdit }: { refType: RefType; id: number; initial: Attach[]; canEdit: boolean }) {
   if (!canEdit && !initial.length) return null;
   return (
-    <section className="no-print card" aria-label="বিলের ছবি">
+    <section id="bills" className="no-print card scroll-mt-4" aria-label="বিলের ছবি">
       <BillPhotos
         initial={initial}
         canEdit={canEdit}
