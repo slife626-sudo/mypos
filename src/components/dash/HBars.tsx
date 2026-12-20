@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Tip, tk } from "./useWidth";
 
 /** আনুভূমিক বার — নাম, বার, টাকা (মোটের %) */
-export function HBars({ rows, total }: { rows: [string, number][]; total?: number }) {
+export function HBars({ rows, total, color = "#257de0" }: { rows: [string, number][]; total?: number; color?: string }) {
   const [tip, setTip] = useState<{ x: number; y: number; html: React.ReactNode } | null>(null);
   if (!rows.length) return <p className="py-4 text-center text-sm text-[#666]">কোনো তথ্য নেই</p>;
   const mx = Math.max(...rows.map((r) => r[1]), 1);
@@ -31,7 +31,7 @@ export function HBars({ rows, total }: { rows: [string, number][]; total?: numbe
         >
           <div className="truncate" title={n}>{n}</div>
           <div className="h-[10px] overflow-hidden rounded bg-[#f1f3f5]">
-            <div className="h-full rounded-r bg-[#257de0] group-hover:brightness-90" style={{ width: `${Math.max(0, (v / mx) * 100).toFixed(1)}%` }} />
+            <div className="h-full rounded-r group-hover:brightness-90" style={{ background: color, width: `${Math.max(0, (v / mx) * 100).toFixed(1)}%` }} />
           </div>
           <div className="text-right whitespace-nowrap tabular-nums">
             {tk(v)}

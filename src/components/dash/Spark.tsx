@@ -1,5 +1,5 @@
 /** ছোট স্পার্কলাইন (KPI কার্ডের কোণে) */
-export function Spark({ data }: { data: number[] }) {
+export function Spark({ data, color = "#257de0" }: { data: number[]; color?: string }) {
   if (data.length < 2) return null;
   const w = 84, h = 28;
   const mx = Math.max(...data), mn = Math.min(...data), rg = mx - mn || 1;
@@ -8,9 +8,9 @@ export function Spark({ data }: { data: number[] }) {
   const last = pts[pts.length - 1];
   return (
     <svg width={w} height={h} className="flex-none" aria-hidden>
-      <path d={d + `L${last[0]},${h}L2,${h}Z`} fill="#257de0" opacity={0.1} />
-      <path d={d} fill="none" stroke="#257de0" strokeWidth={1.75} strokeLinejoin="round" />
-      <circle cx={last[0]} cy={last[1]} r={2.5} fill="#257de0" />
+      <path d={d + `L${last[0]},${h}L2,${h}Z`} fill={color} opacity={0.1} />
+      <path d={d} fill="none" stroke={color} strokeWidth={1.75} strokeLinejoin="round" />
+      <circle cx={last[0]} cy={last[1]} r={2.5} fill={color} />
     </svg>
   );
 }

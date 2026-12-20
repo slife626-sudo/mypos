@@ -35,10 +35,25 @@ const I = {
   user: "M20 21a8 8 0 0 0-16 0M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8",
 };
 
-function Panel({ title, hint, right, children, className = "" }: { title: string; hint?: string; right?: React.ReactNode; children: React.ReactNode; className?: string }) {
+/** রঙের জোড়া: [গাঢ়, হালকা] — প্রতিটা কার্ডের নিজের রং, তাই এক নজরে আলাদা করা যায় */
+const TONE = {
+  green: ["#059669", "#ecfdf5"],
+  blue: ["#2563eb", "#eff6ff"],
+  indigo: ["#4f46e5", "#eef2ff"],
+  violet: ["#7c3aed", "#f5f3ff"],
+  amber: ["#d97706", "#fffbeb"],
+  rose: ["#e11d48", "#fff1f2"],
+  teal: ["#0d9488", "#f0fdfa"],
+  sky: ["#0284c7", "#f0f9ff"],
+} as const;
+type Tone = keyof typeof TONE;
+
+function Panel({ title, hint, right, children, className = "", tone = "blue" }: { title: string; hint?: string; right?: React.ReactNode; children: React.ReactNode; className?: string; tone?: Tone }) {
+  const [c] = TONE[tone];
   return (
-    <div className={`flex flex-col rounded-[.6rem] border border-[#e5e7eb] bg-white shadow-[0_1px_2px_rgba(0,0,0,.03)] ${className}`}>
+    <div className={`flex flex-col rounded-[.6rem] border border-[#e5e7eb] bg-white shadow-[0_1px_2px_rgba(0,0,0,.03)] ${className}`} style={{ borderTop: `3px solid ${c}` }}>
       <div className="flex items-center gap-2 px-4 pt-3 pb-1">
+        <span aria-hidden className="h-2.5 w-2.5 flex-none rounded-full" style={{ background: c }} />
         <h2 className="m-0 text-[.95rem] font-semibold">{title}</h2>
         {hint && <span className="text-[.75rem] text-[#666]">{hint}</span>}
         {right && <div className="ml-auto">{right}</div>}
@@ -58,18 +73,19 @@ function Delta({ v, vs, invert = false }: { v: number | null; vs: string; invert
   );
 }
 
-function Kpi({ icon, label, value, delta, vs, invert, spark, sub }: { icon: string; label: string; value: string; delta: number | null; vs: string; invert?: boolean; spark?: number[]; sub?: string }) {
+function Kpi({ icon, label, value, delta, vs, invert, spark, sub, tone = "blue" }: { icon: string; label: string; value: string; delta: number | null; vs: string; invert?: boolean; spark?: number[]; sub?: string; tone?: Tone }) {
+  const [c, soft] = TONE[tone];
   return (
-    <div className="flex h-full flex-col rounded-[.6rem] border border-[#e5e7eb] bg-white px-4 py-[.85rem] shadow-[0_1px_2px_rgba(0,0,0,.03)]">
-      <div className="flex items-center gap-[.35rem] text-[.78rem] text-[#666]">
-        <span className="text-[#0d6efd]"><Ico d={icon} /></span>
+    <div className="flex h-full flex-col overflow-hidden rounded-[.6rem] border border-[#e5e7eb] px-4 py-[.85rem] shadow-[0_1px_2px_rgba(0,0,0,.03)] transition hover:-translate-y-px hover:shadow-md" style={{ borderLeft: `4px solid ${c}`, background: `linear-gradient(135deg, ${soft} 0%, #fff 70%)` }}>
+      <div className="flex items-center gap-[.45rem] text-[.78rem] text-[#555]">
+        <span className="grid h-7 w-7 flex-none place-items-center rounded-lg text-[1rem] text-white" style={{ background: c }}><Ico d={icon} /></span>
         {label}
       </div>
       <div className="mt-[.15rem] text-[1.45rem] leading-tight font-semibold tabular-nums">{value}</div>
       {sub && <div className="text-[.72rem] text-[#666]">{sub}</div>}
       <div className="mt-auto flex items-end justify-between gap-2 pt-[.35rem]">
         <Delta v={delta} vs={vs} invert={invert} />
-        {spark && <Spark data={spark} />}
+        {spark && <Spark data={spark} color={c} />}
       </div>
     </div>
   );
@@ -93,11 +109,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const can = (p: string) => user.perms.has(p);
 
   const quick = [
-    { href: "/sales/new", perm: "sales.create", label: "🛒 নতুন বিক্রয়" },
-    { href: "/purchases/new", perm: "purchases.create", label: "📦 নতুন ক্রয়" },
-    { href: "/inventory", perm: "inventory.view", label: "📊 স্টক" },
-    { href: "/receives/new", perm: "vouchers.create", label: "💰 আদায়" },
-    { href: "/expenses/new", perm: "vouchers.create", label: "💳 খরচ" },
+    { href: "/sales/new", perm: "sales.create", label: "🛒 নতুন বিক্রয়", tone: "green" as Tone },
+    { href: "/purchases/new", perm: "purchases.create", label: "📦 নতুন ক্রয়", tone: "blue" as Tone },
+    { href: "/inventory", perm: "inventory.view", label: "📊 স্টক", tone: "amber" as Tone },
+    { href: "/receives/new", perm: "vouchers.create", label: "💰 আদায়", tone: "violet" as Tone },
+    { href: "/expenses/new", perm: "vouchers.create", label: "💳 খরচ", tone: "rose" as Tone },
   ].filter((q) => can(q.perm));
 
   const deniedMsg = sp.denied ? <p className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{t("denied")}</p> : null;
@@ -154,20 +170,20 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   /* ── KPI সারি ── */
   const kpis = owner
     ? [
-        { icon: I.cash, label: "মোট বিক্রি", value: tk(net(cur)), delta: pct(net(cur), net(prev)), spark },
-        { icon: I.rcpt, label: "ইনভয়েস", value: bnNum(cur.n) + "টি", delta: pct(cur.n, prev.n) },
-        { icon: I.avg, label: "গড় বিল", value: tk(avg(cur)), delta: pct(avg(cur), avg(prev)) },
-        { icon: I.profit, label: "মোট লাভ (গ্রস)", value: tk(gp(cur)), delta: pct(gp(cur), gp(prev)), sub: cur.sales ? `মার্জিন ${bnNum(((gp(cur) / cur.sales) * 100).toFixed(1))}%` : undefined },
-        { icon: I.ret, label: "ফেরত", value: tk(cur.returns), delta: pct(cur.returns, prev.returns), invert: true },
-        { icon: I.credit, label: "বাকিতে বিক্রি", value: tk(cur.credit), delta: pct(cur.credit, prev.credit), invert: true },
+        { icon: I.cash, label: "মোট বিক্রি", value: tk(net(cur)), delta: pct(net(cur), net(prev)), spark, tone: "green" as Tone },
+        { icon: I.rcpt, label: "ইনভয়েস", value: bnNum(cur.n) + "টি", delta: pct(cur.n, prev.n), tone: "blue" as Tone },
+        { icon: I.avg, label: "গড় বিল", value: tk(avg(cur)), delta: pct(avg(cur), avg(prev)), tone: "indigo" as Tone },
+        { tone: "violet" as Tone, icon: I.profit, label: "মোট লাভ (গ্রস)", value: tk(gp(cur)), delta: pct(gp(cur), gp(prev)), sub: cur.sales ? `মার্জিন ${bnNum(((gp(cur) / cur.sales) * 100).toFixed(1))}%` : undefined },
+        { icon: I.ret, label: "ফেরত", value: tk(cur.returns), delta: pct(cur.returns, prev.returns), invert: true, tone: "amber" as Tone },
+        { tone: "rose" as Tone, icon: I.credit, label: "বাকিতে বিক্রি", value: tk(cur.credit), delta: pct(cur.credit, prev.credit), invert: true },
       ]
     : [
-        { icon: I.cash, label: "শাখার বিক্রি", value: tk(net(cur)), delta: pct(net(cur), net(prev)), spark },
-        { icon: I.rcpt, label: "ইনভয়েস", value: bnNum(cur.n) + "টি", delta: pct(cur.n, prev.n) },
-        { icon: I.avg, label: "গড় বিল", value: tk(avg(cur)), delta: pct(avg(cur), avg(prev)) },
-        { icon: I.ret, label: "ফেরত", value: tk(cur.returns), delta: pct(cur.returns, prev.returns), invert: true },
-        { icon: I.user, label: "আমার বিক্রি", value: tk(net(mine)), delta: pct(net(mine), net(mineP)) },
-        { icon: I.user, label: "আমার ইনভয়েস", value: bnNum(mine.n) + "টি", delta: pct(mine.n, mineP.n) },
+        { icon: I.cash, label: "শাখার বিক্রি", value: tk(net(cur)), delta: pct(net(cur), net(prev)), spark, tone: "green" as Tone },
+        { icon: I.rcpt, label: "ইনভয়েস", value: bnNum(cur.n) + "টি", delta: pct(cur.n, prev.n), tone: "blue" as Tone },
+        { icon: I.avg, label: "গড় বিল", value: tk(avg(cur)), delta: pct(avg(cur), avg(prev)), tone: "indigo" as Tone },
+        { icon: I.ret, label: "ফেরত", value: tk(cur.returns), delta: pct(cur.returns, prev.returns), invert: true, tone: "amber" as Tone },
+        { icon: I.user, label: "আমার বিক্রি", value: tk(net(mine)), delta: pct(net(mine), net(mineP)), tone: "teal" as Tone },
+        { icon: I.user, label: "আমার ইনভয়েস", value: bnNum(mine.n) + "টি", delta: pct(mine.n, mineP.n), tone: "sky" as Tone },
       ];
 
   /* ── টার্গেট ── */
@@ -182,7 +198,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const F = D.fin;
 
   return (
-    <div className="-mx-4 -my-4 text-[.92rem] md:-my-6">
+    <div className="-mx-3 -my-3 text-[.92rem] md:-mx-4 md:-my-6">
       {/* হেডার */}
       <div className="flex flex-wrap items-center gap-3 border-b border-[#e5e7eb] bg-white px-4 py-3">
         <div>
@@ -200,7 +216,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         {denied}
         {quick.length > 0 && (
           <div className="flex flex-wrap gap-2">
-            {quick.map((q) => <Link key={q.href} href={q.href} className="btn-outline bg-white">{q.label}</Link>)}
+            {quick.map((q) => <Link key={q.href} href={q.href} className="btn border font-semibold shadow-sm hover:-translate-y-px hover:shadow" style={{ color: TONE[q.tone][0], background: TONE[q.tone][1], borderColor: `${TONE[q.tone][0]}55` }}>{q.label}</Link>)}
           </div>
         )}
 
@@ -216,12 +232,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             <div className="grid grid-cols-1 gap-3 xl:grid-cols-12">
               <div className="xl:col-span-8">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  <Kpi icon={I.rcpt} label="কেনা (প্রকাশনী থেকে)" value={tk(F.purchase)} delta={pct(F.purchase, F.purchaseP)} vs={P.vs} invert />
-                  <Kpi icon={I.cash} label="খরচ" value={tk(F.expense)} delta={pct(F.expense, F.expenseP)} vs={P.vs} invert />
-                  <Kpi icon={I.profit} label="নিট লাভ (আনুমানিক)" value={tk(gp(cur) - F.expense)} delta={pct(gp(cur) - F.expense, gp(prev) - F.expenseP)} vs={P.vs} sub="গ্রস লাভ − খরচ" />
+                  <Kpi tone="blue" icon={I.rcpt} label="কেনা (প্রকাশনী থেকে)" value={tk(F.purchase)} delta={pct(F.purchase, F.purchaseP)} vs={P.vs} invert />
+                  <Kpi tone="rose" icon={I.cash} label="খরচ" value={tk(F.expense)} delta={pct(F.expense, F.expenseP)} vs={P.vs} invert />
+                  <Kpi tone="green" icon={I.profit} label="নিট লাভ (আনুমানিক)" value={tk(gp(cur) - F.expense)} delta={pct(gp(cur) - F.expense, gp(prev) - F.expenseP)} vs={P.vs} sub="গ্রস লাভ − খরচ" />
                 </div>
-                <div className="mt-3 grid grid-cols-1 rounded-[.6rem] border border-[#e5e7eb] bg-white md:grid-cols-2">
-                  <div className="px-4 py-[.85rem]">
+                <div className="mt-3 grid grid-cols-1 overflow-hidden rounded-[.6rem] border border-[#e5e7eb] bg-white md:grid-cols-2">
+                  <div className="px-4 py-[.85rem]" style={{ borderTop: "3px solid #e11d48", background: "linear-gradient(180deg,#fff1f2 0,#fff 90px)" }}>
                     <div className="text-[.78rem] text-[#666]">প্রকাশনী/সাপ্লায়ারকে দিতে হবে</div>
                     <div className="text-[1.25rem] font-semibold tabular-nums">{tk(F.payTotal)}</div>
                     <div className="text-[.72rem] text-[#666]">{bnNum(F.payCount)} জনের কাছে দেনা</div>
@@ -238,7 +254,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                     </ul>
                     <Link href="/reports/dues?type=supplier" className="mt-1 inline-block text-[.78rem] text-[#0d6efd] hover:underline">সব দেনা →</Link>
                   </div>
-                  <div className="border-t border-[#e5e7eb] px-4 py-[.85rem] md:border-t-0 md:border-l">
+                  <div className="border-[#e5e7eb] px-4 py-[.85rem] md:border-l" style={{ borderTop: "3px solid #059669", background: "linear-gradient(180deg,#ecfdf5 0,#fff 90px)" }}>
                     <div className="text-[.78rem] text-[#666]">কাস্টমারের কাছে পাওনা</div>
                     <div className="text-[1.25rem] font-semibold tabular-nums">{tk(F.recTotal)}</div>
                     <div className="text-[.72rem] text-[#c62828]">{F.recOld > 0 ? `৩০ দিনের বেশি পুরনো: ${tk(F.recOld)}` : <span className="text-[#666]">৩০ দিনের বেশি পুরনো বাকি নেই</span>}</div>
@@ -257,8 +273,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                   </div>
                 </div>
               </div>
-              <Panel title="খরচের খাত" hint={P.curLbl} className="xl:col-span-4">
-                <HBars rows={F.expenses.slice(0, 7)} total={F.expense} />
+              <Panel tone="rose" title="খরচের খাত" hint={P.curLbl} className="xl:col-span-4">
+                <HBars color="#e11d48" rows={F.expenses.slice(0, 7)} total={F.expense} />
                 <div className="mt-auto flex justify-between border-t pt-2 text-sm">
                   <span className="text-[#666]">মোট খরচ</span>
                   <strong className="tabular-nums">{tk(F.expense)}</strong>
@@ -283,8 +299,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
           >
             <TrendChart labels={D.labels} cur={D.curSeries} prev={D.prevSeries} curLbl={P.curLbl} prevLbl={P.prevLbl} />
           </Panel>
-          <Panel title="পেমেন্ট মাধ্যম" hint="টাকার অংক" className="xl:col-span-4">
-            <HBars rows={D.pays} total={payTotal} />
+          <Panel tone="violet" title="পেমেন্ট মাধ্যম" hint="টাকার অংক" className="xl:col-span-4">
+            <HBars color="#7c3aed" rows={D.pays} total={payTotal} />
             {D.cashToday != null && (
               <div className="mt-auto border-t pt-2 text-sm">
                 <div className="flex justify-between">
@@ -299,11 +315,11 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
         {/* ব্যস্ত সময় + টার্গেট + শাখা */}
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-12">
-          <Panel title="ব্যস্ত সময়" hint="গত ৪ সপ্তাহের গড় বিক্রি" className="xl:col-span-8" right={<HeatLegend />}>
+          <Panel tone="amber" title="ব্যস্ত সময়" hint="গত ৪ সপ্তাহের গড় বিক্রি" className="xl:col-span-8" right={<HeatLegend />}>
             <HeatChart heat={D.heat} hours={HOURS} />
           </Panel>
           <div className="flex flex-col gap-3 xl:col-span-4">
-            <Panel title="মাসিক টার্গেট" hint={T.monthName}>
+            <Panel tone="green" title="মাসিক টার্গেট" hint={T.monthName}>
               {T.amount ? (
                 <>
                   <div className="flex items-baseline justify-between">
@@ -311,7 +327,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                     <span className="text-[.8rem] text-[#666]">লক্ষ্য {tk(T.amount)}</span>
                   </div>
                   <div className="relative mt-2 h-3 overflow-hidden rounded-md bg-[#f1f3f5]">
-                    <div className="h-full rounded-r-md bg-[#257de0]" style={{ width: `${tPct}%` }} />
+                    <div className="h-full rounded-r-md" style={{ width: `${tPct}%`, background: "linear-gradient(90deg,#34d399,#059669)" }} />
                     <div className="absolute -top-[3px] -bottom-[3px] w-[2px] bg-[#191919]" style={{ left: `${pace}%` }} title="এই দিন পর্যন্ত যতটা হওয়ার কথা" />
                   </div>
                   <div className="mt-2 text-[.78rem] text-[#666]">
@@ -332,8 +348,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               {canTarget && <TargetForm month={T.month} warehouseId={T.warehouseId} current={T.amount} />}
             </Panel>
             {owner && D.branches.length > 0 && (
-              <Panel title="শাখা অনুযায়ী বিক্রি" className="flex-1">
-                <HBars rows={D.branches} total={D.branches.reduce((a, b) => a + b[1], 0)} />
+              <Panel tone="teal" title="শাখা অনুযায়ী বিক্রি" className="flex-1">
+                <HBars color="#0d9488" rows={D.branches} total={D.branches.reduce((a, b) => a + b[1], 0)} />
               </Panel>
             )}
           </div>
@@ -341,7 +357,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
         {/* সেরা বই + স্টক সতর্কতা */}
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-12">
-          <Panel title="সবচেয়ে বেশি বিক্রি হওয়া বই" hint={P.curLbl} className="xl:col-span-7" right={owner ? <Link href="/reports/sales" className="text-sm text-[#0d6efd]">বিক্রয় রিপোর্ট →</Link> : undefined}>
+          <Panel tone="indigo" title="সবচেয়ে বেশি বিক্রি হওয়া বই" hint={P.curLbl} className="xl:col-span-7" right={owner ? <Link href="/reports/sales" className="text-sm text-[#0d6efd]">বিক্রয় রিপোর্ট →</Link> : undefined}>
             {D.top.length ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-[.84rem]">
@@ -359,7 +375,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                         <td className={`${td} ${numC}`}>{bnNum(+b.q.toFixed(2))}</td>
                         <td className={`${td} ${numC}`}>{tk(b.amt)}</td>
                         <td className={`${td} w-[18%]`}>
-                          <div className="h-[6px] min-w-[60px] overflow-hidden rounded-[3px] bg-[#eef4fd]"><span className="block h-full rounded-r-[3px] bg-[#257de0]" style={{ width: `${(b.amt / topMax) * 100}%` }} /></div>
+                          <div className="h-[6px] min-w-[60px] overflow-hidden rounded-[3px] bg-[#eef2ff]"><span className="block h-full rounded-r-[3px] bg-[#4f46e5]" style={{ width: `${(b.amt / topMax) * 100}%` }} /></div>
                         </td>
                       </tr>
                     ))}
@@ -370,7 +386,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
               <p className="py-4 text-center text-sm text-[#666]">এই সময়ে কোনো বিক্রি নেই</p>
             )}
           </Panel>
-          <Panel title="স্টক সতর্কতা" hint="Reorder level-এর নিচে" className="xl:col-span-5" right={can("inventory.view") ? <Link href="/inventory?low=1" className="text-sm text-[#0d6efd]">সব দেখুন →</Link> : undefined}>
+          <Panel tone="amber" title="স্টক সতর্কতা" hint="Reorder level-এর নিচে" className="xl:col-span-5" right={can("inventory.view") ? <Link href="/inventory?low=1" className="text-sm text-[#0d6efd]">সব দেখুন →</Link> : undefined}>
             {D.low.length ? (
               <table className="w-full text-[.84rem]">
                 <thead>
@@ -397,7 +413,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
         {/* সাম্প্রতিক ইনভয়েস + প্রকাশনী */}
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-12">
-          <Panel title="সাম্প্রতিক ইনভয়েস" className={owner ? "xl:col-span-8" : "xl:col-span-12"} right={<Link href="/sales" className="text-sm text-[#0d6efd]">সব বিক্রয় →</Link>}>
+          <Panel tone="green" title="সাম্প্রতিক ইনভয়েস" className={owner ? "xl:col-span-8" : "xl:col-span-12"} right={<Link href="/sales" className="text-sm text-[#0d6efd]">সব বিক্রয় →</Link>}>
             <div className="overflow-x-auto">
               <table className="w-full text-[.84rem]">
                 <thead>
@@ -428,8 +444,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
             </div>
           </Panel>
           {owner && (
-            <Panel title="প্রকাশনী অনুযায়ী বিক্রি" hint="শীর্ষ ৬" className="xl:col-span-4">
-              <HBars rows={D.pubs} total={net(cur) > 0 ? cur.sales : undefined} />
+            <Panel tone="sky" title="প্রকাশনী অনুযায়ী বিক্রি" hint="শীর্ষ ৬" className="xl:col-span-4">
+              <HBars color="#0284c7" rows={D.pubs} total={net(cur) > 0 ? cur.sales : undefined} />
             </Panel>
           )}
         </div>
