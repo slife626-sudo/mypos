@@ -17,7 +17,8 @@ import { docMsg, parseDocPayload, type ParsedDoc } from "@/lib/doc-input";
 import { asBatch, parseReturnPayload, partyExists, returnedSoFar } from "@/lib/doc-actions";
 import { getT } from "@/lib/i18n";
 import { splitOps } from "@/lib/pay-split-server";
-import { normShip, readShipForm } from "@/lib/shipping";
+import { courierFromForm, normShip, readShipForm } from "@/lib/shipping";
+import { courierFlagOps } from "@/lib/courier";
 import type { ActionState } from "@/components/DocEditor";
 
 const M = {
@@ -96,6 +97,7 @@ export async function createSale(_prev: ActionState, fd: FormData): Promise<Acti
       }),
       ...(await lineAndStockOps(id, d, stock)),
       ...(await splitOps("sales", id, d.paySplit)),
+      ...(await courierFlagOps(id, courierFromForm(fd))),
       // ড্রাফট থেকে এলে ড্রাফটটা মুছে যায়
       ...(draftId ? [db.delete(saleDrafts).where(eq(saleDrafts.id, draftId))] : []),
     ]),
@@ -219,6 +221,7 @@ export async function updateSale(id: number, _prev: ActionState, fd: FormData): 
       db.delete(saleLines).where(eq(saleLines.saleId, id)),
       ...(await lineAndStockOps(id, d, stock)),
       ...(await splitOps("sales", id, d.paySplit)),
+      ...(await courierFlagOps(id, courierFromForm(fd))),
     ]),
   );
   revalidatePath("/sales");

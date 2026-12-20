@@ -6,6 +6,8 @@
 export type ShipInfo = {
   /** ভিন্ন ঠিকানায় পাঠাতে হবে */
   on: boolean;
+  /** কুরিয়ারে যাবে (কুরিয়ারের "বুক বাকি" তালিকায় আসবে) */
+  courier: boolean;
   name: string;
   phone: string;
   address: string;
@@ -16,7 +18,7 @@ export type ShipInfo = {
   fromAddress: string;
 };
 
-export const EMPTY_SHIP: ShipInfo = { on: false, name: "", phone: "", address: "", date: "", note: "", fromName: "", fromPhone: "", fromAddress: "" };
+export const EMPTY_SHIP: ShipInfo = { on: false, courier: false, name: "", phone: "", address: "", date: "", note: "", fromName: "", fromPhone: "", fromAddress: "" };
 
 type SaleShipCols = {
   shipName: string | null;
@@ -30,10 +32,11 @@ type SaleShipCols = {
 };
 
 /** DB-র সারি → এডিটরের অবস্থা */
-export function shipFromRow(s: Partial<SaleShipCols>): ShipInfo {
+export function shipFromRow(s: Partial<SaleShipCols>, courier = false): ShipInfo {
   const name = s.shipName ?? "", phone = s.shipPhone ?? "", address = s.shipAddress ?? "";
   return {
     on: Boolean(name || phone || address),
+    courier,
     name,
     phone,
     address,
@@ -52,6 +55,7 @@ export function normShip(x: unknown): ShipInfo {
   const date = s("date", 10);
   return {
     on: Boolean(o.on),
+    courier: Boolean(o.courier),
     name: s("name", 200),
     phone: s("phone", 50),
     address: s("address", 1000),
@@ -90,3 +94,12 @@ export function readShipForm(fd: FormData): SaleShipCols {
 
 export const hasShip = (s: { shipName?: string | null; shipPhone?: string | null; shipAddress?: string | null }) =>
   Boolean(s.shipName || s.shipPhone || s.shipAddress);
+
+/** ফর্মের "ship" ফিল্ড থেকে "কুরিয়ারে যাবে" */
+export const courierFromForm = (fd: FormData) => {
+  try {
+    return normShip(JSON.parse(String(fd.get("ship") ?? "{}"))).courier;
+  } catch {
+    return false;
+  }
+};

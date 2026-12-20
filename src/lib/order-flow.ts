@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
-import { courierReady } from "./courier";
+import { courierReady, pendingWhere } from "./courier";
 import { FINAL, statusGroup } from "./courier-shared";
 import { todayDhaka } from "./docs";
 
@@ -30,13 +30,8 @@ export async function flowCounts(perms: Set<string>, days = 30): Promise<Flow> {
           .execute(sql`select count(*)::int as n, count(*) filter (where (created_at at time zone 'Asia/Dhaka')::date = ${today}::date)::int as t from sale_drafts`)
           .then((r) => r.rows[0] as { n: number; t: number })
       : Promise.resolve(null),
-    // কুরিয়ার পাতার "পাঠানো বাকি"-র একই শর্ত
-    db
-      .execute(sql`select count(*)::int as n from sales s left join customers c on c.id = s.customer_id
-        where s.status = 'posted' and s.doc_date >= ${from}
-          and (coalesce(s.ship_address, '') <> '' or coalesce(s.ship_name, '') <> '' or coalesce(c.address, '') <> '')
-          ${ready ? sql`and not exists (select 1 from courier_parcels p where p.sale_id = s.id and p.status not in ('failed', 'cancelled', 'cancelled_return_received', 'cancelled_return_proccessing', 'cancelled_return_rider_assigned'))` : sql``}`)
-      .then((r) => Number((r.rows[0] as { n: number }).n)),
+    // কুরিয়ার পাতার "বুক বাকি"-র একই শর্ত
+    pendingWhere(from).then((w) => db.execute(sql`select count(*)::int as n from sales s left join customers c on c.id = s.customer_id where ${w}`)).then((r) => Number((r.rows[0] as { n: number }).n)),
     ready
       ? db
           .execute(sql`select status, to_char(created_at at time zone 'Asia/Dhaka', 'YYYY-MM-DD') as cd,

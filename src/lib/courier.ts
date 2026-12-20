@@ -13,6 +13,33 @@ export async function courierReady(): Promise<boolean> {
   return ready;
 }
 
+let flagCol: boolean | null = null;
+/** courier-flag.sql চালানো হয়েছে কি না (sales.courier কলাম) */
+export async function courierFlagReady(): Promise<boolean> {
+  if (flagCol) return true;
+  const r = await db.execute(sql`select exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'sales' and column_name = 'courier') as ok`);
+  flagCol = Boolean((r.rows[0] as { ok: boolean }).ok);
+  return flagCol;
+}
+
+/** বিলে "কুরিয়ারে যাবে" বসানো (কলাম না থাকলে কিছুই করে না) — batch-এ দেওয়ার জন্য */
+export async function courierFlagOps(saleId: number, on: boolean) {
+  return (await courierFlagReady()) ? [db.execute(sql`update sales set courier = ${on} where id = ${saleId}`)] : [];
+}
+
+export async function courierFlagOf(saleId: number): Promise<boolean> {
+  const r = await db.execute(sql`select coalesce((to_jsonb(s) ->> 'courier')::boolean, false) as c from sales s where s.id = ${saleId}`);
+  return Boolean((r.rows[0] as { c?: boolean } | undefined)?.c);
+}
+
+/** "বুক বাকি": চালু বিল, এই সময়ের, "কুরিয়ারে যাবে" চিহ্ন দেওয়া (SQL না চালালে আগের মতো: ঠিকানা আছে এমন), আর চলমান পার্সেল নেই */
+export async function pendingWhere(from: string) {
+  const [ready, flag] = await Promise.all([courierReady(), courierFlagReady()]);
+  return sql`s.status = 'posted' and s.doc_date >= ${from}
+    and ${flag ? sql`s.courier is true` : sql`(coalesce(s.ship_address, '') <> '' or coalesce(s.ship_name, '') <> '' or coalesce(c.address, '') <> '')`}
+    ${ready ? sql`and not exists (select 1 from courier_parcels p where p.sale_id = s.id and p.status not in ('failed', 'cancelled', 'cancelled_return_received', 'cancelled_return_proccessing', 'cancelled_return_rider_assigned'))` : sql``}`;
+}
+
 export type Parcel = {
   id: number; sale_id: number; invoice: string; consignment_id: string | null; tracking_code: string | null; cod_amount: string; status: string; message: string | null;
   recipient_name: string | null; recipient_phone: string | null; recipient_address: string | null; note: string | null; created_at: string; status_at: string | null; by: string | null;
@@ -26,23 +53,24 @@ export async function parcelsOf(saleId: number): Promise<Parcel[]> {
   return r.rows as Parcel[];
 }
 
-export type Draft = { saleId: number; no: string; date: string; name: string; phone: string; address: string; cod: number; note: string; items: string; total: number; phoneOk: boolean; active: Parcel | null; status: string };
+export type Draft = { courier: boolean; saleId: number; no: string; date: string; name: string; phone: string; address: string; cod: number; note: string; items: string; total: number; phoneOk: boolean; active: Parcel | null; status: string };
 /** বিল থেকে পার্সেলের তথ্য: আলাদা ঠিকানা (ship_) থাকলে সেটা, না হলে কাস্টমারের */
 export async function drafts(where: ReturnType<typeof sql>, limit = 300): Promise<Draft[]> {
   const r = await db.execute(sql`
     select s.id, s.legacy_no, s.doc_date::text as d, s.status, s.total::float as total, s.paid::float as paid, s.note,
            coalesce(nullif(s.ship_name, ''), c.name, '') as name, coalesce(nullif(s.ship_phone, ''), c.phone, '') as phone,
-           coalesce(nullif(s.ship_address, ''), c.address, '') as address, coalesce(s.ship_note, '') as ship_note,
+           coalesce(nullif(s.ship_address, ''), c.address, '') as address, coalesce(s.ship_note, '') as ship_note, coalesce((to_jsonb(s) ->> 'courier')::boolean, false) as courier,
            coalesce((select sum(r.total) from sale_returns r where r.sale_id = s.id), 0)::float as ret,
            (select string_agg(coalesce(nullif(i.name_bn, ''), i.name) || ' ×' || trim_scale(l.qty)::text, ', ' order by l.id) from sale_lines l join items i on i.id = l.item_id where l.sale_id = s.id) as items
     from sales s left join customers c on c.id = s.customer_id
     where ${where} order by s.doc_date desc, s.id desc limit ${limit}`);
-  const rows = r.rows as { id: number; legacy_no: string | null; d: string; status: string; total: number; paid: number; note: string | null; name: string; phone: string; address: string; ship_note: string; ret: number; items: string | null }[];
+  const rows = r.rows as { id: number; legacy_no: string | null; d: string; status: string; total: number; paid: number; note: string | null; name: string; phone: string; address: string; ship_note: string; courier: boolean; ret: number; items: string | null }[];
   const ps = rows.length && (await courierReady()) ? ((await db.execute(sql`select ${COLS} from courier_parcels p left join users u on u.id = p.created_by where p.sale_id in (${sql.join(rows.map((x) => sql`${x.id}`), sql`, `)}) order by p.id desc`)).rows as Parcel[]) : [];
   return rows.map((x) => {
     const active = ps.find((p) => p.sale_id === x.id && !REBOOK.includes(p.status)) ?? null;
     return {
       saleId: x.id,
+      courier: Boolean(x.courier),
       no: docNo("S", x.id, x.legacy_no),
       date: x.d,
       name: x.name,
@@ -65,6 +93,7 @@ export type BookOut = { saleId: number; ok: boolean; text: string };
 
 /** বুক করা: আগে ডাটাবেসে "বুক হচ্ছে" লিখে রাখি (দুবার চাপলেও একটাই যায়), তারপর Steadfast-এ পাঠাই */
 export async function bookSales(list: BookIn[], userId: number): Promise<BookOut[]> {
+  if (await courierFlagReady()) await db.execute(sql`update sales set courier = true where id in (${sql.join(list.map((x) => sql`${Number(x.saleId)}`), sql`, `)}) and courier is not true`);
   const out: BookOut[] = [];
   const go: { p: BookIn; order: SfOrder; id: number }[] = [];
   const ds = await drafts(sql`s.id in (${sql.join(list.map((x) => sql`${x.saleId}`), sql`, `)})`, 600);

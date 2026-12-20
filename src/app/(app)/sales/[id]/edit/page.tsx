@@ -2,6 +2,7 @@ import { payMethods } from "@/lib/pay-methods";
 import { readSplit } from "@/lib/pay-split";
 import { loadSplit, splitReady } from "@/lib/pay-split-server";
 import { shipFromRow } from "@/lib/shipping";
+import { courierFlagOf } from "@/lib/courier";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { asc, eq, inArray } from "drizzle-orm";
@@ -74,7 +75,7 @@ export default async function EditSale({ params }: { params: Promise<{ id: strin
           paymentMethod: s.paymentMethod,
           paySplit: readSplit(await loadSplit("sales", id)),
           note: s.note ?? "",
-          ship: shipFromRow(s),
+          ship: shipFromRow(s, await courierFlagOf(id)),
           priceTier: lines.find((l) => l.priceTier)?.priceTier ?? "",
           lines: lines.map((l) => {
             const it = info.get(l.itemId);

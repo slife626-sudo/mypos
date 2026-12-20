@@ -4,12 +4,12 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { Draft, Parcel } from "@/lib/courier";
 import { GROUP_COLOR, REBOOK, bdPhone, statusBn, statusGroup, trackUrl } from "@/lib/courier-shared";
-import { bookAction, refreshAction } from "./actions";
+import { bookAction, refreshAction, setCourierAction } from "./actions";
 
 const tk = (n: number) => `৳ ${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 
 /** বিলের পাতায়: Steadfast-এ পাঠানো, ট্র্যাকিং ও অবস্থা */
-export function CourierBox({ draft, parcels, ready, keys, canBook, start = false }: { draft: Draft; parcels: Parcel[]; ready: boolean; keys: boolean; canBook: boolean; start?: boolean }) {
+export function CourierBox({ draft, parcels, ready, keys, canBook, start = false, flag = false }: { flag?: boolean; draft: Draft; parcels: Parcel[]; ready: boolean; keys: boolean; canBook: boolean; start?: boolean }) {
   const router = useRouter();
   const active0 = parcels.some((p) => !REBOOK.includes(p.status));
   // কুরিয়ার পাতা থেকে "ঠিকানা লিখুন" চাপলে ফর্ম খোলা অবস্থায় আসে
@@ -30,6 +30,15 @@ export function CourierBox({ draft, parcels, ready, keys, canBook, start = false
       setErr("");
       router.refresh();
     });
+  const [on, setOn] = useState(draft.courier);
+  const toggle = () =>
+    go(async () => {
+      const r = await setCourierAction([draft.saleId], !on).catch(() => ({ error: "ইন্টারনেট দেখে আবার চেষ্টা করুন" }));
+      if (r.error) return setErr(r.error);
+      setOn(!on);
+      setErr("");
+      router.refresh();
+    });
   const refresh = (id: number) =>
     go(async () => {
       const r = await refreshAction([id]).catch(() => ({ error: "ইন্টারনেট দেখে আবার চেষ্টা করুন" }));
@@ -47,6 +56,16 @@ export function CourierBox({ draft, parcels, ready, keys, canBook, start = false
           </button>
         )}
       </div>
+      {flag && !active && draft.status === "posted" && (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <span className={on ? "text-orange-800" : "text-gray-600"}>{on ? "📦 কুরিয়ারে যাবে: এই বিল \"বুক বাকি\" তালিকায় আছে" : "এই বিল কুরিয়ারের তালিকায় নেই"}</span>
+          {canBook && (
+            <button type="button" disabled={busy} onClick={toggle} className="text-brand underline disabled:opacity-50">
+              {on ? "তালিকা থেকে সরান" : "তালিকায় তুলুন"}
+            </button>
+          )}
+        </p>
+      )}
       {!keys && ready && <p className="text-sm text-amber-800">Steadfast-এর চাবি বসানো হয়নি, তাই পাঠানো যাচ্ছে না।</p>}
       {parcels.map((p) => {
         const g = statusGroup(p.status);

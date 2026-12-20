@@ -189,7 +189,7 @@ export async function POST(req: Request) {
     note: fullNote,
     priceTier: "",
     // কাস্টমারের ঠিকানাতেই পাঠাতে হলে শিপিং আলাদা লাগে না; পুরনো কাস্টমার অন্য ঠিকানা দিলে শিপিংয়ে
-    ship: { on: !sameAddr, name, phone, address, date: "", note: zone!.name, fromName: "", fromPhone: "", fromAddress: "" },
+    ship: { on: !sameAddr, courier: true, name, phone, address, date: "", note: zone!.name, fromName: "", fromPhone: "", fromAddress: "" },
     lines: out,
     total,
     source: "ecommerce",

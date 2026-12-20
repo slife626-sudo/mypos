@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { requirePerm } from "@/lib/auth";
-import { bookSales, courierReady, refreshParcels, type BookIn, type BookOut } from "@/lib/courier";
+import { sql } from "drizzle-orm";
+import { db } from "@/db";
+import { bookSales, courierFlagReady, courierReady, refreshParcels, type BookIn, type BookOut } from "@/lib/courier";
 import { sfReady } from "@/lib/steadfast";
 
 export async function bookAction(list: BookIn[]): Promise<{ error?: string; res?: BookOut[] }> {
@@ -26,4 +28,17 @@ export async function refreshAction(ids?: number[]): Promise<{ n?: number; error
   const r = await refreshParcels(Array.isArray(ids) ? ids.map(Number).filter((x) => x > 0).slice(0, 40) : undefined);
   revalidatePath("/courier");
   return r;
+}
+
+/** "কুরিয়ারে যাবে" চিহ্ন বদলানো (হিসাবে কোনো প্রভাব নেই) */
+export async function setCourierAction(saleIds: number[], on: boolean): Promise<{ error?: string }> {
+  await requirePerm("sales.create");
+  if (!(await courierFlagReady())) return { error: "আগে Neon-এ courier-flag.sql চালাতে হবে" };
+  const ids = (Array.isArray(saleIds) ? saleIds : []).map(Number).filter((x) => Number.isInteger(x) && x > 0).slice(0, 200);
+  if (!ids.length) return { error: "কোনো বিল বাছা হয়নি" };
+  await db.execute(sql`update sales set courier = ${Boolean(on)} where id in (${sql.join(ids.map((x) => sql`${x}`), sql`, `)})`);
+  revalidatePath("/courier");
+  revalidatePath("/sales/drafts");
+  for (const x of ids) revalidatePath(`/sales/${x}`);
+  return {};
 }

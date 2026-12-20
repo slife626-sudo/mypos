@@ -51,7 +51,13 @@ export default async function NewSale({ searchParams }: { searchParams: Promise<
         paySplit: readSplit((x as { paySplit?: unknown }).paySplit),
         note: x.note ?? "",
         priceTier: x.priceTier ?? "",
-        ship: normShip((x as { ship?: unknown }).ship),
+        ship: (() => {
+          const raw = (x as { ship?: Record<string, unknown> }).ship;
+          const v = normShip(raw);
+          // অনলাইন অর্ডার প্রায় সবই কুরিয়ারে যায় (পুরনো অর্ডারে চিহ্নটা ছিল না)
+          if (d.source === "ecommerce" && !(raw && "courier" in raw)) v.courier = true;
+          return v;
+        })(),
         lines: Array.isArray(x.lines) ? x.lines : [],
       };
       draftNote = bn

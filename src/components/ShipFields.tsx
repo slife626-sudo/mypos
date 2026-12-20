@@ -129,7 +129,12 @@ export function ShipToggle({
   };
 
   return (
-    <div>
+    <div className="space-y-2">
+      <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-gray-800">
+        <input type="checkbox" checked={value.courier} onChange={(e) => onChange({ ...value, courier: e.target.checked })} className="h-4 w-4 accent-orange-600" />
+        📦 {bn ? "কুরিয়ারে যাবে" : "Send by courier"}
+        <span className="font-normal text-gray-500">{bn ? "(কুরিয়ারের \"বুক বাকি\" তালিকায় আসবে)" : "(shows in courier to-book list)"}</span>
+      </label>
       <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-gray-800">
         <input
           type="checkbox"

@@ -7,7 +7,7 @@ import { FlowStrip } from "@/components/FlowStrip";
 import type { Draft, Parcel } from "@/lib/courier";
 import type { Flow } from "@/lib/order-flow";
 import { GROUP_COLOR, statusBn, trackUrl, type Group } from "@/lib/courier-shared";
-import { bookAction, refreshAction } from "./actions";
+import { bookAction, refreshAction, setCourierAction } from "./actions";
 
 const tk = (n: number) => `৳ ${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const bn = (n: number) => n.toLocaleString("bn-BD");
@@ -16,7 +16,7 @@ type P = Parcel & { group: Group; cur: boolean };
 const TABS = [["pending", "পাঠানো বাকি"], ["moving", "পথে আছে"], ["problem", "সমস্যা"], ["back", "বাতিল / ফেরত"], ["done", "পৌঁছেছে"]] as const;
 type Tab = (typeof TABS)[number][0];
 
-export function CourierCenter({ ready, keys, balance, pending, parcels, tab: t0, days, canBook, flow }: { flow: Flow; ready: boolean; keys: boolean; balance: { amount?: number; error?: string } | null; pending: Draft[]; parcels: P[]; tab: string; days: number; canBook: boolean }) {
+export function CourierCenter({ ready, keys, balance, pending, parcels, tab: t0, days, canBook, flow, flag }: { flow: Flow; flag: boolean; ready: boolean; keys: boolean; balance: { amount?: number; error?: string } | null; pending: Draft[]; parcels: P[]; tab: string; days: number; canBook: boolean }) {
   const router = useRouter();
   const [tab, setTab] = useState<Tab>(TABS.some((x) => x[0] === t0) ? (t0 as Tab) : "pending");
   const [pick, setPick] = useState<Set<number>>(new Set());
@@ -45,6 +45,16 @@ export function CourierCenter({ ready, keys, balance, pending, parcels, tab: t0,
       router.refresh();
     });
   };
+  const unflag = (saleId: number, no: string) =>
+    go(async () => {
+      const r = await setCourierAction([saleId], false).catch(() => ({ error: "ইন্টারনেট দেখে আবার চেষ্টা করুন" }));
+      if (r.error) return setMsg({ ok: false, t: r.error });
+      setMsg({ ok: true, t: `${no} তালিকা থেকে সরানো হয়েছে। দরকার হলে বিলের পাতা থেকে আবার তুলতে পারবেন।` });
+      const p = new Set(pick);
+      p.delete(saleId);
+      setPick(p);
+      router.refresh();
+    });
   const refresh = () =>
     go(async () => {
       const r = await refreshAction().catch(() => ({ error: "ইন্টারনেট দেখে আবার চেষ্টা করুন", n: 0 }));
@@ -86,7 +96,7 @@ export function CourierCenter({ ready, keys, balance, pending, parcels, tab: t0,
       {tab === "pending" && (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-3">
-            <p className="mr-auto text-sm text-gray-700">ঠিকানা আছে এমন বিল, শেষ {bn(days)} দিনের। COD = বিলের বাকি টাকা। নাম, ঠিকানা বা COD বদলাতে বিল নম্বরে চাপ দিন।</p>
+            <p className="mr-auto text-sm text-gray-700">{flag ? "📦 \"কুরিয়ারে যাবে\" চিহ্ন দেওয়া বিল" : "ঠিকানা আছে এমন বিল"}, শেষ {bn(days)} দিনের। COD = বিলের বাকি টাকা। নাম, ঠিকানা বা COD বদলাতে বিল নম্বরে চাপ দিন।</p>
             <select value={days} onChange={(e) => router.push(`/courier?tab=pending&days=${e.target.value}`)} className="input w-auto" aria-label="কত দিনের">
               <option value={7}>শেষ ৭ দিন</option>
               <option value={30}>শেষ ৩০ দিন</option>
@@ -116,7 +126,14 @@ export function CourierCenter({ ready, keys, balance, pending, parcels, tab: t0,
                       <td className="whitespace-nowrap"><Link href={`/sales/${d.saleId}`} className="font-medium text-brand hover:underline">{d.no}</Link><div className="text-sm text-gray-600">{day(d.date)}</div></td>
                       <td className="min-w-36"><div className="font-medium">{d.name || "—"}</div><div className={`text-sm ${d.phoneOk ? "text-gray-600" : "text-red-700"}`}>{d.phone || "মোবাইল নেই"}</div>{why && <Link href={`/sales/${d.saleId}?courier=1#courier`} className="text-sm text-red-700 underline">{why}, এখানে চাপ দিয়ে লিখুন</Link>}</td>
                       <td className="max-w-80 min-w-48 text-sm text-gray-700">{d.address}<div className="truncate text-gray-500" title={d.items}>{d.items}</div></td>
-                      <td className="text-right font-semibold whitespace-nowrap tabular-nums">{tk(d.cod)}</td>
+                      <td className="text-right whitespace-nowrap">
+                        <div className="font-semibold tabular-nums">{tk(d.cod)}</div>
+                        {flag && canBook && (
+                          <button type="button" disabled={busy} onClick={() => unflag(d.saleId, d.no)} className="mt-1 text-sm text-gray-600 underline hover:text-red-700">
+                            কুরিয়ারে যাবে না
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   );
                 })}

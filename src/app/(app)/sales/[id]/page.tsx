@@ -16,7 +16,7 @@ import { Flash } from "@/components/Flash";
 import { SalePrintActions } from "@/components/print/SalePrintActions";
 import { voidSale } from "../actions";
 import { CourierBox } from "../../courier/CourierBox";
-import { courierReady, drafts, parcelsOf } from "@/lib/courier";
+import { courierReady, drafts, parcelsOf, courierFlagReady } from "@/lib/courier";
 import { sfReady } from "@/lib/steadfast";
 import { sql } from "drizzle-orm";
 
@@ -105,7 +105,7 @@ export default async function SaleView({
       )}
       {!voided && <SalePrintActions id={id} lang={lang} justSaved={sp.ok === "saved"} share={share} />}
 
-      {!voided && (cReady || parcels.length > 0) && dr && <CourierBox draft={dr} parcels={parcels} ready={cReady} keys={sfReady()} canBook={user.perms.has("sales.create")} start={sp.courier === "1"} />}
+      {!voided && (cReady || parcels.length > 0) && dr && <CourierBox flag={await courierFlagReady()} draft={dr} parcels={parcels} ready={cReady} keys={sfReady()} canBook={user.perms.has("sales.create")} start={sp.courier === "1"} />}
       <div className="card space-y-5">
         <div className="flex flex-wrap justify-between gap-4">
           <div>
