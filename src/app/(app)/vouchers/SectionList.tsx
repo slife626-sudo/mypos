@@ -428,9 +428,8 @@ export async function SectionList({ secKey, searchParams }: { secKey: SectionKey
                       👁
                     </Link>
                     {Number(r.bills) > 0 && (
-                      <Link href={`/vouchers/${r.id}#bills`} title={bn ? `বিলের ছবি (${r.bills}টা)` : `Bill photos (${r.bills})`} className="relative inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
+                      <Link href={`/vouchers/${r.id}#bills`} title={bn ? "বিলের ছবি দেখুন" : "Bill photos"} className="inline-block rounded px-1.5 py-0.5 hover:bg-gray-100">
                         🧾
-                        {Number(r.bills) > 1 && <span className="absolute -top-1 -right-1 rounded-full bg-amber-500 px-1 text-[10px] leading-4 font-bold text-white">{r.bills}</span>}
                       </Link>
                     )}
                     {!voided && (
