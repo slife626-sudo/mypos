@@ -1,4 +1,6 @@
 import { Nav } from "@/components/Nav";
+import { ModMain } from "@/components/ModMain";
+import { MENU } from "@/lib/permissions";
 import { requireUser } from "@/lib/auth";
 import { getT } from "@/lib/i18n";
 
@@ -8,7 +10,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <>
       <Nav user={user} lang={lang} logoutLabel={t("logout")} dashLabel={t("dashboard")} />
-      <main className="w-full px-3 pb-24 pt-3 md:px-4 md:py-6">{children}</main>
+      <ModMain groups={MENU.map((g) => ({ key: g.key, hrefs: g.items.map((i) => i.href) }))}>{children}</ModMain>
     </>
   );
 }

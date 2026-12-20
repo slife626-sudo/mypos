@@ -142,7 +142,7 @@ export async function DocList({ kind, searchParams }: { kind: "sale" | "purchase
   const canCreate = user.perms.has(isSale ? "sales.create" : "purchases.create");
   const partyLabel = isSale ? (bn ? "কাস্টমার" : "Customer") : bn ? "সাপ্লায়ার" : "Supplier";
   const walkIn = isSale ? (bn ? "নগদ কাস্টমার" : "Walk-in") : "—";
-  const color = isSale ? "#2563eb" : "#7c3aed";
+  const color = isSale ? "#059669" : "#2563eb";
 
   return (
     <div className="space-y-3">

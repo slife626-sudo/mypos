@@ -43,6 +43,37 @@
   }
 }
 
+/* ভাগের রং (ModMain বসায়): শিরোনাম, কার্ড, টেবিলের মাথা — শুধু পর্দায়, প্রিন্টে সাদাকালো */
+:root {
+  --mod: #0d6efd;
+  --mod-soft: #eef4ff;
+  --mod-line: #cfe0ff;
+  --mod-ink: #1e3a8a;
+}
+@media screen {
+  .mod main h1 {
+    border-left: 4px solid var(--mod);
+    padding-left: 0.6rem;
+    line-height: 1.25;
+  }
+  /* যে পাতায় আগে থেকেই শিরোনামের পাশে রঙিন দাগ আছে, সেখানে দ্বিতীয় দাগ নয় */
+  .mod main :has(> span.h-9.rounded-full) h1 {
+    border-left: 0;
+    padding-left: 0;
+  }
+  .mod main .card {
+    border-top: 3px solid var(--mod-line);
+  }
+  .mod .data-table th {
+    background: var(--mod-soft);
+    color: var(--mod-ink);
+    border-bottom-color: var(--mod-line);
+  }
+  .mod .data-table tbody tr:hover td {
+    background: color-mix(in srgb, var(--mod-soft) 65%, white);
+  }
+}
+
 /* পর্দায় লেখা ও আইকন একটু বড় (প্রিন্টে আগের মতো) */
 @media screen {
   html {

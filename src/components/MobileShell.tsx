@@ -1,5 +1,7 @@
 "use client";
 
+import { MODS } from "@/lib/modules";
+
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
@@ -135,9 +137,11 @@ export function MobileShell({
             <div className="overflow-hidden rounded-xl bg-white shadow-sm">
               {groups.map((g, gi) => {
                 const ex = exp === g.key;
+                const m = MODS[g.key] ?? MODS.home;
                 return (
                   <div key={g.key} className={gi ? "border-t border-gray-100" : ""}>
                     <button type="button" onClick={() => setExp(ex ? null : g.key)} aria-expanded={ex} className="flex w-full items-center px-4 py-3 text-left font-semibold text-gray-800 active:bg-gray-50">
+                      <span aria-hidden className="mr-3 h-6 w-1.5 rounded-full" style={{ background: m.c }} />
                       <span className="flex-1">{g.label}</span>
                       <span className="mr-2 rounded-full bg-gray-100 px-2 text-xs font-normal text-gray-500">{g.items.length}</span>
                       <span className={`text-gray-400 transition-transform ${ex ? "rotate-90" : ""}`}>
@@ -145,12 +149,12 @@ export function MobileShell({
                       </span>
                     </button>
                     {ex && (
-                      <ul className="pb-2">
+                      <ul className="pb-2" style={{ ["--g" as string]: m.c, ["--gs" as string]: m.soft }}>
                         {g.items.map((i) => (
                           <li key={i.href}>
                             <Link
                               href={i.href}
-                              className={`mx-2 block rounded-lg px-4 py-2.5 text-[15px] active:bg-blue-50 ${isOn(i.href) ? "bg-blue-50 font-semibold text-blue-700" : "text-gray-700"}`}
+                              className={`mx-2 block rounded-lg px-4 py-2.5 text-[15px] active:bg-[var(--gs)] ${isOn(i.href) ? "bg-[var(--gs)] font-semibold text-[var(--g)]" : "text-gray-700"}`}
                             >
                               {i.label}
                             </Link>
