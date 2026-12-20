@@ -871,7 +871,7 @@ export function DocEditor({
         </div>
         {/* ভিন্ন ঠিকানায় পাঠানো (বিক্রয়) ও নোট — সেভের ঠিক উপরে */}
         <div className="card space-y-3 text-sm">
-          {mode === "sale" && <ShipToggle value={ship} onChange={setShip} lang={lang} />}
+          {mode === "sale" && <ShipToggle value={ship} onChange={setShip} lang={lang} customerId={partyId} />}
           <div>
             <label className="label">{t.note}</label>
             <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} className="input" />
