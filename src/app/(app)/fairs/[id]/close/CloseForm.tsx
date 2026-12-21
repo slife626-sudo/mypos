@@ -5,13 +5,14 @@ import { closeFair } from "../../actions";
 
 const tk = (x: number) => `৳ ${Math.round(x).toLocaleString("bn-BD")}`;
 const pc = (x: number) => `${(Math.round(x * 10) / 10).toLocaleString("bn-BD")}%`;
-type Exp = { id: number; amount: number; label: string; from: string };
+type Exp = { id: number; amount: number; label: string; from: string; date: string };
 
 export function CloseForm({ fairId, today, start, expected, gross, expenses, methods, blocked }: { fairId: number; today: string; start: string; expected: number; gross: number; expenses: Exp[]; methods: { v: string; label: string }[]; blocked: string }) {
   const [st, act, busy] = useActionState(closeFair, undefined);
   const [pays, setPays] = useState<{ m: string; a: string }[]>([{ m: methods[0]?.v ?? "cash", a: "" }]);
-  const [fromFair, setFromFair] = useState(expenses.length > 0);
-  const [picked, setPicked] = useState<Set<number>>(new Set(expenses.map((e) => e.id)));
+  // মেলা শুরুর আগের খরচ (অগ্রিম, স্টল ভাড়া) সাধারণত দোকানের টাকা থেকে যায়, তাই সেগুলোতে আগে থেকে টিক থাকে না
+  const [picked, setPicked] = useState<Set<number>>(new Set(expenses.filter((e) => e.date >= start).map((e) => e.id)));
+  const fromFair = true;
   const brought = pays.reduce((s, p) => s + (Math.round(Number(p.a)) || 0), 0);
   const addBack = fromFair ? expenses.filter((e) => picked.has(e.id)).reduce((s, e) => s + e.amount, 0) : 0;
   const sale = brought + addBack;
@@ -57,13 +58,10 @@ export function CloseForm({ fairId, today, start, expected, gross, expenses, met
 
       {expenses.length > 0 && (
         <div className="rounded-lg border border-gray-200 p-3">
-          <label className="flex cursor-pointer items-start gap-2 text-sm">
-            <input type="checkbox" checked={fromFair} onChange={(e) => setFromFair(e.target.checked)} className="mt-0.5 h-4 w-4" />
-            <span>
-              <b>মেলার খরচগুলো মেলার বিক্রির টাকা থেকেই দেওয়া হয়েছে</b>
-              <span className="block text-gray-600">টিক থাকলে খরচগুলো হাতে আনা টাকার সাথে যোগ করে আসল বিক্রি ধরা হবে। খরচ খরচের খাতেই থাকবে, দুবার কাটবে না। যে খরচ দোকানের টাকা থেকে দেওয়া, তার টিক তুলে দিন।</span>
-            </span>
-          </label>
+          <p className="text-sm">
+            <b>মেলার বিক্রির টাকা থেকে যে খরচগুলো দেওয়া হয়েছে, সেগুলোতে টিক দিন</b>
+            <span className="block text-gray-600">টিক দেওয়া খরচ হাতে আনা টাকার সাথে যোগ করে আসল বিক্রি ধরা হবে। খরচ খরচের খাতেই থাকবে, দুবার কাটবে না। মেলা শুরুর আগের খরচ (অগ্রিম, স্টল ভাড়া) সাধারণত দোকানের টাকা থেকে যায়, তাই সেগুলোতে টিক দেওয়া থাকে না।</span>
+          </p>
           {fromFair && (
             <ul className="mt-2 divide-y divide-gray-100 text-sm">
               {expenses.map((e) => (
@@ -80,8 +78,10 @@ export function CloseForm({ fairId, today, start, expected, gross, expenses, met
                       }}
                       className="h-4 w-4"
                     />
+                    <span className="w-20 shrink-0 text-gray-500 tabular-nums">{new Date(e.date + "T00:00:00").toLocaleDateString("bn-BD", { day: "numeric", month: "short" })}</span>
                     <span className="mr-auto">
                       {e.label}
+                      {e.date < start && <span className="ml-1 rounded bg-amber-100 px-1.5 text-xs text-amber-900">মেলা শুরুর আগে</span>}
                       {e.from && <span className="text-gray-500"> · {e.from} থেকে</span>}
                     </span>
                     <span className="tabular-nums">{tk(e.amount)}</span>

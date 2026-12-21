@@ -57,7 +57,7 @@ export default async function ClosePage({ params }: { params: Promise<{ id: stri
       <p className="text-sm text-gray-700">
         আনুমানিক {T.value - T.cost - expTotal - T.giftCost >= 0 ? "লাভ" : "ক্ষতি"}: আসার কথা {tk(T.value)} − বিক্রিত বইয়ের কেনা দাম {tk(T.cost)} − খরচ {tk(expTotal)} − সৌজন্য ও নষ্ট কপির কেনা দাম {tk(T.giftCost)} = <b>{tk(Math.abs(T.value - T.cost - expTotal - T.giftCost))}</b>
       </p>
-      <CloseForm fairId={f.id} today={todayDhaka()} start={f.start_date} expected={T.value} gross={T.gross} expenses={exps.map((e) => ({ id: e.id, amount: e.amount, label: [e.head, e.note].filter(Boolean).join(" · ") || "খরচ", from: e.paid_from ?? "" }))} methods={methods.filter((m) => m.active).map((m) => ({ v: m.v, label: m.label }))} blocked={blocked} />
+      <CloseForm fairId={f.id} today={todayDhaka()} start={f.start_date} expected={T.value} gross={T.gross} expenses={exps.map((e) => ({ id: e.id, amount: e.amount, label: [e.head, e.note].filter(Boolean).join(" · ") || "খরচ", from: e.paid_from ?? "", date: e.doc_date }))} methods={methods.filter((m) => m.active).map((m) => ({ v: m.v, label: m.label }))} blocked={blocked} />
       <details className="card overflow-x-auto">
         <summary className="cursor-pointer font-semibold">প্রতিটা বইয়ের হিসাব ({n(calc.length)}টা বই)</summary>
         <table className="data-table mt-2">

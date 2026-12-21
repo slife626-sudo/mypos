@@ -45,7 +45,7 @@ export async function openFair(_prev: { error?: string } | undefined, fd: FormDa
   await db.batch(
     asBatch([
       db.insert(customers).values({ id: cid, name: `বইমেলা: ${name}`.slice(0, 200), address: place }),
-      db.insert(warehouses).values({ id: wid, companyId: hw.company_id, code: `FAIR-${fid}`, name: `মেলা: ${name}`.slice(0, 200), nameBn: `মেলা: ${name}`.slice(0, 200), address: place, active: true }),
+      db.insert(warehouses).values({ id: wid, companyId: hw.company_id, code: `FAIR-W${wid}`, name: `মেলা: ${name}`.slice(0, 200), nameBn: `মেলা: ${name}`.slice(0, 200), address: place, active: true }),
       db.execute(sql`insert into user_warehouses (user_id, warehouse_id)
         select distinct u, ${wid}::int from (select user_id as u from user_warehouses where warehouse_id = ${home}::int union select ${user.id}::int) x
         on conflict do nothing`),
