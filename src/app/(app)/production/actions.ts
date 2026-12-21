@@ -13,7 +13,7 @@ import { asBatch } from "@/lib/doc-actions";
 import { allowedWarehouses, canUseWarehouse, isDate, nextIds } from "@/lib/docs";
 import { checkPayMethod } from "@/lib/pay-methods";
 import { loadOrder, type ProdFull } from "@/lib/production";
-import { calcProduction, isFixedStep, isFlat, poNo, type PData } from "@/lib/production-calc";
+import { billLines, calcProduction, isFixedStep, isFlat, poNo, type PData } from "@/lib/production-calc";
 import { pressReady } from "@/lib/press";
 import { stockShortages } from "@/lib/stock-check";
 import { expandStock, movementRows } from "@/lib/stock-expand";
@@ -386,7 +386,7 @@ export async function sendToWarehouse(orderId: number, version: number, p: { dat
   );
 }
 
-export type ClientDelivery = { date: string; warehouseId: string; qty: string; total: string; paid: string; method: string; note: string };
+export type ClientDelivery = { date: string; warehouseId: string; qty: string; total: string; paid: string; method: string; note: string; itemize?: boolean };
 
 /** ক্লায়েন্টকে ডেলিভারি: সাথে সাথে তাঁর নামে বিক্রয়ের বিল, আর কাজের আসল খরচ বিক্রিত পণ্যের খরচে */
 export async function deliverToClient(orderId: number, version: number, p: ClientDelivery): Promise<Res & { saleId?: number }> {
@@ -409,14 +409,24 @@ export async function deliverToClient(orderId: number, version: number, p: Clien
   const warehouseId = idOf(p.warehouseId);
   if (!warehouseId || !(await canUseWarehouse(user, warehouseId))) return { error: "কোন শাখার বিল, বাছুন" };
   // মোট টাকা হুবহু রাখতে দর উপরের পয়সায়, পার্থক্যটুকু লাইনের ছাড়ে
-  const unit = (total + BigInt(qty) - 1n) / BigInt(qty);
   const unitCost = o.calc.sendUnit.toFixed(2);
+  // ধাপ ভেঙে চাইলে কাগজ, ছাপা, ভাঁজ, সেলাই, বাঁধাই আলাদা লাইনে; প্রতিটা লাইন একই কপি সংখ্যায়, মোট টাকা খরচের অনুপাতে
+  const lineOf = (share: bigint, cost: number, remarks: string) => {
+    const u = (share + BigInt(qty) - 1n) / BigInt(qty);
+    return { itemId: o.order.itemId, qty: `${qty}.000`, unitPrice: moneyStr(u), discount: moneyStr(u * BigInt(qty) - share), lineTotal: moneyStr(share), unitCost: cost.toFixed(2), remarks: remarks.slice(0, 200) };
+  };
+  // ধাপ ভেঙে: প্রতি কপির দর পয়সায় নিচে, বাকি পয়সা সবচেয়ে বড় লাইনে (ফর্মে যা দেখায় ঠিক তাই)
+  const split = p.itemize ? billLines(o.calc.bind.heads, o.steps, Number(total), qty) : [];
+  const draftLines = split.length
+    ? split.map((x, i) => lineOf(BigInt(x.line), o.calc.sendUnit * x.w, i === 0 ? `${o.order.title} — ${x.name}` : x.name))
+    : [lineOf(total, o.calc.sendUnit, o.order.title)];
   const [[saleId], [id]] = await Promise.all([nextIds("sales"), nextIds("production_deliveries")]);
+  const lines = draftLines.map((l) => ({ ...l, saleId }));
   const done = await commit(
     [{ id: orderId, version }],
     [
       db.insert(sales).values({ id: saleId, docDate: p.date, warehouseId, customerId: o.order.customerId, subtotal: moneyStr(total), discount: "0.00", total: moneyStr(total), paid: moneyStr(paid), paymentMethod: method, note: text([poNo(orderId), text(p.note, 300)].filter(Boolean).join(" · "), 500), createdBy: user.id }),
-      db.insert(saleLines).values({ saleId, itemId: o.order.itemId, qty: `${qty}.000`, unitPrice: moneyStr(unit), discount: moneyStr(unit * BigInt(qty) - total), lineTotal: moneyStr(total), unitCost, remarks: o.order.title.slice(0, 200) }),
+      db.insert(saleLines).values(lines),
       db.insert(productionDeliveries).values({ id, orderId, docDate: p.date, warehouseId, qty, unitCost, saleId, note: text(p.note, 500), createdBy: user.id }),
     ],
   );

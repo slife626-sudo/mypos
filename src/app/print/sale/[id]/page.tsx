@@ -71,7 +71,9 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
   const no = docNo("S", s.id, s.legacyNo);
   const total = Number(s.total), paid = Number(s.paid), due = total - paid;
   const retTotal = returns.reduce((a, r) => a + Number(r.total), 0);
-  const qtySum = lines.reduce((a, l) => a + Number(l.qty), 0);
+  // একই কাজের ধাপ ভাঙা বিল (সব লাইনে একই আইটেম আর একই কপি): মোট কপি ওই সংখ্যাই, যোগফল নয়
+  const sameJob = lines.length > 1 && lines.every((l) => l.itemId === lines[0].itemId && Number(l.qty) === Number(lines[0].qty));
+  const qtySum = sameJob ? Number(lines[0].qty) : lines.reduce((a, l) => a + Number(l.qty), 0);
   const a4rows: A4Row[] = lines.map((l) => {
     const it = info.get(l.itemId);
     return {
@@ -355,7 +357,7 @@ export default async function PrintSale({ params, searchParams }: { params: Prom
           </table>
         </div>
 
-        <A4Lines lang={lang} rows={a4rows} netLabel={bn ? "বিক্রয় মূল্য" : "Net price"} />
+        <A4Lines lang={lang} rows={a4rows} netLabel={bn ? "বিক্রয় মূল্য" : "Net price"} qtyTotal={qtySum} />
         <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}>
           <A4Summary lang={lang} rows={a4rows} extraDisc={Number(s.discount) - Number(s.roundOff)} roundOff={Number(s.roundOff)} charge={Number(s.serviceCharge)} paid={paid} returned={retTotal} />
         </div>

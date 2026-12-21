@@ -189,3 +189,31 @@ export const money = (n: number, d = 0) => `৳ ${(Math.abs(n) < 0.005 ? 0 : n).
 export const num = (n: number) => n.toLocaleString("en-IN");
 /** যে ধাপগুলো সব অর্ডারে নিজে থেকেই থাকে, তাই আলাদা করে যোগ করা যায় না */
 export const isFixedStep = (name: string) => /^(ছাপা|ছাপানো|প্রিন্ট|প্রিন্টিং|প্লেট|প্লেট\s*\(?ctp\)?|ctp|বাঁধাই)$/i.test(name.trim());
+
+/**
+ * ক্লায়েন্টের বিল ধাপ ভেঙে: এক কপির খরচের ভাগ (কাগজ, ছাপা, ভাঁজ, সেলাই, বাঁধাই…) অনুযায়ী মোট টাকা ভাগ।
+ * ফল পয়সায়, যোগফল ঠিক মোট টাকার সমান। খরচ না থাকলে খালি (তখন এক লাইনেই বিল)।
+ */
+export function billParts(heads: Head[], steps: PStep[], totalPaisa: number): { name: string; share: number; w: number }[] {
+  const g = new Map<string, number>();
+  for (const h of heads) if (h.v > 0) g.set(stepTitle(steps, h.lane, h.name), (g.get(stepTitle(steps, h.lane, h.name)) ?? 0) + h.v);
+  const W = [...g.values()].reduce((a, v) => a + v, 0);
+  if (!W || totalPaisa <= 0) return [];
+  // প্রতিটা ভাগ পূর্ণ টাকায় (বিল পরিষ্কার দেখায়); পয়সার বাকিটুকু সবচেয়ে বড় ভাগে
+  const parts = [...g].map(([name, v]) => ({ name, w: v / W, share: Math.floor((totalPaisa * v) / W / 100) * 100 }));
+  const order = parts.map((_, i) => i).sort((a, b) => parts[b].w - parts[a].w);
+  let left = totalPaisa - parts.reduce((a, p) => a + p.share, 0);
+  for (let k = 0; left >= 100; k++, left -= 100) parts[order[k % order.length]].share += 100;
+  parts[order[0]].share += left;
+  return parts;
+}
+
+/** ধাপ ভাঙা বিলের লাইন: প্রতি কপির দর পয়সায় নিচে, বাকি পয়সা সবচেয়ে বড় লাইনে — যোগফল ঠিক মোট টাকা */
+export function billLines(heads: Head[], steps: PStep[], totalPaisa: number, qty: number): { name: string; w: number; line: number }[] {
+  const parts = billParts(heads, steps, totalPaisa);
+  if (parts.length < 2 || qty <= 0) return [];
+  const lines = parts.map((x) => ({ name: x.name, w: x.w, line: Math.floor(x.share / qty) * qty }));
+  const big = parts.reduce((b, x, i) => (x.share > parts[b].share ? i : b), 0);
+  lines[big].line += totalPaisa - lines.reduce((a, l) => a + l.line, 0);
+  return lines;
+}

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import type { ProdCost, ProdDelivery, ProdJob, ProdMove } from "@/lib/production";
-import { LANE_BN, calcProduction, isFlat, money, num, partName, poNo, residualLabel, stepTitle, type PStep, type StepCalc } from "@/lib/production-calc";
+import { LANE_BN, billLines, calcProduction, isFlat, money, num, partName, poNo, residualLabel, stepTitle, type PStep, type StepCalc } from "@/lib/production-calc";
 import { SearchSelect, type SelOpt } from "@/components/SearchSelect";
 import { quickAddParty } from "@/app/(app)/parties/actions";
 import { compareRows } from "@/lib/press-calc";
@@ -552,10 +552,11 @@ function ClientSend({ P, C, noBill, live, close }: { P: Props; C: Cc; noBill: bo
   const priced = q && !q.own && q.price > 0 ? q : null;
   // পুরো পরিমাণ দিয়ে শেষ হলে ঠিক করা দামের বাকিটা, নাহলে দর ধরে
   const fair = (n: number) => (!priced || !n ? "" : n + C.sent === priced.qty ? Math.max(0, priced.price - billed).toFixed(2) : ((priced.price / priced.qty) * n).toFixed(2)).replace(/\.00$/, "");
-  const [f, setF] = useState({ date: P.today, warehouseId: P.warehouses.length === 1 ? String(P.warehouses[0].id) : String(P.data.deliveries.at(-1)?.warehouseId ?? ""), qty: have ? String(have) : "", total: fair(have), paid: "", method: P.methods[0]?.v ?? "cash", note: "" });
-  const up = (k: keyof typeof f) => (v: string) => setF((o) => ({ ...o, [k]: v }));
+  const [f, setF] = useState({ date: P.today, warehouseId: P.warehouses.length === 1 ? String(P.warehouses[0].id) : String(P.data.deliveries.at(-1)?.warehouseId ?? ""), qty: have ? String(have) : "", total: fair(have), paid: "", method: P.methods[0]?.v ?? "cash", note: "", itemize: false });
+  const up = (k: Exclude<keyof typeof f, "itemize">) => (v: string) => setF((o) => ({ ...o, [k]: v }));
   const sv = useSave(close);
   const n = toNum(f.qty), t = toNum(f.total);
+  const parts = f.itemize ? billLines(C.bind.heads, P.data.steps, Math.round(t * 100), n) : [];
   const why = !live ? "অর্ডার বন্ধ থাকায় দেওয়া যাবে না।" : !P.can.send ? "মাল দেওয়ার অনুমতি আপনার নেই।" : !P.can.bill ? "বিল করতে বিক্রয়ের অনুমতি লাগবে।" : have <= 0 ? "তৈরি কোনো মাল এখন জমা নেই।" : !P.warehouses.length ? "আপনাকে কোনো শাখা দেওয়া নেই। অ্যাডমিনকে বলুন।" : "";
   return (
     <Dialog title="ক্লায়েন্টকে দেওয়া ও বিল" sub={`${P.order.client?.name} · তৈরি আছে ${num(have)}`} close={close}>
@@ -570,6 +571,22 @@ function ClientSend({ P, C, noBill, live, close }: { P: Props; C: Cc; noBill: bo
             {toNum(f.paid) > 0 && <Fld label="কীভাবে পেলেন"><select value={f.method} onChange={(e) => up("method")(e.target.value)} className="input">{P.methods.map((m) => <option key={m.v} value={m.v}>{m.label}</option>)}</select></Fld>}
           </div>
           <Fld label="নোট"><input value={f.note} maxLength={300} onChange={(e) => up("note")(e.target.value)} className="input" /></Fld>
+          <div className="rounded-lg border border-gray-200 p-3">
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" checked={f.itemize} onChange={(e) => setF((o) => ({ ...o, itemize: e.target.checked }))} className="h-4 w-4" />
+              বিলে কাজের ধাপ ভেঙে দেখান (কাগজ, ছাপা, ভাঁজ, সেলাই, বাঁধাই…)
+            </label>
+            {!f.itemize && <p className="mt-1 text-sm text-gray-600">টিক না দিলে বিলে এক লাইনে মোট টাকা যাবে।</p>}
+            {f.itemize && (parts.length > 1 ? (
+              <table className="mt-2 w-full text-sm">
+                <tbody>
+                  {parts.map((x) => <tr key={x.name} className="border-t border-gray-100"><td className="py-1">{x.name}</td><td className="py-1 text-right text-gray-600 tabular-nums">{num(n)} × {money(x.line / n / 100, 2)}</td><td className="py-1 text-right tabular-nums">{money(x.line / 100, 2)}</td></tr>)}
+                  <tr className="border-t border-gray-300 font-semibold"><td className="py-1">মোট</td><td /><td className="py-1 text-right tabular-nums">{money(t, 2)}</td></tr>
+                </tbody>
+              </table>
+            ) : <p className="mt-1 text-sm text-amber-800">ধাপের খরচ এখনো লেখা নেই, তাই ভাঙা যাবে না। বিলে এক লাইনেই যাবে।</p>)}
+            {f.itemize && parts.length > 1 && <p className="mt-1 text-xs text-gray-500">মোট টাকা প্রতিটা ধাপের আসল খরচের অনুপাতে ভাগ হয়েছে।</p>}
+          </div>
           {n > 0 && t > 0 && C.sendUnit > 0 && <p className={`rounded-lg p-3 text-sm ${t < n * C.sendUnit ? "bg-red-50 text-red-800" : "bg-blue-50 text-blue-900"}`}>এই {num(n)}টার আসল খরচ {money(n * C.sendUnit)}, {t < n * C.sendUnit ? "ক্ষতি" : "লাভ"} <b>{money(Math.abs(t - n * C.sendUnit))}</b>।</p>}
           {(noBill || C.sendUnit <= 0) && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">কিছু কাজের খরচের বিল এখনো লেখা হয়নি। আগে লিখলে লাভের হিসাব ঠিক আসবে।</p>}
           <p className="text-sm text-gray-600">বিলটা বিক্রয়ের তালিকায় উঠবে, সেখান থেকে প্রিন্ট বা WhatsApp-এ পাঠানো যাবে। আগে নেওয়া অগ্রিম ক্লায়েন্টের বাকি থেকে নিজে কমে।</p>

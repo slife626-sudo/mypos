@@ -26,10 +26,10 @@ export const A4_CSS = `
   @media print { table.l4 th { print-color-adjust: exact; -webkit-print-color-adjust: exact } }
 `;
 
-export function A4Lines({ lang, rows, netLabel }: { lang: "bn" | "en"; rows: A4Row[]; netLabel: string }) {
+export function A4Lines({ lang, rows, netLabel, qtyTotal }: { lang: "bn" | "en"; rows: A4Row[]; netLabel: string; /** মোটের ঘরে দেখানোর সংখ্যা (না দিলে যোগফল) */ qtyTotal?: number }) {
   const bn = lang === "bn";
   const f = mk(bn);
-  const qty = rows.reduce((a, r) => a + r.qty, 0);
+  const qty = qtyTotal ?? rows.reduce((a, r) => a + r.qty, 0);
   const total = rows.reduce((a, r) => a + r.qty * r.price - r.disc, 0);
   return (
     <table className="l4">
