@@ -260,7 +260,7 @@ export default async function FairPage({ params, searchParams }: { params: Promi
           </table>
         </div>
       )}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-3">
         <div className="card overflow-x-auto p-0">
           <h2 className="px-4 pt-3 font-semibold">📦 বই আসা-যাওয়া</h2>
           <table className="data-table">
