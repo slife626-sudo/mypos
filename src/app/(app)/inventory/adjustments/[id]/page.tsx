@@ -36,7 +36,7 @@ export default async function AdjustmentView({ params, searchParams }: { params:
           <div>
             <div className="text-lg font-bold">{docNo("ADJ", id)}</div>
             <div className="text-sm text-gray-600">
-              {row.warehouse} · {row.a.kind === "opening" ? (bn ? "ওপেনিং স্টক" : "Opening stock") : bn ? "স্টক সমন্বয়" : "Adjustment"}
+              {row.warehouse} · {row.a.kind === "opening" ? (bn ? "ওপেনিং স্টক" : "Opening stock") : row.a.kind === "promo" ? (bn ? "সৌজন্য কপি (প্রচার খরচ)" : "Complimentary copies") : bn ? "স্টক সমন্বয়" : "Adjustment"}
             </div>
           </div>
           <div className="text-right text-sm">

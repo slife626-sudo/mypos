@@ -33,10 +33,12 @@ export default async function FairPage({ params, searchParams }: { params: Promi
   const sent = trs.filter((t) => t.inbound && t.status === "received").reduce((s, t) => s + t.qty, 0);
   const atFair = rows.reduce((s, r) => s + r.stock, 0);
   const valueAtFair = rows.reduce((s, r) => s + (fairUnitPaisa(r.price, f.discount_pct) * r.stock) / 100, 0);
-  const counted = rows.reduce((s, r) => s + r.ret + r.gift, 0);
+  const counted = rows.reduce((s, r) => s + r.ret + r.gift + r.damage, 0);
   const sold = rep.reduce((s, r) => s + r.sold, 0);
   const cogs = rep.reduce((s, r) => s + r.cost, 0);
-  const profit = (f.received ?? 0) - cogs - expTotal;
+  const giftCost = rep.reduce((s, r) => s + r.gift_cost, 0);
+  const dmgCost = rep.reduce((s, r) => s + r.damage_cost, 0);
+  const profit = (f.received ?? 0) - cogs - expTotal - giftCost - dmgCost;
   const ok = { opened: "মেলা খোলা হয়েছে। এখন বই পাঠান।", sent: "বই মেলায় পাঠানো হয়েছে, মেলার স্টকে যোগ হয়েছে।", closed: "মেলা বন্ধ হয়েছে। নিচে পুরো হিসাব।" }[sp.ok ?? ""];
 
   return (
@@ -61,7 +63,7 @@ export default async function FairPage({ params, searchParams }: { params: Promi
             <Stat tone="#2563eb" label="মোট পাঠানো" value={`${n(sent)} কপি`} />
             <Stat tone="#d97706" label="এখন মেলায় (হিসাবে)" value={`${n(atFair)} কপি`} sub={`ছাড়ের পর দাম ${tk(valueAtFair)}`} />
             <Stat tone="#e11d48" label="মেলার খরচ" value={tk(expTotal)} sub={`${n(exps.length)}টা এন্ট্রি`} />
-            <Stat tone="#7c3aed" label="শেষে গোনা হয়েছে" value={`${n(counted)} কপি`} sub={counted ? "ফেরত ও সৌজন্য মিলে" : "এখনো গোনা শুরু হয়নি"} />
+            <Stat tone="#7c3aed" label="শেষে গোনা হয়েছে" value={`${n(counted)} কপি`} sub={counted ? "ফেরত, সৌজন্য ও নষ্ট মিলে" : "এখনো গোনা শুরু হয়নি"} />
           </div>
           <div className="flex flex-wrap gap-2">
             {can && (
@@ -84,7 +86,7 @@ export default async function FairPage({ params, searchParams }: { params: Promi
             )}
           </div>
           <p className="text-sm text-gray-600">
-            মেলা চলাকালে কিছু লিখতে হবে না। শুধু খরচগুলো দেবেন। শেষে অবিক্রিত বই গুনবেন, আর যা গোনা যাবে না সেটাই বিক্রি ধরা হবে। কাউকে উপহার দিলে বা বই নষ্ট হলে গোনার সময় "সৌজন্য / নষ্ট" ঘরে গুনবেন।
+            মেলা চলাকালে কিছু লিখতে হবে না। শুধু খরচগুলো দেবেন। শেষে অবিক্রিত বই গুনবেন, আর যা গোনা যাবে না সেটাই বিক্রি ধরা হবে। কাউকে উপহার দিলে গোনার সময় "সৌজন্য কপি" ঘরে, আর বই নষ্ট হলে "নষ্ট বই" ঘরে গুনবেন।
           </p>
         </>
       ) : (
@@ -92,8 +94,8 @@ export default async function FairPage({ params, searchParams }: { params: Promi
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <Stat tone="#059669" label="বিক্রি" value={`${n(sold)} কপি`} sub={`মোট পাঠানো ${n(sent)} কপি`} />
             <Stat tone="#2563eb" label="হাতে এসেছে" value={tk(f.received ?? 0)} sub={f.expected !== null && Math.abs((f.received ?? 0) - f.expected) >= 1 ? `আসার কথা ছিল ${tk(f.expected)} (${(f.received ?? 0) < f.expected ? "কম" : "বেশি"} ${tk(Math.abs((f.received ?? 0) - f.expected))})` : "যা আসার কথা ঠিক তাই"} />
-            <Stat tone="#e11d48" label="খরচ" value={tk(expTotal)} sub={`বইয়ের কেনা দাম ${tk(cogs)}`} />
-            <Stat tone={profit >= 0 ? "#059669" : "#dc2626"} label={profit >= 0 ? "নিট লাভ" : "নিট ক্ষতি"} value={tk(Math.abs(profit))} sub="হাতে আসা − বইয়ের কেনা দাম − খরচ" />
+            <Stat tone="#e11d48" label="খরচ" value={tk(expTotal)} sub={`বিক্রিত বইয়ের কেনা দাম ${tk(cogs)}${giftCost ? `, সৌজন্য ${tk(giftCost)}` : ""}${dmgCost ? `, নষ্ট ${tk(dmgCost)}` : ""}`} />
+            <Stat tone={profit >= 0 ? "#059669" : "#dc2626"} label={profit >= 0 ? "নিট লাভ" : "নিট ক্ষতি"} value={tk(Math.abs(profit))} sub="হাতে আসা − বইয়ের কেনা দাম − খরচ − সৌজন্য ও নষ্ট কপি" />
           </div>
           <div className="flex flex-wrap gap-3 text-sm">
             {f.sale_id && (
@@ -108,7 +110,17 @@ export default async function FairPage({ params, searchParams }: { params: Promi
             )}
             {f.gift_adjust_id && (
               <Link className="text-brand hover:underline" href={`/inventory/adjustments/${f.gift_adjust_id}`}>
-                সৌজন্য/নষ্টের সমন্বয় #{f.gift_adjust_id}
+                সৌজন্য কপি (প্রচার খরচ) #{f.gift_adjust_id}
+              </Link>
+            )}
+            {f.damage_adjust_id && (
+              <Link className="text-brand hover:underline" href={`/inventory/adjustments/${f.damage_adjust_id}`}>
+                নষ্ট বইয়ের সমন্বয় #{f.damage_adjust_id}
+              </Link>
+            )}
+            {f.customer_id && (
+              <Link className="text-brand hover:underline" href={`/reports/ledger?type=customer&id=${f.customer_id}&from=2000-01-01`}>
+                মেলার কাস্টমার লেজার
               </Link>
             )}
           </div>
@@ -120,7 +132,8 @@ export default async function FairPage({ params, searchParams }: { params: Promi
                   <th>বই</th>
                   <th className="text-right">পাঠানো</th>
                   <th className="text-right">ফেরত</th>
-                  <th className="text-right">সৌজন্য/নষ্ট</th>
+                  <th className="text-right">সৌজন্য</th>
+                  <th className="text-right">নষ্ট</th>
                   <th className="text-right">বিক্রি</th>
                   <th className="text-right">বিক্রির টাকা</th>
                 </tr>
@@ -135,6 +148,7 @@ export default async function FairPage({ params, searchParams }: { params: Promi
                     <td className="text-right tabular-nums">{n(r.sent)}</td>
                     <td className="text-right tabular-nums">{r.back ? n(r.back) : "—"}</td>
                     <td className="text-right tabular-nums">{r.gift ? n(r.gift) : "—"}</td>
+                    <td className="text-right tabular-nums">{r.damage ? n(r.damage) : "—"}</td>
                     <td className={`text-right font-semibold tabular-nums ${r.sold ? "" : "text-red-700"}`}>{r.sold ? n(r.sold) : "০ (চলেনি)"}</td>
                     <td className="text-right tabular-nums">{r.amt ? tk(r.amt) : "—"}</td>
                   </tr>

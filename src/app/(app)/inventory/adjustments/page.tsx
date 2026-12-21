@@ -59,7 +59,7 @@ export default async function Adjustments() {
                   <Link href={`/inventory/adjustments/${r.id}`} className="text-brand hover:underline">{docNo("ADJ", r.id)}</Link>
                 </td>
                 <td>{fmtDate(r.docDate, lang)}</td>
-                <td>{r.kind === "opening" ? (bn ? "ওপেনিং স্টক" : "Opening") : bn ? "সমন্বয়" : "Adjustment"}</td>
+                <td>{r.kind === "opening" ? (bn ? "ওপেনিং স্টক" : "Opening") : r.kind === "promo" ? (bn ? "সৌজন্য কপি (প্রচার)" : "Complimentary") : bn ? "সমন্বয়" : "Adjustment"}</td>
                 <td>{r.warehouse}</td>
                 <td className="text-right">{r.lines}</td>
                 <td className="max-w-xs truncate text-gray-600">{r.note}</td>

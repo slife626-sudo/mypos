@@ -6,7 +6,9 @@ import type { ItemHit } from "@/lib/item-hit";
 import type { FairRow } from "@/lib/fairs";
 import { countChange, countRows } from "../../actions";
 
-type Kind = "ret" | "gift";
+type Kind = "ret" | "gift" | "damage";
+const MY = { ret: "my_ret", gift: "my_gift", damage: "my_damage" } as const;
+const KL = { ret: "ফেরত", gift: "সৌজন্য", damage: "নষ্ট" } as const;
 const n = (x: number) => (Math.round(x * 1000) / 1000).toLocaleString("bn-BD");
 const key = (r: { item_id: number; barcode: string }) => `${r.item_id}:${r.barcode}`;
 
@@ -43,7 +45,7 @@ export function CountSheet({ fairId, wh, initial, locked }: { fairId: number; wh
         setRows(r.rows);
         const row = r.rows.find((x) => x.item_id === itemId && (x.barcode === barcode || !barcode));
         setFlash(row ? key(row) : "");
-        if (label && row) setMsg({ ok: true, t: `${label}: আমার গোনা ${n(k === "ret" ? row.my_ret : row.my_gift)}, সবার মিলে ${n(k === "ret" ? row.ret : row.gift)}` });
+        if (label && row) setMsg({ ok: true, t: `${label} (${KL[k]}): আমার গোনা ${n(row[MY[k]])}, সবার মিলে ${n(row[k])}` });
       }
     } catch {
       setMsg({ ok: false, t: "সেভ হয়নি, ইন্টারনেট দেখে আবার স্ক্যান করুন" });
@@ -74,12 +76,13 @@ export function CountSheet({ fairId, wh, initial, locked }: { fairId: number; wh
     setHits(items.slice(0, 12));
   };
 
-  const mine = rows.filter((r) => (kind === "ret" ? r.my_ret : r.my_gift) > 0);
-  const tot = rows.reduce((a, r) => ({ stock: a.stock + r.stock, ret: a.ret + r.ret, gift: a.gift + r.gift }), { stock: 0, ret: 0, gift: 0 });
+  const mine = rows.filter((r) => r[MY[kind]] > 0);
+  const tot = rows.reduce((a, r) => ({ stock: a.stock + r.stock, ret: a.ret + r.ret, gift: a.gift + r.gift, damage: a.damage + r.damage }), { stock: 0, ret: 0, gift: 0, damage: 0 });
+  const used = (r: FairRow) => r.ret + r.gift + r.damage;
   const f = filter.trim().toLowerCase();
-  const shown = rows.filter((r) => r.ret + r.gift > 0 && (!f || `${r.name} ${r.sku ?? ""} ${r.barcode} ${r.publisher ?? ""}`.toLowerCase().includes(f)));
-  const none = rows.filter((r) => r.stock > 0 && r.ret + r.gift === 0);
-  const over = rows.filter((r) => r.ret + r.gift > r.stock + 0.0005);
+  const shown = rows.filter((r) => used(r) > 0 && (!f || `${r.name} ${r.sku ?? ""} ${r.barcode} ${r.publisher ?? ""}`.toLowerCase().includes(f)));
+  const none = rows.filter((r) => r.stock > 0 && used(r) === 0);
+  const over = rows.filter((r) => used(r) > r.stock + 0.0005);
 
   return (
     <div className="space-y-4">
@@ -89,10 +92,11 @@ export function CountSheet({ fairId, wh, initial, locked }: { fairId: number; wh
           {(
             [
               ["ret", "📦 ফেরত আসা বই"],
-              ["gift", "🎁 সৌজন্য / নষ্ট"],
+              ["gift", "🎁 সৌজন্য কপি"],
+              ["damage", "⚠ নষ্ট বই"],
             ] as [Kind, string][]
           ).map(([k, l]) => (
-            <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => setKind(k)} className={`rounded-full border px-4 py-2 text-sm font-semibold ${kind === k ? (k === "ret" ? "border-blue-600 bg-blue-600 text-white" : "border-rose-600 bg-rose-600 text-white") : "border-gray-300 bg-white text-gray-700"}`}>
+            <button key={k} type="button" role="tab" aria-selected={kind === k} onClick={() => setKind(k)} className={`rounded-full border px-4 py-2 text-sm font-semibold ${kind === k ? (k === "ret" ? "border-blue-600 bg-blue-600 text-white" : k === "gift" ? "border-rose-600 bg-rose-600 text-white" : "border-amber-600 bg-amber-600 text-white") : "border-gray-300 bg-white text-gray-700"}`}>
               {l}
             </button>
           ))}
@@ -114,8 +118,8 @@ export function CountSheet({ fairId, wh, initial, locked }: { fairId: number; wh
             disabled={locked}
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder={kind === "ret" ? "বারকোড স্ক্যান করুন বা নাম লিখুন" : "সৌজন্য/নষ্ট বইয়ের বারকোড বা নাম"}
-            className={`input h-12 text-base ${kind === "gift" ? "border-rose-300" : ""}`}
+            placeholder={kind === "ret" ? "বারকোড স্ক্যান করুন বা নাম লিখুন" : kind === "gift" ? "উপহার দেওয়া বইয়ের বারকোড বা নাম" : "নষ্ট বইয়ের বারকোড বা নাম"}
+            className={`input h-12 text-base ${kind === "gift" ? "border-rose-300" : kind === "damage" ? "border-amber-400" : ""}`}
             aria-label="বারকোড বা নাম"
           />
           {hits.length > 0 && (
@@ -140,12 +144,12 @@ export function CountSheet({ fairId, wh, initial, locked }: { fairId: number; wh
 
       <div className="card overflow-x-auto p-0">
         <h2 className="px-4 pt-3 font-semibold">
-          আমার গোনা <span className="font-normal text-gray-500">({kind === "ret" ? "ফেরত" : "সৌজন্য/নষ্ট"} · শুধু আপনি বদলাতে পারবেন)</span>
+          আমার গোনা <span className="font-normal text-gray-500">({KL[kind]} · শুধু আপনি বদলাতে পারবেন)</span>
         </h2>
         <table className="data-table">
           <tbody>
             {mine.map((r) => {
-              const my = kind === "ret" ? r.my_ret : r.my_gift;
+              const my = r[MY[kind]];
               return (
                 <tr key={key(r)} className={flash === key(r) ? "bg-amber-50" : ""}>
                   <td>
@@ -196,14 +200,15 @@ export function CountSheet({ fairId, wh, initial, locked }: { fairId: number; wh
               <th>বই</th>
               {!blind && <th className="text-right">মেলায় ছিল</th>}
               <th className="text-right">ফেরত গোনা</th>
-              <th className="text-right">সৌজন্য/নষ্ট</th>
+              <th className="text-right">সৌজন্য</th>
+              <th className="text-right">নষ্ট</th>
               {!blind && <th className="text-right">বিক্রি ধরা হবে</th>}
               <th>কে কত গুনেছে</th>
             </tr>
           </thead>
           <tbody>
             {shown.map((r) => {
-              const sold = r.stock - r.ret - r.gift;
+              const sold = r.stock - used(r);
               return (
                 <tr key={key(r)} className={flash === key(r) ? "bg-amber-50" : ""}>
                   <td>
@@ -213,6 +218,7 @@ export function CountSheet({ fairId, wh, initial, locked }: { fairId: number; wh
                   {!blind && <td className="text-right tabular-nums">{n(r.stock)}</td>}
                   <td className="text-right font-semibold tabular-nums">{n(r.ret)}</td>
                   <td className="text-right tabular-nums">{r.gift ? n(r.gift) : "—"}</td>
+                  <td className="text-right tabular-nums">{r.damage ? n(r.damage) : "—"}</td>
                   {!blind && <td className={`text-right font-semibold tabular-nums ${sold < -0.0005 ? "text-red-700" : ""}`}>{sold < -0.0005 ? `${n(-sold)} বেশি গোনা!` : n(sold)}</td>}
                   <td className="text-xs text-gray-600">{r.counters}</td>
                 </tr>
@@ -220,7 +226,7 @@ export function CountSheet({ fairId, wh, initial, locked }: { fairId: number; wh
             })}
             {!shown.length && (
               <tr>
-                <td colSpan={6} className="py-6 text-center text-gray-600">
+                <td colSpan={7} className="py-6 text-center text-gray-600">
                   এখনো কিছু গোনা হয়নি
                 </td>
               </tr>
@@ -233,7 +239,8 @@ export function CountSheet({ fairId, wh, initial, locked }: { fairId: number; wh
                 {!blind && <td className="text-right tabular-nums">{n(tot.stock)}</td>}
                 <td className="text-right tabular-nums">{n(tot.ret)}</td>
                 <td className="text-right tabular-nums">{n(tot.gift)}</td>
-                {!blind && <td className="text-right tabular-nums">{n(tot.stock - tot.ret - tot.gift)}</td>}
+                <td className="text-right tabular-nums">{n(tot.damage)}</td>
+                {!blind && <td className="text-right tabular-nums">{n(tot.stock - tot.ret - tot.gift - tot.damage)}</td>}
                 <td />
               </tr>
             </tfoot>

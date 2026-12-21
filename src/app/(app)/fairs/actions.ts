@@ -5,13 +5,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { BatchItem } from "drizzle-orm/batch";
 import { db } from "@/db";
-import { stockAdjustmentLines, stockAdjustments, stockMovements, transferLines, transfers, warehouses } from "@/db/schema";
+import { customers, stockAdjustmentLines, stockAdjustments, stockMovements, transferLines, transfers, warehouses } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { qtyStr } from "@/lib/amount";
 import { asBatch } from "@/lib/doc-actions";
 import { canUseWarehouse, isDate, nextIds, todayDhaka } from "@/lib/docs";
 import { expandStock, movementRows } from "@/lib/stock-expand";
-import { fairRows, fairsReady, fairUnitPaisa, getFair, type FairRow } from "@/lib/fairs";
+import { fairRows, fairsReady, fairUnitPaisa, getFair, promoReady, type FairRow } from "@/lib/fairs";
 import { createSale } from "../sales/actions";
 
 const milli = (n: number) => BigInt(Math.round(n * 1000));
@@ -37,14 +37,18 @@ export async function openFair(_prev: { error?: string } | undefined, fd: FormDa
   const [hw] = (await db.execute(sql`select company_id from warehouses where id = ${home}`)).rows as { company_id: number }[];
   const [fid] = await nextIds("fairs");
   const [wid] = await nextIds("warehouses");
+  // মেলার বিক্রি আলাদা নামে থাকে: কাস্টমার-ভিত্তিক রিপোর্ট আর লেজারে প্রতিটা মেলা আলাদা দেখা যায়
+  const [cid] = await nextIds("customers");
   await db.batch(
     asBatch([
+      db.insert(customers).values({ id: cid, name: `বইমেলা: ${name}`.slice(0, 200), address: place }),
       db.insert(warehouses).values({ id: wid, companyId: hw.company_id, code: `FAIR-${fid}`, name: `মেলা: ${name}`.slice(0, 200), nameBn: `মেলা: ${name}`.slice(0, 200), address: place, active: true }),
       db.execute(sql`insert into user_warehouses (user_id, warehouse_id)
         select distinct u, ${wid}::int from (select user_id as u from user_warehouses where warehouse_id = ${home}::int union select ${user.id}::int) x
         on conflict do nothing`),
       db.execute(sql`insert into fairs (id, name, place, start_date, end_date, manager, note, warehouse_id, home_warehouse_id, discount_pct, created_by)
         values (${fid}, ${name}, ${place}, ${start}, ${end || null}, ${manager}, ${note}, ${wid}, ${home}, ${disc}, ${user.id})`),
+      db.execute(sql`update fairs set customer_id = ${cid} where id = ${fid}`),
     ]),
   );
   revalidatePath("/fairs");
@@ -57,16 +61,16 @@ async function countGuard(fairId: number) {
   const f = await getFair(fairId);
   if (!f) return { error: "মেলা পাওয়া যায়নি" } as const;
   if (f.status !== "open") return { error: "মেলা বন্ধ হয়ে গেছে" } as const;
-  if (f.return_transfer_id || f.gift_adjust_id) return { error: "মেলা বন্ধ করা শুরু হয়েছে, এখন আর গোনা বদলানো যাবে না" } as const;
+  if (f.return_transfer_id || f.gift_adjust_id || f.damage_adjust_id) return { error: "মেলা বন্ধ করা শুরু হয়েছে, এখন আর গোনা বদলানো যাবে না" } as const;
   if (!(await canUseWarehouse(user, f.warehouse_id))) return { error: "এই মেলার গুদামে কাজের অনুমতি নেই" } as const;
   return { user, f } as const;
 }
 
 /** স্ক্যান বা হাতে: আমার গোনায় যোগ (delta) অথবা ঠিক সংখ্যা বসানো (set) */
-export async function countChange(fairId: number, itemId: number, barcode: string, kind: "ret" | "gift", op: { delta?: number; set?: number }): Promise<{ error?: string; rows?: FairRow[] }> {
+export async function countChange(fairId: number, itemId: number, barcode: string, kind: "ret" | "gift" | "damage", op: { delta?: number; set?: number }): Promise<{ error?: string; rows?: FairRow[] }> {
   const g = await countGuard(Number(fairId));
   if ("error" in g) return { error: g.error };
-  const k = kind === "gift" ? "gift" : "ret";
+  const k = kind === "gift" ? "gift" : kind === "damage" ? "damage" : "ret";
   const bc = String(barcode ?? "").trim().slice(0, 64);
   const id = Number(itemId);
   if (!Number.isInteger(id) || id <= 0) return { error: "বই পাওয়া যায়নি" };
@@ -96,7 +100,8 @@ export async function countRows(fairId: number): Promise<{ error?: string; rows?
 
 /**
  * মেলা বন্ধ (ধাপে ধাপে, মাঝপথে থামলে আবার চাপলে বাকিটুকু হয়):
- * ১) গোনা বাকি বই প্রধান গুদামে ফেরত  ২) সৌজন্য/নষ্ট স্টক থেকে বাদ  ৩) বাকি সব = বিক্রি, এক বিলে, হাতে আসা টাকাসহ
+ * ১) গোনা বাকি বই প্রধান গুদামে ফেরত  ২) সৌজন্য কপি (প্রচার খরচ) ও নষ্ট (স্টক সমন্বয়) বাদ
+ * ৩) বাকি সব = বিক্রি, মেলার কাস্টমারের নামে এক বিলে, হাতে আসা টাকাসহ
  */
 export async function closeFair(_prev: { error?: string } | undefined, fd: FormData): Promise<{ error?: string }> {
   const user = await requireUser();
@@ -115,9 +120,9 @@ export async function closeFair(_prev: { error?: string } | undefined, fd: FormD
   if (pays.some((p) => p.a < 0)) return { error: "টাকার অংক ঠিক নেই" };
 
   const rows = await fairRows(f, user.id);
-  const retDone = Boolean(f.return_transfer_id), giftDone = Boolean(f.gift_adjust_id);
+  const retDone = Boolean(f.return_transfer_id), giftDone = Boolean(f.gift_adjust_id), dmgDone = Boolean(f.damage_adjust_id);
   for (const r of rows) {
-    const take = (retDone ? 0 : r.ret) + (giftDone ? 0 : r.gift);
+    const take = (retDone ? 0 : r.ret) + (giftDone ? 0 : r.gift) + (dmgDone ? 0 : r.damage);
     if (take > r.stock + 0.0005) return { error: `"${r.name}": মেলায় আছে ${r.stock}, অথচ গোনা হয়েছে ${take}। আগে গোনা ঠিক করুন।` };
   }
 
@@ -136,15 +141,20 @@ export async function closeFair(_prev: { error?: string } | undefined, fd: FormD
       ]),
     );
   }
-  // ২) সৌজন্য / নষ্ট
-  const gift = giftDone ? [] : rows.filter((r) => r.gift > 0);
-  if (gift.length) {
+  // ২) সৌজন্য কপি → প্রচার খরচ (promo), নষ্ট → স্টক সমন্বয় (adjust)
+  const promoOk = await promoReady();
+  for (const [kind, col, done, label] of [
+    ["gift", "gift_adjust_id", giftDone, "সৌজন্য কপি (প্রচার)"],
+    ["damage", "damage_adjust_id", dmgDone, "নষ্ট বই"],
+  ] as const) {
+    const list = done ? [] : rows.filter((r) => r[kind] > 0);
+    if (!list.length) continue;
     const [aid] = await nextIds("stock_adjustments");
-    const st = await expandStock(gift.map((r) => ({ itemId: r.item_id, qtyMilli: -milli(r.gift), unitCost: String(r.cost), barcode: r.barcode || null })));
+    const st = await expandStock(list.map((r) => ({ itemId: r.item_id, qtyMilli: -milli(r[kind]), unitCost: String(r.cost), barcode: r.barcode || null })));
     const ops: BatchItem<"pg">[] = [
-      db.insert(stockAdjustments).values({ id: aid, docDate: date, warehouseId: f.warehouse_id, kind: "adjust", note: `বইমেলা "${f.name}": সৌজন্য কপি / নষ্ট`, createdBy: user.id }),
-      db.insert(stockAdjustmentLines).values(gift.map((r) => ({ adjustmentId: aid, itemId: r.item_id, qty: qtyStr(-milli(r.gift)), unitCost: String(r.cost), barcode: r.barcode || null }))),
-      db.execute(sql`update fairs set gift_adjust_id = ${aid} where id = ${f.id} and gift_adjust_id is null`),
+      db.insert(stockAdjustments).values({ id: aid, docDate: date, warehouseId: f.warehouse_id, kind: kind === "gift" && promoOk ? "promo" : "adjust", note: `বইমেলা "${f.name}": ${label}`, createdBy: user.id }),
+      db.insert(stockAdjustmentLines).values(list.map((r) => ({ adjustmentId: aid, itemId: r.item_id, qty: qtyStr(-milli(r[kind])), unitCost: String(r.cost), barcode: r.barcode || null }))),
+      db.execute(sql`update fairs set ${sql.raw(col)} = ${aid} where id = ${f.id} and ${sql.raw(col)} is null`),
     ];
     const mv = movementRows(st, f.warehouse_id, 1, "adjust", aid, date);
     if (mv.length) ops.push(db.insert(stockMovements).values(mv));
@@ -176,7 +186,7 @@ export async function closeFair(_prev: { error?: string } | undefined, fd: FormD
   const payload = {
     docDate: date,
     warehouseId: f.warehouse_id,
-    partyId: null,
+    partyId: f.customer_id ?? null,
     lines,
     discount: (Math.max(0, subtotal - recP) / 100).toFixed(2),
     serviceCharge: (Math.max(0, recP - subtotal) / 100).toFixed(2),

@@ -17,6 +17,8 @@ export type Fair = {
   status: "open" | "closed";
   return_transfer_id: number | null;
   gift_adjust_id: number | null;
+  damage_adjust_id: number | null;
+  customer_id: number | null;
   sale_id: number | null;
   expected: number | null;
   received: number | null;
@@ -32,7 +34,7 @@ export async function fairsReady(): Promise<boolean> {
 }
 
 const FAIR_COLS = sql`f.id, f.name, f.place, f.start_date::text, f.end_date::text, f.manager, f.note, f.warehouse_id, f.home_warehouse_id,
-  coalesce(nullif(hw.name_bn, ''), hw.name) as home_name, f.discount_pct::float as discount_pct, f.status, f.return_transfer_id, f.gift_adjust_id,
+  coalesce(nullif(hw.name_bn, ''), hw.name) as home_name, f.discount_pct::float as discount_pct, f.status, f.return_transfer_id, f.gift_adjust_id, f.damage_adjust_id, f.customer_id,
   f.sale_id, f.expected::float as expected, f.received::float as received, f.closed_at::text`;
 
 export async function getFair(id: number): Promise<Fair | null> {
@@ -46,7 +48,8 @@ export async function listFairs(): Promise<(Fair & { sent: number; exp: number; 
   const r = await db.execute(sql`select ${FAIR_COLS},
       coalesce((select sum(tl.qty) from transfers t join transfer_lines tl on tl.transfer_id = t.id where t.to_warehouse_id = f.warehouse_id and t.status = 'received'), 0)::float as sent,
       coalesce((select sum(v.amount) from vouchers v where v.fair_id = f.id and v.status = 'posted'), 0)::float as exp,
-      coalesce((select sum(sl.qty * sl.unit_cost) from sale_lines sl where sl.sale_id = f.sale_id), 0)::float as cogs
+      coalesce((select sum(sl.qty * sl.unit_cost) from sale_lines sl where sl.sale_id = f.sale_id), 0)::float
+        + coalesce((select -sum(l.qty * l.unit_cost) from stock_adjustment_lines l where l.adjustment_id in (f.gift_adjust_id, f.damage_adjust_id)), 0)::float as cogs
     from fairs f join warehouses hw on hw.id = f.home_warehouse_id
     order by (f.status = 'open') desc, f.start_date desc, f.id desc`);
   return r.rows as (Fair & { sent: number; exp: number; cogs: number })[];
@@ -82,9 +85,11 @@ export type FairRow = {
   sent: number;
   ret: number;
   gift: number;
+  damage: number;
   /** আমার গোনা */
   my_ret: number;
   my_gift: number;
+  my_damage: number;
   counters: string | null;
 };
 
@@ -103,7 +108,8 @@ export async function fairRows(f: Fair, userId: number): Promise<FairRow[]> {
       group by 1, 2
     ), cnt as (
       select c.item_id, ${BC("c")} as barcode,
-        sum(c.qty) filter (where c.kind = 'ret') as ret, sum(c.qty) filter (where c.kind = 'gift') as gift,
+        sum(c.qty) filter (where c.kind = 'ret') as ret, sum(c.qty) filter (where c.kind = 'gift') as gift, sum(c.qty) filter (where c.kind = 'damage') as damage,
+        sum(c.qty) filter (where c.kind = 'damage' and c.user_id = ${userId}) as my_damage,
         sum(c.qty) filter (where c.kind = 'ret' and c.user_id = ${userId}) as my_ret,
         sum(c.qty) filter (where c.kind = 'gift' and c.user_id = ${userId}) as my_gift,
         string_agg(distinct u.full_name || ' ' || trim(to_char(c.qty, 'FM999999990.###')), ', ') filter (where c.qty <> 0) as counters
@@ -115,8 +121,8 @@ export async function fairRows(f: Fair, userId: number): Promise<FairRow[]> {
       (select coalesce(nullif(p.name_bn, ''), p.name) from publications p where p.id = i.publication_id) as publisher,
       i.sale_price::float as price, i.purchase_price::float as cost,
       coalesce(st.stock, 0)::float as stock, coalesce(sent.sent, 0)::float as sent,
-      coalesce(cnt.ret, 0)::float as ret, coalesce(cnt.gift, 0)::float as gift,
-      coalesce(cnt.my_ret, 0)::float as my_ret, coalesce(cnt.my_gift, 0)::float as my_gift, cnt.counters
+      coalesce(cnt.ret, 0)::float as ret, coalesce(cnt.gift, 0)::float as gift, coalesce(cnt.damage, 0)::float as damage,
+      coalesce(cnt.my_ret, 0)::float as my_ret, coalesce(cnt.my_gift, 0)::float as my_gift, coalesce(cnt.my_damage, 0)::float as my_damage, cnt.counters
     from k join items i on i.id = k.item_id
     left join st on st.item_id = k.item_id and st.barcode = k.barcode
     left join sent on sent.item_id = k.item_id and sent.barcode = k.barcode
@@ -161,17 +167,28 @@ export async function fairReport(f: Fair) {
       select tl.item_id, sum(coalesce(tl.received_qty, tl.qty)) as q from transfers t join transfer_lines tl on tl.transfer_id = t.id
       where t.from_warehouse_id = ${f.warehouse_id} and t.status <> 'cancelled' group by 1
     ), gift as (
-      select l.item_id, -sum(l.qty) as q from stock_adjustment_lines l where l.adjustment_id = ${f.gift_adjust_id ?? 0} group by 1
+      select l.item_id, -sum(l.qty) as q, -sum(l.qty * l.unit_cost) as c from stock_adjustment_lines l where l.adjustment_id = ${f.gift_adjust_id ?? 0} group by 1
+    ), dmg as (
+      select l.item_id, -sum(l.qty) as q, -sum(l.qty * l.unit_cost) as c from stock_adjustment_lines l where l.adjustment_id = ${f.damage_adjust_id ?? 0} group by 1
     ), sold as (
       select sl.item_id, sum(sl.qty) as q, sum(sl.line_total) as amt, sum(sl.qty * sl.unit_cost) as cost from sale_lines sl where sl.sale_id = ${f.sale_id ?? 0} group by 1
     ), k as (select item_id from inb union select item_id from sold)
     select k.item_id, coalesce(nullif(i.name_bn, ''), i.name) as name,
       (select coalesce(nullif(p.name_bn, ''), p.name) from publications p where p.id = i.publication_id) as publisher,
-      coalesce(inb.q, 0)::float as sent, coalesce(outb.q, 0)::float as back, coalesce(gift.q, 0)::float as gift,
+      coalesce(inb.q, 0)::float as sent, coalesce(outb.q, 0)::float as back, coalesce(gift.q, 0)::float as gift, coalesce(gift.c, 0)::float as gift_cost, coalesce(dmg.q, 0)::float as damage, coalesce(dmg.c, 0)::float as damage_cost,
       coalesce(sold.q, 0)::float as sold, coalesce(sold.amt, 0)::float as amt, coalesce(sold.cost, 0)::float as cost
     from k join items i on i.id = k.item_id
     left join inb on inb.item_id = k.item_id left join outb on outb.item_id = k.item_id
-    left join gift on gift.item_id = k.item_id left join sold on sold.item_id = k.item_id
+    left join gift on gift.item_id = k.item_id left join dmg on dmg.item_id = k.item_id left join sold on sold.item_id = k.item_id
     order by coalesce(sold.q, 0) desc, name`);
-  return r.rows as { item_id: number; name: string; publisher: string | null; sent: number; back: number; gift: number; sold: number; amt: number; cost: number }[];
+  return r.rows as { item_id: number; name: string; publisher: string | null; sent: number; back: number; gift: number; gift_cost: number; damage: number; damage_cost: number; sold: number; amt: number; cost: number }[];
+}
+
+let promo: boolean | null = null;
+/** সৌজন্য কপি প্রচার খরচে যাবে কি না (fairs.sql হিসাবের নিয়ম বসিয়েছে কি না) */
+export async function promoReady(): Promise<boolean> {
+  if (promo) return true;
+  const r = await db.execute(sql`select exists (select 1 from accounts where sys_key = 'promo') and exists (select 1 from pg_proc where proname = 'post_adjustment' and prosrc like '%promo%') as ok`);
+  promo = Boolean((r.rows[0] as { ok: boolean }).ok);
+  return promo;
 }
