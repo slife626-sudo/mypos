@@ -316,7 +316,7 @@ export async function getProduct(id: number): Promise<Product | null> {
     select v.id, coalesce(nullif(v.description, ''), v.barcode) as label, v.price::float as mrp, v.status, v.launch_date::text as launch,
            case when (v.tiers ->> 'ecomm') ~ '^[0-9]+(\\.[0-9]+)?$' then least(90, (v.tiers ->> 'ecomm')::numeric) end::float as disc,
            (case when ${Boolean(x.is_package)}::boolean then ${pkgStockSql(sql`v.item_id`)}
-                 else coalesce((select sum(m.qty) from stock_movements m where m.item_id = v.item_id and m.barcode = v.barcode), 0) end) > 0 as in_stock
+                 else coalesce((select sum(m.qty) from stock_movements m where m.warehouse_id not in (select fw.id from warehouses fw where fw.code like 'FAIR-%') and m.item_id = v.item_id and m.barcode = v.barcode), 0) end) > 0 as in_stock
     from item_variants v where v.item_id = ${id} and v.status <> 'CLOSED' order by v.id`);
   const inside = x.is_package ? await packagePeople(id) : [];
   type V = { id: number; label: string; mrp: number; status: string; disc: number | null; in_stock: boolean; launch: string | null };

@@ -147,6 +147,7 @@ export const MENU: MenuGroup[] = [
       { href: "/inventory/adjustments", perm: "inventory.adjust", label: { en: "Stock Adjustments", bn: "স্টক সমন্বয়" } },
       { href: "/transfers", perm: "transfers.manage", label: { en: "Warehouse Transfers", bn: "ওয়্যারহাউস ট্রান্সফার" } },
       { href: "/transfers/receive", perm: "transfers.receive", label: { en: "Warehouse Receive", bn: "ট্রান্সফার গ্রহণ (Receive)" } },
+      { href: "/fairs", perm: "transfers.receive", label: { en: "Book Fairs", bn: "বইমেলা" } },
       { href: "/requisitions", perm: "requisitions.create", label: { en: "Requisitions", bn: "রিকুইজিশন (চাহিদাপত্র)" } },
       { href: "/requisitions?box=in", perm: "requisitions.approve", label: { en: "Incoming Requisitions", bn: "আগত রিকুইজিশন" } },
     ],

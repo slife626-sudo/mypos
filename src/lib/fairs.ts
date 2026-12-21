@@ -1,0 +1,177 @@
+import { sql } from "drizzle-orm";
+import { db } from "@/db";
+
+/** বইমেলা: মেলা = একটা অস্থায়ী গুদাম (কোড FAIR-…), শেষে বাকি বই গুনে বিক্রি বের হয় */
+export type Fair = {
+  id: number;
+  name: string;
+  place: string | null;
+  start_date: string;
+  end_date: string | null;
+  manager: string | null;
+  note: string | null;
+  warehouse_id: number;
+  home_warehouse_id: number;
+  home_name: string;
+  discount_pct: number;
+  status: "open" | "closed";
+  return_transfer_id: number | null;
+  gift_adjust_id: number | null;
+  sale_id: number | null;
+  expected: number | null;
+  received: number | null;
+  closed_at: string | null;
+};
+
+let ready: boolean | null = null;
+export async function fairsReady(): Promise<boolean> {
+  if (ready) return true;
+  const r = await db.execute(sql`select to_regclass('public.fair_counts') is not null and exists (select 1 from information_schema.columns where table_name = 'vouchers' and column_name = 'fair_id') as ok`);
+  ready = Boolean((r.rows[0] as { ok: boolean }).ok);
+  return ready;
+}
+
+const FAIR_COLS = sql`f.id, f.name, f.place, f.start_date::text, f.end_date::text, f.manager, f.note, f.warehouse_id, f.home_warehouse_id,
+  coalesce(nullif(hw.name_bn, ''), hw.name) as home_name, f.discount_pct::float as discount_pct, f.status, f.return_transfer_id, f.gift_adjust_id,
+  f.sale_id, f.expected::float as expected, f.received::float as received, f.closed_at::text`;
+
+export async function getFair(id: number): Promise<Fair | null> {
+  if (!Number.isInteger(id) || id <= 0 || !(await fairsReady())) return null;
+  const r = await db.execute(sql`select ${FAIR_COLS} from fairs f join warehouses hw on hw.id = f.home_warehouse_id where f.id = ${id}`);
+  return (r.rows[0] as Fair | undefined) ?? null;
+}
+
+export async function listFairs(): Promise<(Fair & { sent: number; exp: number; cogs: number })[]> {
+  if (!(await fairsReady())) return [];
+  const r = await db.execute(sql`select ${FAIR_COLS},
+      coalesce((select sum(tl.qty) from transfers t join transfer_lines tl on tl.transfer_id = t.id where t.to_warehouse_id = f.warehouse_id and t.status = 'received'), 0)::float as sent,
+      coalesce((select sum(v.amount) from vouchers v where v.fair_id = f.id and v.status = 'posted'), 0)::float as exp,
+      coalesce((select sum(sl.qty * sl.unit_cost) from sale_lines sl where sl.sale_id = f.sale_id), 0)::float as cogs
+    from fairs f join warehouses hw on hw.id = f.home_warehouse_id
+    order by (f.status = 'open') desc, f.start_date desc, f.id desc`);
+  return r.rows as (Fair & { sent: number; exp: number; cogs: number })[];
+}
+
+export async function openFairs(): Promise<{ id: number; name: string }[]> {
+  if (!(await fairsReady())) return [];
+  const r = await db.execute(sql`select id, name from fairs where status = 'open' order by start_date desc, id desc`);
+  return r.rows as { id: number; name: string }[];
+}
+
+/** গন্তব্য গুদামটা খোলা কোনো মেলার কি না (মেলায় পাঠালে সাথে সাথে গ্রহণ হয়) */
+export async function fairOfWarehouse(warehouseId: number): Promise<number | null> {
+  if (!(await fairsReady())) return null;
+  const r = await db.execute(sql`select id from fairs where warehouse_id = ${warehouseId} and status = 'open' limit 1`);
+  return (r.rows[0] as { id: number } | undefined)?.id ?? null;
+}
+
+/** বারকোড মেলানো: খালি থাকলে বইয়ের মূল বারকোড */
+const BC = (alias: string) => sql.raw(`coalesce(nullif(${alias}.barcode, ''), i.barcode, '')`);
+
+export type FairRow = {
+  item_id: number;
+  barcode: string;
+  name: string;
+  sku: string | null;
+  publisher: string | null;
+  price: number;
+  cost: number;
+  /** মেলার গুদামে এখন (পাঠানো − আগে ফেরত) */
+  stock: number;
+  /** মোট পাঠানো (সব ট্রান্সফার মিলে) */
+  sent: number;
+  ret: number;
+  gift: number;
+  /** আমার গোনা */
+  my_ret: number;
+  my_gift: number;
+  counters: string | null;
+};
+
+/** মেলার প্রতিটা বই: এখন কত আছে, কত গোনা হলো (সবার যোগ ও আমার) */
+export async function fairRows(f: Fair, userId: number): Promise<FairRow[]> {
+  const r = await db.execute(sql`
+    with st as (
+      select m.item_id, ${BC("m")} as barcode, sum(m.qty) as stock
+      from stock_movements m join items i on i.id = m.item_id
+      where m.warehouse_id = ${f.warehouse_id}
+      group by 1, 2
+    ), sent as (
+      select tl.item_id, ${BC("tl")} as barcode, sum(tl.qty) as sent
+      from transfers t join transfer_lines tl on tl.transfer_id = t.id join items i on i.id = tl.item_id
+      where t.to_warehouse_id = ${f.warehouse_id} and t.status = 'received'
+      group by 1, 2
+    ), cnt as (
+      select c.item_id, ${BC("c")} as barcode,
+        sum(c.qty) filter (where c.kind = 'ret') as ret, sum(c.qty) filter (where c.kind = 'gift') as gift,
+        sum(c.qty) filter (where c.kind = 'ret' and c.user_id = ${userId}) as my_ret,
+        sum(c.qty) filter (where c.kind = 'gift' and c.user_id = ${userId}) as my_gift,
+        string_agg(distinct u.full_name || ' ' || trim(to_char(c.qty, 'FM999999990.###')), ', ') filter (where c.qty <> 0) as counters
+      from fair_counts c join items i on i.id = c.item_id join users u on u.id = c.user_id
+      where c.fair_id = ${f.id}
+      group by 1, 2
+    ), k as (select item_id, barcode from st where stock <> 0 union select item_id, barcode from sent union select item_id, barcode from cnt)
+    select k.item_id, k.barcode, coalesce(nullif(i.name_bn, ''), i.name) as name, i.sku,
+      (select coalesce(nullif(p.name_bn, ''), p.name) from publications p where p.id = i.publication_id) as publisher,
+      i.sale_price::float as price, i.purchase_price::float as cost,
+      coalesce(st.stock, 0)::float as stock, coalesce(sent.sent, 0)::float as sent,
+      coalesce(cnt.ret, 0)::float as ret, coalesce(cnt.gift, 0)::float as gift,
+      coalesce(cnt.my_ret, 0)::float as my_ret, coalesce(cnt.my_gift, 0)::float as my_gift, cnt.counters
+    from k join items i on i.id = k.item_id
+    left join st on st.item_id = k.item_id and st.barcode = k.barcode
+    left join sent on sent.item_id = k.item_id and sent.barcode = k.barcode
+    left join cnt on cnt.item_id = k.item_id and cnt.barcode = k.barcode
+    order by name`);
+  return (r.rows as FairRow[]).map((x) => ({ ...x, item_id: Number(x.item_id) }));
+}
+
+/** ছাড়ের পর এক কপির দাম (পয়সায়) */
+export const fairUnitPaisa = (price: number, pct: number) => {
+  const p = Math.round(price * 100);
+  return p - Math.round((p * pct) / 100);
+};
+
+/** মেলার খরচ */
+export async function fairExpenses(fairId: number) {
+  const r = await db.execute(sql`
+    select v.id, v.doc_date::text as doc_date, v.amount::float as amount, v.note, coalesce(nullif(a.name_bn, ''), a.name) as head
+    from vouchers v left join accounts a on a.id = v.counter_account_id
+    where v.fair_id = ${fairId} and v.status = 'posted' order by v.doc_date, v.id`);
+  return r.rows as { id: number; doc_date: string; amount: number; note: string | null; head: string | null }[];
+}
+
+/** মেলায় পাঠানো ট্রান্সফারগুলো */
+export async function fairTransfers(f: Fair) {
+  const r = await db.execute(sql`
+    select t.id, t.doc_date::text as doc_date, t.status, (t.to_warehouse_id = ${f.warehouse_id}) as inbound,
+      coalesce((select sum(tl.qty) from transfer_lines tl where tl.transfer_id = t.id), 0)::float as qty
+    from transfers t
+    where (t.to_warehouse_id = ${f.warehouse_id} or t.from_warehouse_id = ${f.warehouse_id}) and t.status <> 'cancelled'
+    order by t.doc_date, t.id`);
+  return r.rows as { id: number; doc_date: string; status: string; inbound: boolean; qty: number }[];
+}
+
+/** বন্ধ মেলার রিপোর্ট: প্রতিটা বই কত গেল, কত ফিরল, কত বিক্রি */
+export async function fairReport(f: Fair) {
+  const r = await db.execute(sql`
+    with inb as (
+      select tl.item_id, sum(tl.qty) as q from transfers t join transfer_lines tl on tl.transfer_id = t.id
+      where t.to_warehouse_id = ${f.warehouse_id} and t.status = 'received' group by 1
+    ), outb as (
+      select tl.item_id, sum(coalesce(tl.received_qty, tl.qty)) as q from transfers t join transfer_lines tl on tl.transfer_id = t.id
+      where t.from_warehouse_id = ${f.warehouse_id} and t.status <> 'cancelled' group by 1
+    ), gift as (
+      select l.item_id, -sum(l.qty) as q from stock_adjustment_lines l where l.adjustment_id = ${f.gift_adjust_id ?? 0} group by 1
+    ), sold as (
+      select sl.item_id, sum(sl.qty) as q, sum(sl.line_total) as amt, sum(sl.qty * sl.unit_cost) as cost from sale_lines sl where sl.sale_id = ${f.sale_id ?? 0} group by 1
+    ), k as (select item_id from inb union select item_id from sold)
+    select k.item_id, coalesce(nullif(i.name_bn, ''), i.name) as name,
+      (select coalesce(nullif(p.name_bn, ''), p.name) from publications p where p.id = i.publication_id) as publisher,
+      coalesce(inb.q, 0)::float as sent, coalesce(outb.q, 0)::float as back, coalesce(gift.q, 0)::float as gift,
+      coalesce(sold.q, 0)::float as sold, coalesce(sold.amt, 0)::float as amt, coalesce(sold.cost, 0)::float as cost
+    from k join items i on i.id = k.item_id
+    left join inb on inb.item_id = k.item_id left join outb on outb.item_id = k.item_id
+    left join gift on gift.item_id = k.item_id left join sold on sold.item_id = k.item_id
+    order by coalesce(sold.q, 0) desc, name`);
+  return r.rows as { item_id: number; name: string; publisher: string | null; sent: number; back: number; gift: number; sold: number; amt: number; cost: number }[];
+}

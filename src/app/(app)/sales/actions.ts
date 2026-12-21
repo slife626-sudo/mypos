@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -77,6 +77,7 @@ export async function createSale(_prev: ActionState, fd: FormData): Promise<Acti
 
   const [id] = await nextIds("sales");
   const draftId = Number(fd.get("draftId")) || 0;
+  const fairId = Number(fd.get("fairId")) || 0;
   await db.batch(
     asBatch([
       db.insert(sales).values({
@@ -100,10 +101,23 @@ export async function createSale(_prev: ActionState, fd: FormData): Promise<Acti
       ...(await courierFlagOps(id, courierFromForm(fd))),
       // ড্রাফট থেকে এলে ড্রাফটটা মুছে যায়
       ...(draftId ? [db.delete(saleDrafts).where(eq(saleDrafts.id, draftId))] : []),
+      // বইমেলা বন্ধের বিল: মেলাটাও বন্ধ (শুধু ওই মেলার গুদামের বিল হলে)
+      ...(fairId
+        ? [
+            db.execute(sql`update fairs set sale_id = ${id}, status = 'closed', closed_at = now(), closed_by = ${user.id},
+                expected = ${String(fd.get("fairExpected") ?? "0")}::numeric, received = ${String(fd.get("fairReceived") ?? "0")}::numeric
+              where id = ${fairId} and status = 'open' and sale_id is null and warehouse_id = ${d.warehouseId}`),
+            db.execute(sql`update warehouses set active = false where id = ${d.warehouseId} and code like 'FAIR-%'`),
+          ]
+        : []),
     ]),
   );
   revalidatePath("/sales");
   revalidatePath("/sales/drafts");
+  if (fairId) {
+    revalidatePath("/fairs");
+    redirect(`/fairs/${fairId}?ok=closed`);
+  }
   redirect(`/sales/${id}?ok=saved`);
 }
 

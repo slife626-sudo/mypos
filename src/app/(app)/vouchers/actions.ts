@@ -1,7 +1,8 @@
 "use server";
 
+import { fairsReady } from "@/lib/fairs";
 import { addAttachments, parseAttach } from "@/lib/attachments";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
@@ -184,6 +185,12 @@ export async function createVoucher(_prev: ActionState, fd: FormData): Promise<A
     ]),
   );
   await addAttachments("voucher", id, parseAttach(fd.get("attach")), user.id).catch(() => {});
+  // বইমেলার খরচ হলে মেলার সাথে জোড়া (শুধু চলমান মেলা)
+  const fairId = Number(fd.get("fairId")) || 0;
+  if (fairId && (await fairsReady())) {
+    await db.execute(sql`update vouchers set fair_id = ${fairId} where id = ${id} and exists (select 1 from fairs where id = ${fairId} and status = 'open')`);
+    revalidatePath(`/fairs/${fairId}`);
+  }
   revalidatePath("/vouchers");
   if (installmentDueId) revalidatePath("/installments");
   redirect(`/vouchers/${id}?ok=saved`);

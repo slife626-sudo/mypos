@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { openFairs } from "@/lib/fairs";
 import { attachReady } from "@/lib/attachments";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -14,7 +15,7 @@ import { VoucherForm } from "./VoucherForm";
 import { splitReady } from "@/lib/pay-split-server";
 
 /** অংশের "নতুন যোগ করুন" পেইজ (একাধিক ধরন থাকলে ভেতরে ধরন বাছাই) */
-export async function SectionNew({ secKey, searchParams }: { secKey: SectionKey; searchParams: Promise<{ kind?: string; party?: string; due?: string; amount?: string; ctr?: string }> }) {
+export async function SectionNew({ secKey, searchParams }: { secKey: SectionKey; searchParams: Promise<{ kind?: string; party?: string; due?: string; amount?: string; ctr?: string; fair?: string }> }) {
   await requirePerm("vouchers.create");
   const sec = sectionByKey(secKey)!;
   const { lang } = await getT();
@@ -53,6 +54,8 @@ export async function SectionNew({ secKey, searchParams }: { secKey: SectionKey;
       )}
       <VoucherForm
         bills={await attachReady()}
+        fairs={kind === "expense" ? await openFairs() : []}
+        initialFair={Number(sp.fair) || undefined}
         key={`${kind}${sp.ctr ?? ""}`}
         action={createVoucher}
         kind={kind}

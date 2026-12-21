@@ -97,7 +97,7 @@ export async function POST(req: Request) {
              case when exists (select 1 from item_variants v where v.item_id = i.id)
                then exists (select 1 from item_variants v where v.item_id = i.id and (v.status = 'PRE-ORDER'
                       or (v.status not in ('STOCK-OUT', 'CLOSED') and (case when i.is_package then ${pkgStockSql(sql`i.id`)}
-                            else coalesce((select sum(m.qty) from stock_movements m where m.item_id = i.id and m.barcode = v.barcode), 0) end) > 0)))
+                            else coalesce((select sum(m.qty) from stock_movements m where m.warehouse_id not in (select fw.id from warehouses fw where fw.code like 'FAIR-%') and m.item_id = i.id and m.barcode = v.barcode), 0) end) > 0)))
                else ${WEB_STOCK} > 0 end as orderable
       from items i where i.id in ${sql`(${sql.join(ids.map((x) => sql`${x}`), sql`, `)})`} and i.active and i.is_ecommerce`),
     vids.length
@@ -105,7 +105,7 @@ export async function POST(req: Request) {
           select v.id, v.item_id, v.barcode, coalesce(nullif(v.description, ''), v.barcode) as label, v.price::float as mrp, ${pct("v.tiers")}::float as disc,
                  (v.status = 'PRE-ORDER' or (v.status not in ('STOCK-OUT', 'CLOSED')
                    and (case when (select it.is_package from items it where it.id = v.item_id) then ${pkgStockSql(sql`v.item_id`)}
-                        else coalesce((select sum(m.qty) from stock_movements m where m.item_id = v.item_id and m.barcode = v.barcode), 0) end) > 0)) as orderable
+                        else coalesce((select sum(m.qty) from stock_movements m where m.warehouse_id not in (select fw.id from warehouses fw where fw.code like 'FAIR-%') and m.item_id = v.item_id and m.barcode = v.barcode), 0) end) > 0)) as orderable
           from item_variants v where v.id in ${sql`(${sql.join(vids.map((x) => sql`${x}`), sql`, `)})`} and v.status <> 'CLOSED'`)
       : Promise.resolve({ rows: [] as unknown[] }),
     // একই নম্বর থেকে ঘণ্টায় ৫টার বেশি অর্ডার নয়

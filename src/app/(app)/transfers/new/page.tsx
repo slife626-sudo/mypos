@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { getFair } from "@/lib/fairs";
 import { redirect } from "next/navigation";
 import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -14,7 +15,7 @@ import { TransferEditor, type TransferLine } from "../TransferEditor";
 export const metadata = { title: "New transfer" };
 
 /** নতুন ট্রান্সফার · ?req=ID → রিকুইজিশনের বাকি বইগুলো দিয়ে (যার কাছে চাওয়া সেই শাখা থেকে) */
-export default async function NewTransfer({ searchParams }: { searchParams: Promise<{ req?: string }> }) {
+export default async function NewTransfer({ searchParams }: { searchParams: Promise<{ req?: string; fair?: string }> }) {
   const user = await requireUser();
   const { lang } = await getT();
   const bn = lang === "bn";
@@ -69,6 +70,13 @@ export default async function NewTransfer({ searchParams }: { searchParams: Prom
     }
   } else if (!user.perms.has("transfers.manage")) {
     redirect("/dashboard?denied=1");
+  } else if (Number(sp.fair) > 0) {
+    // বইমেলায় বই পাঠানো: প্রধান গুদাম → মেলার গুদাম
+    const f = await getFair(Number(sp.fair));
+    if (f && f.status === "open") {
+      initial = { from: f.home_warehouse_id, to: f.warehouse_id, note: `বইমেলা "${f.name}"-এ পাঠানো`, lines: [] };
+      reqLabel = `বইমেলা: ${f.name}`;
+    }
   }
 
   if (warehouses.length < 2) {

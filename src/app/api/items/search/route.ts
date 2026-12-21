@@ -6,7 +6,7 @@ import { likeEscape } from "@/lib/crud";
 import type { ItemHit } from "@/lib/item-hit";
 import { hitStockCols } from "@/lib/item-hit-sql";
 
-const ALLOWED = ["items.create", "items.edit", "sales.create", "sales.modify", "purchases.create", "transfers.manage", "requisitions.create", "requisitions.approve", "inventory.adjust", "inventory.view"];
+const ALLOWED = ["items.create", "items.edit", "sales.create", "sales.modify", "purchases.create", "transfers.manage", "requisitions.create", "requisitions.approve", "inventory.adjust", "inventory.view", "transfers.receive"];
 
 
 /**

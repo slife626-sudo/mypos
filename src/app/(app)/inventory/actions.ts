@@ -1,5 +1,6 @@
 "use server";
 
+import { fairOfWarehouse } from "@/lib/fairs";
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -97,18 +98,30 @@ export async function createTransfer(_prev: ActionState, fd: FormData): Promise<
 
   const docDate = p.docDate as string;
   const note = String(p.note ?? "").trim().slice(0, 2000) || null;
-  const [id] = await nextIds("transfers");
-  // পাঠানোর সাথে সাথে শুধু উৎস থেকে স্টক কমে; গন্তব্যে যোগ হবে গ্রহণ (Receive) করলে
-  const tRows = movementRows(moved, from, -1, "transfer", id, docDate);
+  const [id, toFair] = await Promise.all([nextIds("transfers").then((x) => x[0]), fairOfWarehouse(to)]);
+  // পাঠানোর সাথে সাথে শুধু উৎস থেকে স্টক কমে; গন্তব্যে যোগ হবে গ্রহণ (Receive) করলে।
+  // বইমেলার গুদামে পাঠালে সাথে সাথেই গ্রহণ (মেলায় আলাদা করে গ্রহণ করার কেউ থাকে না)
+  const tRows = [...movementRows(moved, from, -1, "transfer", id, docDate), ...(toFair ? movementRows(moved, to, 1, "transfer", id, docDate) : [])];
   const tStock: BatchItem<"pg">[] = tRows.length ? [db.insert(stockMovements).values(tRows)] : [];
   await db.batch(
     asBatch([
-      db.insert(transfers).values({ id, docDate, fromWarehouseId: from, toWarehouseId: to, note, status: "pending", requisitionId: req ? req.id : null, createdBy: user.id }),
+      db.insert(transfers).values({
+        id,
+        docDate,
+        fromWarehouseId: from,
+        toWarehouseId: to,
+        note,
+        status: toFair ? "received" : "pending",
+        ...(toFair ? { receivedDate: docDate, receivedAt: new Date(), receivedBy: user.id } : {}),
+        requisitionId: req ? req.id : null,
+        createdBy: user.id,
+      }),
       db.insert(transferLines).values(
         lines.map((l) => ({
           transferId: id,
           itemId: l.itemId,
           qty: qtyStr(l.qtyMilli),
+          ...(toFair ? { receivedQty: qtyStr(l.qtyMilli) } : {}),
           condition: l.condition,
           salePrice: String(byId.get(l.itemId)!.price),
           unitCost: String(byId.get(l.itemId)!.cost),
@@ -122,6 +135,10 @@ export async function createTransfer(_prev: ActionState, fd: FormData): Promise<
   revalidatePath("/transfers/receive");
   revalidatePath("/inventory");
   if (req) revalidatePath("/requisitions");
+  if (toFair) {
+    revalidatePath(`/fairs/${toFair}`);
+    redirect(`/fairs/${toFair}?ok=sent`);
+  }
   redirect(`/transfers/${id}?ok=saved`);
 }
 

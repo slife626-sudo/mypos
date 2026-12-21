@@ -1,0 +1,200 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireUser } from "@/lib/auth";
+import { canUseWarehouse, docNo } from "@/lib/docs";
+import { fairExpenses, fairReport, fairRows, fairTransfers, fairUnitPaisa, getFair } from "@/lib/fairs";
+
+export const metadata = { title: "বইমেলা" };
+
+const n = (x: number) => (Math.round(x * 1000) / 1000).toLocaleString("bn-BD");
+const tk = (x: number) => `৳ ${Math.round(x).toLocaleString("bn-BD")}`;
+const day = (d: string | null) => (d ? new Date(d.slice(0, 10) + "T00:00:00").toLocaleDateString("bn-BD", { day: "numeric", month: "short", year: "numeric" }) : "");
+
+function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone: string }) {
+  return (
+    <div className="rounded-xl border border-gray-200 bg-white px-4 py-3" style={{ borderLeft: `4px solid ${tone}` }}>
+      <div className="text-sm text-gray-600">{label}</div>
+      <div className="text-2xl font-bold tabular-nums">{value}</div>
+      {sub && <div className="text-xs text-gray-500">{sub}</div>}
+    </div>
+  );
+}
+
+export default async function FairPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string }> }) {
+  const user = await requireUser();
+  const f = await getFair(Number((await params).id));
+  if (!f) notFound();
+  if (!user.isSuperadmin && !(await canUseWarehouse(user, f.warehouse_id)) && !(await canUseWarehouse(user, f.home_warehouse_id))) notFound();
+  const sp = await searchParams;
+  const open = f.status === "open";
+  const can = user.perms.has("transfers.manage");
+  const [rows, exps, trs, rep] = await Promise.all([open ? fairRows(f, user.id) : Promise.resolve([]), fairExpenses(f.id), fairTransfers(f), open ? Promise.resolve([]) : fairReport(f)]);
+  const expTotal = exps.reduce((s, e) => s + e.amount, 0);
+  const sent = trs.filter((t) => t.inbound && t.status === "received").reduce((s, t) => s + t.qty, 0);
+  const atFair = rows.reduce((s, r) => s + r.stock, 0);
+  const valueAtFair = rows.reduce((s, r) => s + (fairUnitPaisa(r.price, f.discount_pct) * r.stock) / 100, 0);
+  const counted = rows.reduce((s, r) => s + r.ret + r.gift, 0);
+  const sold = rep.reduce((s, r) => s + r.sold, 0);
+  const cogs = rep.reduce((s, r) => s + r.cost, 0);
+  const profit = (f.received ?? 0) - cogs - expTotal;
+  const ok = { opened: "মেলা খোলা হয়েছে। এখন বই পাঠান।", sent: "বই মেলায় পাঠানো হয়েছে, মেলার স্টকে যোগ হয়েছে।", closed: "মেলা বন্ধ হয়েছে। নিচে পুরো হিসাব।" }[sp.ok ?? ""];
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="mr-auto">
+          <Link href="/fairs" className="text-sm text-brand hover:underline">
+            ← বইমেলা
+          </Link>
+          <h1 className="text-xl font-bold">🎪 {f.name}</h1>
+          <p className="text-sm text-gray-600">
+            {[f.place, `${day(f.start_date)}${f.end_date ? ` – ${day(f.end_date)}` : ""}`, `ছাড় ${n(f.discount_pct)}%`, f.manager && `দায়িত্বে: ${f.manager}`, `বই যায়: ${f.home_name}`].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+        {open ? <span className="rounded-full bg-green-100 px-3 py-1 text-sm font-semibold text-green-800">চলছে</span> : <span className="rounded-full bg-gray-200 px-3 py-1 text-sm font-semibold text-gray-700">বন্ধ · {day(f.closed_at)}</span>}
+      </div>
+      {ok && <p className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{ok}</p>}
+
+      {open ? (
+        <>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Stat tone="#2563eb" label="মোট পাঠানো" value={`${n(sent)} কপি`} />
+            <Stat tone="#d97706" label="এখন মেলায় (হিসাবে)" value={`${n(atFair)} কপি`} sub={`ছাড়ের পর দাম ${tk(valueAtFair)}`} />
+            <Stat tone="#e11d48" label="মেলার খরচ" value={tk(expTotal)} sub={`${n(exps.length)}টা এন্ট্রি`} />
+            <Stat tone="#7c3aed" label="শেষে গোনা হয়েছে" value={`${n(counted)} কপি`} sub={counted ? "ফেরত ও সৌজন্য মিলে" : "এখনো গোনা শুরু হয়নি"} />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {can && (
+              <Link href={`/transfers/new?fair=${f.id}`} className="btn-primary">
+                📦 বই পাঠান
+              </Link>
+            )}
+            {user.perms.has("vouchers.create") && (
+              <Link href={`/expenses/new?kind=expense&fair=${f.id}`} className="btn-outline">
+                💳 খরচ লিখুন
+              </Link>
+            )}
+            <Link href={`/fairs/${f.id}/count`} className="btn-outline">
+              🔢 শেষে বাকি বই গুনুন
+            </Link>
+            {can && user.perms.has("sales.create") && (
+              <Link href={`/fairs/${f.id}/close`} className="btn-outline border-green-600 text-green-800">
+                ✅ মেলা বন্ধ ও হিসাব
+              </Link>
+            )}
+          </div>
+          <p className="text-sm text-gray-600">
+            মেলা চলাকালে কিছু লিখতে হবে না। শুধু খরচগুলো দেবেন। শেষে অবিক্রিত বই গুনবেন, আর যা গোনা যাবে না সেটাই বিক্রি ধরা হবে। কাউকে উপহার দিলে বা বই নষ্ট হলে গোনার সময় "সৌজন্য / নষ্ট" ঘরে গুনবেন।
+          </p>
+        </>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Stat tone="#059669" label="বিক্রি" value={`${n(sold)} কপি`} sub={`মোট পাঠানো ${n(sent)} কপি`} />
+            <Stat tone="#2563eb" label="হাতে এসেছে" value={tk(f.received ?? 0)} sub={f.expected !== null && Math.abs((f.received ?? 0) - f.expected) >= 1 ? `আসার কথা ছিল ${tk(f.expected)} (${(f.received ?? 0) < f.expected ? "কম" : "বেশি"} ${tk(Math.abs((f.received ?? 0) - f.expected))})` : "যা আসার কথা ঠিক তাই"} />
+            <Stat tone="#e11d48" label="খরচ" value={tk(expTotal)} sub={`বইয়ের কেনা দাম ${tk(cogs)}`} />
+            <Stat tone={profit >= 0 ? "#059669" : "#dc2626"} label={profit >= 0 ? "নিট লাভ" : "নিট ক্ষতি"} value={tk(Math.abs(profit))} sub="হাতে আসা − বইয়ের কেনা দাম − খরচ" />
+          </div>
+          <div className="flex flex-wrap gap-3 text-sm">
+            {f.sale_id && (
+              <Link className="text-brand hover:underline" href={`/sales/${f.sale_id}`}>
+                বিক্রির বিল {docNo("S", f.sale_id)}
+              </Link>
+            )}
+            {f.return_transfer_id && (
+              <Link className="text-brand hover:underline" href={`/transfers/${f.return_transfer_id}`}>
+                ফেরত ট্রান্সফার #{f.return_transfer_id}
+              </Link>
+            )}
+            {f.gift_adjust_id && (
+              <Link className="text-brand hover:underline" href={`/inventory/adjustments/${f.gift_adjust_id}`}>
+                সৌজন্য/নষ্টের সমন্বয় #{f.gift_adjust_id}
+              </Link>
+            )}
+          </div>
+          <div className="card overflow-x-auto p-0">
+            <h2 className="px-4 pt-3 font-semibold">কোন বই কত চলেছে</h2>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>বই</th>
+                  <th className="text-right">পাঠানো</th>
+                  <th className="text-right">ফেরত</th>
+                  <th className="text-right">সৌজন্য/নষ্ট</th>
+                  <th className="text-right">বিক্রি</th>
+                  <th className="text-right">বিক্রির টাকা</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rep.map((r) => (
+                  <tr key={r.item_id}>
+                    <td>
+                      {r.name}
+                      {r.publisher && <span className="text-xs text-gray-500"> · {r.publisher}</span>}
+                    </td>
+                    <td className="text-right tabular-nums">{n(r.sent)}</td>
+                    <td className="text-right tabular-nums">{r.back ? n(r.back) : "—"}</td>
+                    <td className="text-right tabular-nums">{r.gift ? n(r.gift) : "—"}</td>
+                    <td className={`text-right font-semibold tabular-nums ${r.sold ? "" : "text-red-700"}`}>{r.sold ? n(r.sold) : "০ (চলেনি)"}</td>
+                    <td className="text-right tabular-nums">{r.amt ? tk(r.amt) : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="card overflow-x-auto p-0">
+          <h2 className="px-4 pt-3 font-semibold">📦 বই আসা-যাওয়া</h2>
+          <table className="data-table">
+            <tbody>
+              {trs.map((t) => (
+                <tr key={t.id}>
+                  <td className="whitespace-nowrap">{day(t.doc_date)}</td>
+                  <td>
+                    <Link href={`/transfers/${t.id}`} className="text-brand hover:underline">
+                      {t.inbound ? "মেলায় পাঠানো" : "মেলা থেকে ফেরত"} #{t.id}
+                    </Link>
+                    {t.status === "pending" && <span className="ml-1 text-xs text-amber-700">(পথে)</span>}
+                  </td>
+                  <td className="text-right tabular-nums">{n(t.qty)} কপি</td>
+                </tr>
+              ))}
+              {!trs.length && (
+                <tr>
+                  <td className="py-6 text-center text-gray-600">এখনো বই পাঠানো হয়নি</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <div className="card overflow-x-auto p-0">
+          <h2 className="px-4 pt-3 font-semibold">💳 মেলার খরচ</h2>
+          <table className="data-table">
+            <tbody>
+              {exps.map((e) => (
+                <tr key={e.id}>
+                  <td className="whitespace-nowrap">{day(e.doc_date)}</td>
+                  <td>
+                    <Link href={`/vouchers/${e.id}`} className="text-brand hover:underline">
+                      {e.head ?? "খরচ"}
+                    </Link>
+                    {e.note && <div className="text-xs text-gray-600">{e.note}</div>}
+                  </td>
+                  <td className="text-right tabular-nums">{tk(e.amount)}</td>
+                </tr>
+              ))}
+              {!exps.length && (
+                <tr>
+                  <td className="py-6 text-center text-gray-600">এখনো কোনো খরচ লেখা হয়নি</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
