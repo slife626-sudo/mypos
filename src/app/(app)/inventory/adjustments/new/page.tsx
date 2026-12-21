@@ -10,7 +10,7 @@ export const metadata = { title: "New stock adjustment" };
 export default async function NewAdjustment() {
   const user = await requirePerm("inventory.adjust");
   const { lang } = await getT();
-  const warehouses = await allowedWarehouses(user);
+  const warehouses = await allowedWarehouses(user, { noFair: true });
   if (!warehouses.length) return <NoWarehouse lang={lang} />;
   return (
     <div className="space-y-4">

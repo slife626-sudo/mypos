@@ -19,7 +19,7 @@ export default async function NewRequisition({ searchParams }: { searchParams: P
   const { lang } = await getT();
   const bn = lang === "bn";
   const sp = await searchParams;
-  const mine = await allowedWarehouses(user);
+  const mine = await allowedWarehouses(user, { noFair: true });
   if (!mine.length) return <NoWarehouse lang={lang} />;
   const all = await db.select({ id: warehouses.id, name: warehouses.name }).from(warehouses).where(eq(warehouses.active, true)).orderBy(asc(warehouses.name));
   if (all.length < 2)

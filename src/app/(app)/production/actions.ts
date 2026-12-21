@@ -97,7 +97,7 @@ export type PaperHit = { key: string; itemId: number; warehouseId: number; barco
 /** গুদামে থাকা কাগজ। কিছু না লিখলে নাম বা ক্যাটাগরিতে "কাগজ / পেপার / রিম" আছে এমনগুলো */
 export async function searchPaper(q0: string): Promise<PaperHit[]> {
   const user = await requirePerm("production.work");
-  const whs = await allowedWarehouses(user);
+  const whs = await allowedWarehouses(user, { noFair: true });
   if (!whs.length) return [];
   const q = String(q0 ?? "").trim().slice(0, 100);
   const like = `%${likeEscape(q)}%`;

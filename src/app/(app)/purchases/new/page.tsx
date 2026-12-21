@@ -19,7 +19,7 @@ export default async function NewPurchase({ searchParams }: { searchParams: Prom
   const { lang } = await getT();
   const bn = lang === "bn";
   const sp = await searchParams;
-  const [warehouses, parties] = await Promise.all([allowedWarehouses(user), partyOptionsWithBalance("supplier")]);
+  const [warehouses, parties] = await Promise.all([allowedWarehouses(user, { noFair: true }), partyOptionsWithBalance("supplier")]);
   if (!warehouses.length) return <NoWarehouse lang={lang} />;
   const wh = warehouses[0].id;
 

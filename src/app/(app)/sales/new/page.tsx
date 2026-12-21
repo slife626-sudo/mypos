@@ -22,7 +22,7 @@ export default async function NewSale({ searchParams }: { searchParams: Promise<
   const bn = lang === "bn";
   const sp = await searchParams;
   const [warehouses, parties, cnt] = await Promise.all([
-    allowedWarehouses(user),
+    allowedWarehouses(user, { noFair: true }),
     partyOptionsWithBalance("customer"),
     db.execute(sql`select count(*)::int as n from sale_drafts`),
   ]);

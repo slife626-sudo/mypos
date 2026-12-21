@@ -21,7 +21,7 @@ export default async function CustomerReturn({ searchParams }: { searchParams: P
 
   const [custs, whs] = await Promise.all([
     db.select({ id: customers.id, name: customers.name, phone: customers.phone }).from(customers).orderBy(asc(customers.name)),
-    allowedWarehouses(user),
+    allowedWarehouses(user, { noFair: true }),
   ]);
   const cust = custs.find((c) => c.id === cid);
   const whIds = whs.map((w) => w.id);

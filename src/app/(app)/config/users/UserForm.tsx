@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { asc } from "drizzle-orm";
+import { asc, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { companies, roles, warehouses } from "@/db/schema";
 import { getT } from "@/lib/i18n";
@@ -30,7 +30,12 @@ export async function UserForm({
   const [roleList, companyList, whList] = await Promise.all([
     db.select({ id: roles.id, name: roles.name }).from(roles).orderBy(asc(roles.name)),
     db.select({ id: companies.id, name: companies.name }).from(companies).orderBy(asc(companies.name)),
-    db.select({ id: warehouses.id, name: warehouses.name }).from(warehouses).orderBy(asc(warehouses.name)),
+    db
+      .select({ id: warehouses.id, name: warehouses.name })
+      .from(warehouses)
+      // বন্ধ হয়ে যাওয়া বইমেলার গুদাম লুকানো (অন্য বন্ধ গুদাম আগের মতো দেখায়)
+      .where(sql`not (${warehouses.code} like 'FAIR-%' and not ${warehouses.active})`)
+      .orderBy(asc(warehouses.name)),
   ]);
 
   const checks = (name: string, list: { id: number; name: string }[], selected: number[] = []) => (

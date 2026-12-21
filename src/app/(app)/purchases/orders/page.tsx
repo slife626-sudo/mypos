@@ -17,7 +17,7 @@ export default async function PurchaseOrders() {
   const user = await requireUser();
   if (!["purchases.view", "purchases.create", "sales.create", "inventory.view", "transfers.manage"].some((p) => user.perms.has(p))) redirect("/dashboard?denied=1");
   const { lang } = await getT();
-  const myWh = await allowedWarehouses(user);
+  const myWh = await allowedWarehouses(user, { noFair: true });
 
   const [res, stat] = await Promise.all([
     db.execute(sql`

@@ -41,7 +41,7 @@ export default async function EditSale({ params }: { params: Promise<{ id: strin
 
   const ids = [...new Set(lines.map((l) => l.itemId))];
   const [warehouses, parties, info, tierRows] = await Promise.all([
-    allowedWarehouses(user),
+    allowedWarehouses(user, { noFair: true }),
     partyOptionsWithBalance("customer"),
     itemInfo(ids),
     ids.length ? db.select({ id: items.id, tiers: items.priceTiers }).from(items).where(inArray(items.id, ids)) : Promise.resolve([]),

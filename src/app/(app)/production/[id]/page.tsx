@@ -34,7 +34,7 @@ export default async function ProductionOrder({ params, searchParams }: { params
     o.customerId ? Promise.resolve([]) : loadProduction(sql`o.customer_id is null and o.item_id = ${o.itemId} and o.id <> ${id} and o.status <> 'cancelled'`, sql`o.id desc`, 30),
     partyOptions("supplier"),
     payMethods("bn"),
-    allowedWarehouses(user),
+    allowedWarehouses(user, { noFair: true }),
   ]);
   const ok = (await searchParams).ok ?? "";
   const fresh = !p.jobs.length && !p.costs.length;

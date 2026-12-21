@@ -16,19 +16,21 @@ export function docNo(prefix: string, id: number, legacyNo?: string | null) {
 }
 
 /** ইউজার যে ওয়্যারহাউসগুলোতে কাজ করতে পারে (সুপার-অ্যাডমিন সবগুলো) */
-export async function allowedWarehouses(user: CurrentUser): Promise<{ id: number; name: string }[]> {
+export async function allowedWarehouses(user: CurrentUser, opts?: { noFair?: boolean }): Promise<{ id: number; name: string }[]> {
+  // বইমেলার অস্থায়ী গুদাম (কোড FAIR-…) বিক্রি/ক্রয়/সমন্বয়ের ফর্মে দেখায় না: মেলার হিসাব "মেলা বন্ধ" থেকেই হয়
+  const fair = opts?.noFair ? sql` and ${warehouses.code} not like 'FAIR-%'` : sql``;
   if (user.isSuperadmin) {
     return db
       .select({ id: warehouses.id, name: warehouses.name })
       .from(warehouses)
-      .where(eq(warehouses.active, true))
+      .where(sql`${warehouses.active} = true${fair}`)
       .orderBy(asc(warehouses.name));
   }
   return db
     .select({ id: warehouses.id, name: warehouses.name })
     .from(warehouses)
     .innerJoin(userWarehouses, eq(userWarehouses.warehouseId, warehouses.id))
-    .where(sql`${userWarehouses.userId} = ${user.id} and ${warehouses.active} = true`)
+    .where(sql`${userWarehouses.userId} = ${user.id} and ${warehouses.active} = true${fair}`)
     .orderBy(asc(warehouses.name));
 }
 

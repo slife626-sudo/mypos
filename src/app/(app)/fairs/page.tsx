@@ -22,7 +22,7 @@ export default async function FairsPage({ searchParams }: { searchParams: Promis
         <p>বইমেলা চালু করতে আগে Neon-এ <b>fairs.sql</b> চালাতে হবে।</p>
       </div>
     );
-  const [fairs, whs] = await Promise.all([listFairs(), allowedWarehouses(user)]);
+  const [fairs, whs] = await Promise.all([listFairs(), allowedWarehouses(user, { noFair: true })]);
   const homes = whs.filter((w) => !fairs.some((f) => f.warehouse_id === w.id));
   return (
     <div className="space-y-4">

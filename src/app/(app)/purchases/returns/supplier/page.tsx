@@ -21,7 +21,7 @@ export default async function SupplierReturn({ searchParams }: { searchParams: P
 
   const [supps, whs] = await Promise.all([
     db.select({ id: suppliers.id, name: suppliers.name, phone: suppliers.phone }).from(suppliers).orderBy(asc(suppliers.name)),
-    allowedWarehouses(user),
+    allowedWarehouses(user, { noFair: true }),
   ]);
   const supp = supps.find((s) => s.id === sid);
   const whIds = whs.map((w) => w.id);

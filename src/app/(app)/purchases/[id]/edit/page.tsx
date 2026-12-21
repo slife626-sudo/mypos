@@ -40,7 +40,7 @@ export default async function EditPurchase({ params }: { params: Promise<{ id: s
     );
   }
 
-  const [warehouses, parties, info] = await Promise.all([allowedWarehouses(user), partyOptionsWithBalance("supplier"), itemInfo(lines.map((l) => l.itemId))]);
+  const [warehouses, parties, info] = await Promise.all([allowedWarehouses(user, { noFair: true }), partyOptionsWithBalance("supplier"), itemInfo(lines.map((l) => l.itemId))]);
   const vlist = await itemVariantLists(lines.map((l) => l.itemId));
   // এই ক্রয়ের নিজের দেনা বাদ দিয়ে "পূর্বের জের"
   const ownDue = Number(p.total) - Number(p.paid);
