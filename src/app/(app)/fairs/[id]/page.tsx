@@ -3,6 +3,9 @@ import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { canUseWarehouse, docNo, todayDhaka } from "@/lib/docs";
 import { FairAdmin } from "./FairAdmin";
+import { Reopen } from "./Reopen";
+import { db } from "@/db";
+import { sql } from "drizzle-orm";
 import { fairDiscLabel, fairExpenses, fairLine, fairReport, fairRows, fairTransfers, getFair } from "@/lib/fairs";
 
 export const metadata = { title: "বইমেলা" };
@@ -30,6 +33,9 @@ export default async function FairPage({ params, searchParams }: { params: Promi
   const sp = await searchParams;
   const open = f.status === "open";
   const can = user.perms.has("transfers.manage");
+  // নতুন বছরে আবার শুরু: শুধু এই মেলার সর্বশেষ বছর থেকে
+  const newer = !open && ((await db.execute(sql`select exists (select 1 from fairs where warehouse_id = ${f.warehouse_id} and created_at > ${f.created_at}::timestamptz) as n`)).rows[0] as { n: boolean }).n;
+  const prevCount = Number(((await db.execute(sql`select count(*)::int as n from fairs where warehouse_id = ${f.warehouse_id} and status = 'closed' and created_at < ${f.created_at}::timestamptz`)).rows[0] as { n: number }).n);
   const [rows, exps, trs, rep] = await Promise.all([open ? fairRows(f, user.id) : Promise.resolve([]), fairExpenses(f.id), fairTransfers(f), open ? Promise.resolve([]) : fairReport(f)]);
   const expTotal = exps.reduce((s, e) => s + e.amount, 0);
   const sent = trs.filter((t) => t.inbound && t.status === "received").reduce((s, t) => s + t.qty, 0);
@@ -43,7 +49,7 @@ export default async function FairPage({ params, searchParams }: { params: Promi
   const giftCost = rep.reduce((s, r) => s + r.gift_cost, 0);
   const dmgCost = rep.reduce((s, r) => s + r.damage_cost, 0);
   const profit = (f.received ?? 0) - cogs - expTotal - giftCost - dmgCost;
-  const ok = { saved: "সেভ হয়েছে", opened: "মেলা খোলা হয়েছে। এখন বই পাঠান।", sent: "বই মেলায় পাঠানো হয়েছে, মেলার স্টকে যোগ হয়েছে।", closed: "মেলা বন্ধ হয়েছে। নিচে পুরো হিসাব।" }[sp.ok ?? ""];
+  const ok = { reopened: "নতুন বছরের মেলা শুরু হয়েছে, আগের গুদাম আর কাস্টমারেই। এখন বই পাঠান।", saved: "সেভ হয়েছে", opened: "মেলা খোলা হয়েছে। এখন বই পাঠান।", sent: "বই মেলায় পাঠানো হয়েছে, মেলার স্টকে যোগ হয়েছে।", closed: "মেলা বন্ধ হয়েছে। নিচে পুরো হিসাব।" }[sp.ok ?? ""];
 
   return (
     <div className="space-y-4">
@@ -78,8 +84,8 @@ export default async function FairPage({ params, searchParams }: { params: Promi
           </div>
           <div className="flex flex-wrap gap-2">
             {can && (
-              <Link href={`/transfers/new?fair=${f.id}`} className="btn-primary">
-                📦 বই পাঠান
+              <Link href={prevCount ? `/fairs/${f.id}/plan` : `/transfers/new?fair=${f.id}`} className="btn-primary">
+                📦 বই পাঠান{prevCount ? " (গতবারের তালিকা থেকে)" : ""}
               </Link>
             )}
             {user.perms.has("vouchers.create") && (
@@ -108,6 +114,26 @@ export default async function FairPage({ params, searchParams }: { params: Promi
             <Stat tone="#e11d48" label="খরচ" value={tk(expTotal)} sub={`বিক্রিত বইয়ের কেনা দাম ${tk(cogs)}${giftCost ? `, সৌজন্য ${tk(giftCost)}` : ""}${dmgCost ? `, নষ্ট ${tk(dmgCost)}` : ""}`} />
             <Stat tone={profit >= 0 ? "#059669" : "#dc2626"} label={profit >= 0 ? "নিট লাভ" : "নিট ক্ষতি"} value={tk(Math.abs(profit))} sub="বিক্রি − বইয়ের কেনা দাম − খরচ − সৌজন্য ও নষ্ট কপি" />
           </div>
+          {can && !newer && (
+            <Reopen
+              today={todayDhaka()}
+              fair={(() => {
+                const bump = (t: string) => t.replace(/([০-৯]{4}|\d{4})/, (y) => (/\d/.test(y) ? String(+y + 1) : String(+y.replace(/[০-৯]/g, (c) => String("০১২৩৪৫৬৭৮৯".indexOf(c))) + 1).replace(/\d/g, (c) => "০১২৩৪৫৬৭৮৯"[+c])));
+                const next = (d: string | null) => (d ? `${+d.slice(0, 4) + 1}${d.slice(4)}` : "");
+                return {
+                  id: f.id,
+                  series: f.name.replace(/[\s\-–]*([০-৯]{4}|\d{4})\s*$/, "").trim(),
+                  name: bump(f.name),
+                  place: f.place ?? "",
+                  start: next(f.start_date),
+                  end: next(f.end_date),
+                  tier: f.price_tier ?? "",
+                  manager: f.manager ?? "",
+                  note: "",
+                };
+              })()}
+            />
+          )}
           <div className="flex flex-wrap gap-3 text-sm">
             {f.sale_id && (
               <Link className="text-brand hover:underline" href={`/sales/${f.sale_id}`}>

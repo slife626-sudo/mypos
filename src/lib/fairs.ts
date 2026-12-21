@@ -26,6 +26,7 @@ export type Fair = {
   expected: number | null;
   received: number | null;
   closed_at: string | null;
+  created_at: string;
 };
 
 let ready: boolean | null = null;
@@ -38,7 +39,7 @@ export async function fairsReady(): Promise<boolean> {
 
 const FAIR_COLS = sql`f.id, f.name, f.place, f.start_date::text, f.end_date::text, f.manager, f.note, f.warehouse_id, f.home_warehouse_id,
   coalesce(nullif(hw.name_bn, ''), hw.name) as home_name, f.discount_pct::float as discount_pct, nullif(to_jsonb(f) ->> 'price_tier', '') as price_tier, f.status, f.return_transfer_id, f.gift_adjust_id, f.damage_adjust_id, f.customer_id,
-  f.sale_id, f.expected::float as expected, f.received::float as received, f.closed_at::text`;
+  f.sale_id, f.expected::float as expected, f.received::float as received, f.closed_at::text, f.created_at::text`;
 
 export async function getFair(id: number): Promise<Fair | null> {
   if (!Number.isInteger(id) || id <= 0 || !(await fairsReady())) return null;
@@ -49,12 +50,13 @@ export async function getFair(id: number): Promise<Fair | null> {
 export async function listFairs(): Promise<(Fair & { sent: number; exp: number; cogs: number })[]> {
   if (!(await fairsReady())) return [];
   const r = await db.execute(sql`select ${FAIR_COLS},
-      coalesce((select sum(tl.qty) from transfers t join transfer_lines tl on tl.transfer_id = t.id where t.to_warehouse_id = f.warehouse_id and t.status = 'received'), 0)::float as sent,
+      coalesce((select sum(tl.qty) from transfers t join transfer_lines tl on tl.transfer_id = t.id where t.to_warehouse_id = f.warehouse_id and t.status = 'received'
+        and t.created_at >= f.created_at and t.created_at < least(coalesce((select min(n.created_at) from fairs n where n.warehouse_id = f.warehouse_id and n.created_at > f.created_at), 'infinity'), coalesce(f.closed_at + interval '1 minute', 'infinity'))), 0)::float as sent,
       coalesce((select sum(v.amount) from vouchers v where v.fair_id = f.id and v.status = 'posted'), 0)::float as exp,
       coalesce((select sum(sl.qty * sl.unit_cost) from sale_lines sl where sl.sale_id = f.sale_id), 0)::float
         + coalesce((select -sum(l.qty * l.unit_cost) from stock_adjustment_lines l where l.adjustment_id in (f.gift_adjust_id, f.damage_adjust_id)), 0)::float as cogs
     from fairs f join warehouses hw on hw.id = f.home_warehouse_id
-    order by (f.status = 'open') desc, f.start_date desc, f.id desc`);
+    order by f.warehouse_id, f.start_date desc, f.id desc`);
   return r.rows as (Fair & { sent: number; exp: number; cogs: number })[];
 }
 
@@ -70,6 +72,14 @@ export async function fairOfWarehouse(warehouseId: number): Promise<number | nul
   const r = await db.execute(sql`select id from fairs where warehouse_id = ${warehouseId} and status = 'open' limit 1`);
   return (r.rows[0] as { id: number } | undefined)?.id ?? null;
 }
+
+/**
+ * একই মেলা প্রতি বছর একই গুদামে হয়: কোন ট্রান্সফার এই বছরের, সেটা এই বছর খোলা থেকে বন্ধ হওয়া (বা পরের বছর খোলা, যেটা আগে) পর্যন্ত সময় দিয়ে আলাদা
+ * (বন্ধের সময় গুদাম খালি হয়ে যায়, তাই পরের বছর শূন্য থেকে শুরু)
+ */
+const win = (f: Fair) =>
+  sql`t.created_at >= ${f.created_at}::timestamptz and t.created_at < least(coalesce((select min(n.created_at) from fairs n where n.warehouse_id = ${f.warehouse_id} and n.created_at > ${f.created_at}::timestamptz), 'infinity'),
+    coalesce(${f.closed_at}::timestamptz + interval '1 minute', 'infinity'))`;
 
 /** বারকোড মেলানো: খালি থাকলে বইয়ের মূল বারকোড */
 const BC = (alias: string) => sql.raw(`coalesce(nullif(${alias}.barcode, ''), i.barcode, '')`);
@@ -124,7 +134,7 @@ export async function fairRows(f: Fair, userId: number): Promise<FairRow[]> {
     ), sent as (
       select tl.item_id, ${BC("tl")} as barcode, sum(tl.qty) as sent
       from transfers t join transfer_lines tl on tl.transfer_id = t.id join items i on i.id = tl.item_id
-      where t.to_warehouse_id = ${f.warehouse_id} and t.status = 'received'
+      where t.to_warehouse_id = ${f.warehouse_id} and t.status = 'received' and ${win(f)}
       group by 1, 2
     ), cnt as (
       select c.item_id, ${BC("c")} as barcode,
@@ -228,7 +238,7 @@ export async function fairTransfers(f: Fair) {
     select t.id, t.doc_date::text as doc_date, t.status, (t.to_warehouse_id = ${f.warehouse_id}) as inbound,
       coalesce((select sum(tl.qty) from transfer_lines tl where tl.transfer_id = t.id), 0)::float as qty
     from transfers t
-    where (t.to_warehouse_id = ${f.warehouse_id} or t.from_warehouse_id = ${f.warehouse_id}) and t.status <> 'cancelled'
+    where (t.to_warehouse_id = ${f.warehouse_id} or t.from_warehouse_id = ${f.warehouse_id}) and t.status <> 'cancelled' and ${win(f)}
     order by t.doc_date, t.id`);
   return r.rows as { id: number; doc_date: string; status: string; inbound: boolean; qty: number }[];
 }
@@ -238,10 +248,10 @@ export async function fairReport(f: Fair) {
   const r = await db.execute(sql`
     with inb as (
       select tl.item_id, sum(tl.qty) as q from transfers t join transfer_lines tl on tl.transfer_id = t.id
-      where t.to_warehouse_id = ${f.warehouse_id} and t.status = 'received' group by 1
+      where t.to_warehouse_id = ${f.warehouse_id} and t.status = 'received' and ${win(f)} group by 1
     ), outb as (
       select tl.item_id, sum(coalesce(tl.received_qty, tl.qty)) as q from transfers t join transfer_lines tl on tl.transfer_id = t.id
-      where t.from_warehouse_id = ${f.warehouse_id} and t.status <> 'cancelled' group by 1
+      where t.from_warehouse_id = ${f.warehouse_id} and t.status <> 'cancelled' and ${win(f)} group by 1
     ), gift as (
       select l.item_id, -sum(l.qty) as q, -sum(l.qty * l.unit_cost) as c from stock_adjustment_lines l where l.adjustment_id = ${f.gift_adjust_id ?? 0} group by 1
     ), dmg as (
@@ -267,4 +277,18 @@ export async function promoReady(): Promise<boolean> {
   const r = await db.execute(sql`select exists (select 1 from accounts where sys_key = 'promo') and exists (select 1 from pg_proc where proname = 'post_adjustment' and prosrc like '%promo%') as ok`);
   promo = Boolean((r.rows[0] as { ok: boolean }).ok);
   return promo;
+}
+
+/** একই মেলার আগের বছরগুলো (একই গুদাম, বন্ধ) — নতুনটা আগে */
+export async function fairPrevious(f: Fair, limit = 3): Promise<Fair[]> {
+  const r = await db.execute(sql`select ${FAIR_COLS} from fairs f join warehouses hw on hw.id = f.home_warehouse_id
+    where f.warehouse_id = ${f.warehouse_id} and f.status = 'closed' and f.id <> ${f.id} and f.created_at < ${f.created_at}::timestamptz
+    order by f.created_at desc limit ${limit}`);
+  return r.rows as Fair[];
+}
+
+/** গুদামে এখন কোনো বই আছে কি না (আবার শুরুর আগে খালি থাকতে হবে) */
+export async function warehouseLeft(warehouseId: number): Promise<number> {
+  const r = await db.execute(sql`select count(*)::int as n from (select item_id from stock_movements where warehouse_id = ${warehouseId} group by item_id, barcode having abs(sum(qty)) > 0.0005) x`);
+  return Number((r.rows[0] as { n: number }).n);
 }

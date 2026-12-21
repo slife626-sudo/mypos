@@ -11,7 +11,7 @@ import { qtyStr } from "@/lib/amount";
 import { asBatch } from "@/lib/doc-actions";
 import { canUseWarehouse, isDate, nextIds, todayDhaka } from "@/lib/docs";
 import { expandStock, movementRows } from "@/lib/stock-expand";
-import { fairDiscLabel, fairExpensePays, fairLine, fairRows, fairsReady, getFair, promoReady, spreadToTarget, type FairRow } from "@/lib/fairs";
+import { fairDiscLabel, fairExpensePays, fairLine, fairRows, fairsReady, getFair, promoReady, spreadToTarget, warehouseLeft, type FairRow } from "@/lib/fairs";
 import { createSale } from "../sales/actions";
 import { TIER_KEYS } from "@/lib/tiers";
 
@@ -264,11 +264,17 @@ export async function updateFair(_prev: { error?: string; ok?: boolean } | undef
   if (tier && !TIER_KEYS.includes(tier)) return { error: "প্রাইস লিস্ট বাছুন" };
   if (!(await tierColReady())) return { error: "আগে Neon-এ fairs-2.sql চালাতে হবে" };
   const label = `মেলা: ${name}`.slice(0, 200);
+  // আগের বছরগুলোর সাথে একই গুদাম/কাস্টমার হলে সেগুলোর নাম বদলায় না (বছরের নাম শুধু এই বছরের পাতায়)
+  const shared = ((await db.execute(sql`select exists (select 1 from fairs where warehouse_id = ${f.warehouse_id} and id <> ${f.id}) as s`)).rows[0] as { s: boolean }).s;
   await db.batch(
     asBatch([
       db.execute(sql`update fairs set name = ${name}, place = ${place}, manager = ${manager}, note = ${note}, start_date = ${start}::date, end_date = ${end || null}::date, price_tier = ${tier || null} where id = ${f.id}`),
-      db.execute(sql`update warehouses set name = ${label}, name_bn = ${label}, address = ${place}, updated_at = now() where id = ${f.warehouse_id}`),
-      db.execute(sql`update customers set name = ${`বইমেলা: ${name}`.slice(0, 200)}, address = ${place}, updated_at = now() where id = ${f.customer_id ?? 0}`),
+      ...(shared
+        ? []
+        : [
+            db.execute(sql`update warehouses set name = ${label}, name_bn = ${label}, address = ${place}, updated_at = now() where id = ${f.warehouse_id}`),
+            db.execute(sql`update customers set name = ${`বইমেলা: ${name}`.slice(0, 200)}, address = ${place}, updated_at = now() where id = ${f.customer_id ?? 0}`),
+          ]),
     ]),
   );
   revalidatePath("/fairs");
@@ -298,6 +304,13 @@ export async function deleteFair(fd: FormData) {
       ]),
     );
   }
+  // আগের বছরের একই মেলা থাকলে গুদাম আর কাস্টমার তাদের, শুধু বন্ধ করা হয়
+  const series = ((await db.execute(sql`select exists (select 1 from fairs where warehouse_id = ${f.warehouse_id} and id <> ${f.id}) as s`)).rows[0] as { s: boolean }).s;
+  if (series) {
+    await db.batch(asBatch([db.execute(sql`delete from fairs where id = ${f.id}`), db.execute(sql`update warehouses set active = false where id = ${f.warehouse_id}`)]));
+    revalidatePath("/fairs");
+    redirect("/fairs?ok=deleted");
+  }
   const used = (await db.execute(sql`select exists (select 1 from stock_movements where warehouse_id = ${f.warehouse_id}) or exists (select 1 from transfers where from_warehouse_id = ${f.warehouse_id} or to_warehouse_id = ${f.warehouse_id}) as u`)).rows[0] as { u: boolean };
   const custUsed = f.customer_id ? ((await db.execute(sql`select exists (select 1 from sales where customer_id = ${f.customer_id}) or exists (select 1 from vouchers where party_type = 'customer' and party_id = ${f.customer_id}) as u`)).rows[0] as { u: boolean }).u : true;
   await db.batch(
@@ -314,4 +327,45 @@ export async function deleteFair(fd: FormData) {
   revalidatePath("/fairs");
   revalidatePath("/inventory");
   redirect("/fairs?ok=deleted");
+}
+
+/**
+ * বন্ধ মেলা নতুন বছরে আবার শুরু: একই গুদাম আর একই কাস্টমার, নতুন বছরের হিসাবের পাতা।
+ * গুদামে আগের কোনো বই থেকে গেলে শুরু হবে না।
+ */
+export async function reopenFair(_prev: { error?: string; ok?: boolean } | undefined, fd: FormData): Promise<{ error?: string; ok?: boolean }> {
+  const user = await requireUser();
+  if (!user.perms.has("transfers.manage")) return { error: "মেলা শুরুর অনুমতি নেই (ওয়্যারহাউস ট্রান্সফারের অনুমতি লাগে)" };
+  const prev = await getFair(Number(fd.get("fairId")));
+  if (!prev || prev.status !== "closed") return { error: "শুধু বন্ধ মেলা আবার শুরু করা যায়" };
+  if (!(await canUseWarehouse(user, prev.home_warehouse_id))) return { error: "গুদামের অনুমতি নেই" };
+  const busy = (await db.execute(sql`select id from fairs where warehouse_id = ${prev.warehouse_id} and status = 'open' limit 1`)).rows[0] as { id: number } | undefined;
+  if (busy) return { error: "এই মেলার একটা বছর এখনো চলছে। আগে সেটা বন্ধ করুন।" };
+  const left = await warehouseLeft(prev.warehouse_id);
+  if (left) return { error: `মেলার গুদামে আগের ${left}টা বই এখনো রয়ে গেছে। আগে সেগুলো প্রধান গুদামে ট্রান্সফার করুন।` };
+  const name = String(fd.get("name") ?? "").trim().slice(0, 120);
+  const place = String(fd.get("place") ?? "").trim().slice(0, 200) || null;
+  const manager = String(fd.get("manager") ?? "").trim().slice(0, 120) || null;
+  const note = String(fd.get("note") ?? "").trim().slice(0, 1000) || null;
+  const start = String(fd.get("start") ?? ""), end = String(fd.get("end") ?? "");
+  const tier = String(fd.get("tier") ?? "");
+  // প্রতি বছর একই থাকা নাম (গুদাম ও কাস্টমারের), যেমন "তাবলীগী ইজতেমা" — সাল ছাড়া
+  const series = String(fd.get("series") ?? "").trim().slice(0, 120);
+  if (!name) return { error: "মেলার নাম দিন" };
+  if (!isDate(start)) return { error: "শুরুর তারিখ দিন" };
+  if (end && (!isDate(end) || end < start)) return { error: "শেষের তারিখ শুরুর আগে হতে পারে না" };
+  if (tier && !TIER_KEYS.includes(tier)) return { error: "প্রাইস লিস্ট বাছুন" };
+  const [fid] = await nextIds("fairs");
+  await db.batch(
+    asBatch([
+      db.execute(sql`insert into fairs (id, name, place, start_date, end_date, manager, note, warehouse_id, home_warehouse_id, discount_pct, created_by, customer_id, price_tier)
+        values (${fid}, ${name}, ${place}, ${start}::date, ${end || null}::date, ${manager}, ${note}, ${prev.warehouse_id}, ${prev.home_warehouse_id}, 0, ${user.id}, ${prev.customer_id}, ${tier || null})`),
+      db.execute(sql`update warehouses set active = true, address = coalesce(${place}, address), updated_at = now()
+        ${series ? sql`, name = ${`মেলা: ${series}`}, name_bn = ${`মেলা: ${series}`}` : sql``} where id = ${prev.warehouse_id}`),
+      ...(series && prev.customer_id ? [db.execute(sql`update customers set name = ${`বইমেলা: ${series}`}, updated_at = now() where id = ${prev.customer_id}`)] : []),
+      db.execute(sql`insert into user_warehouses (user_id, warehouse_id) values (${user.id}, ${prev.warehouse_id}) on conflict do nothing`),
+    ]),
+  );
+  revalidatePath("/fairs");
+  redirect(`/fairs/${fid}?ok=reopened`);
 }

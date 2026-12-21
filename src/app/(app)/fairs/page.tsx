@@ -23,6 +23,10 @@ export default async function FairsPage({ searchParams }: { searchParams: Promis
       </div>
     );
   const [fairs, whs] = await Promise.all([listFairs(), allowedWarehouses(user, { noFair: true })]);
+  // একই মেলা প্রতি বছর একই গুদামে: এক সারিতে সর্বশেষ বছর, নিচে আগের বছরগুলো
+  const groups = new Map<number, typeof fairs>();
+  for (const f of fairs) groups.set(f.warehouse_id, [...(groups.get(f.warehouse_id) ?? []), f]);
+  const series = [...groups.values()].sort((a, b) => Number(b[0].status === "open") - Number(a[0].status === "open") || String(b[0].start_date).localeCompare(String(a[0].start_date)));
   const homes = whs.filter((w) => !fairs.some((f) => f.warehouse_id === w.id));
   return (
     <div className="space-y-4">
@@ -46,12 +50,14 @@ export default async function FairsPage({ searchParams }: { searchParams: Promis
             </tr>
           </thead>
           <tbody>
-            {fairs.map((f) => (
-              <tr key={f.id}>
-                <td>
-                  <Link href={`/fairs/${f.id}`} className="font-semibold text-brand hover:underline">
+            {series.flatMap((g) => g.map((f, i) => (
+              <tr key={f.id} className={i ? "bg-gray-50/60 text-gray-700" : g.length > 1 ? "border-t-2" : ""}>
+                <td className={i ? "pl-8" : ""}>
+                  {i > 0 && <span className="mr-1 text-gray-400" aria-hidden>↳</span>}
+                  <Link href={`/fairs/${f.id}`} className={`${i ? "" : "font-semibold"} text-brand hover:underline`}>
                     {f.name}
                   </Link>
+                  {!i && g.length > 1 && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800">🔁 {n(g.length)} বছর</span>}
                   {f.place && <div className="text-xs text-gray-600">{f.place}</div>}
                 </td>
                 <td className="whitespace-nowrap">
@@ -69,7 +75,7 @@ export default async function FairsPage({ searchParams }: { searchParams: Promis
                 </td>
                 <td>{f.status === "open" ? <span className="rounded-full bg-green-100 px-2 py-0.5 text-sm text-green-800">চলছে</span> : <span className="rounded-full bg-gray-100 px-2 py-0.5 text-sm text-gray-700">বন্ধ</span>}</td>
               </tr>
-            ))}
+            )))}
             {!fairs.length && (
               <tr>
                 <td colSpan={7} className="py-8 text-center text-gray-600">

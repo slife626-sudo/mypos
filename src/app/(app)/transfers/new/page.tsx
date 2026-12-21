@@ -15,7 +15,7 @@ import { TransferEditor, type TransferLine } from "../TransferEditor";
 export const metadata = { title: "New transfer" };
 
 /** নতুন ট্রান্সফার · ?req=ID → রিকুইজিশনের বাকি বইগুলো দিয়ে (যার কাছে চাওয়া সেই শাখা থেকে) */
-export default async function NewTransfer({ searchParams }: { searchParams: Promise<{ req?: string; fair?: string }> }) {
+export default async function NewTransfer({ searchParams }: { searchParams: Promise<{ req?: string; fair?: string; plan?: string }> }) {
   const user = await requireUser();
   const { lang } = await getT();
   const bn = lang === "bn";
@@ -74,7 +74,27 @@ export default async function NewTransfer({ searchParams }: { searchParams: Prom
     // বইমেলায় বই পাঠানো: প্রধান গুদাম → মেলার গুদাম
     const f = await getFair(Number(sp.fair));
     if (f && f.status === "open") {
-      initial = { from: f.home_warehouse_id, to: f.warehouse_id, note: `বইমেলা "${f.name}"-এ পাঠানো`, lines: [] };
+      // গতবারের তালিকা থেকে পরিকল্পনা: "itemId~qty,…"
+      const plan = String(sp.plan ?? "")
+        .split(",")
+        .map((x) => x.split("~").map(Number))
+        .filter(([id, q]) => Number.isInteger(id) && id > 0 && q > 0)
+        .slice(0, 500);
+      let lines: TransferLine[] = [];
+      if (plan.length) {
+        const info = await db.execute(sql`
+          select i.id, i.sku, i.barcode, coalesce(nullif(i.name_bn, ''), i.name) as name, i.unit, i.sale_price::float as sale, i.purchase_price::float as cost,
+            (select coalesce(nullif(p.name_bn, ''), p.name) from publications p where p.id = i.publication_id) as publisher
+          from items i where i.id in (${sql.join(plan.map(([id]) => sql`${id}`), sql`, `)}) and not coalesce(i.is_package, false)`);
+        const byId = new Map((info.rows as { id: number; sku: string | null; barcode: string | null; name: string; unit: string | null; sale: number; cost: number; publisher: string | null }[]).map((x) => [Number(x.id), x]));
+        lines = plan.flatMap(([id, q]) => {
+          const x = byId.get(id);
+          return x
+            ? [{ itemId: id, sku: x.sku ?? "", barcode: x.barcode, name: x.name, meta: [x.sku, x.publisher].filter(Boolean).join(" · "), unit: x.unit ?? "pcs", qty: String(q), condition: "good" as const, salePrice: x.sale, cost: x.cost, stock: undefined }]
+            : [];
+        });
+      }
+      initial = { from: f.home_warehouse_id, to: f.warehouse_id, note: `বইমেলা "${f.name}"-এ পাঠানো`, lines };
       reqLabel = `বইমেলা: ${f.name}`;
     }
   }
