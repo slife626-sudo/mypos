@@ -28,7 +28,7 @@ function Stat({ label, value, sub, tone }: { label: string; value: string; sub?:
   );
 }
 
-export default async function FairPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; err?: string; exp?: string; attach?: string }> }) {
+export default async function FairPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; err?: string; exp?: string; dep?: string; attach?: string }> }) {
   const user = await requireUser();
   const f = await getFair(Number((await params).id));
   if (!f) notFound();
@@ -39,11 +39,12 @@ export default async function FairPage({ params, searchParams }: { params: Promi
   // নতুন বছরে আবার শুরু: শুধু এই মেলার সর্বশেষ বছর থেকে
   const newer = !open && ((await db.execute(sql`select exists (select 1 from fairs where warehouse_id = ${f.warehouse_id} and created_at > ${f.created_at}::timestamptz) as n`)).rows[0] as { n: boolean }).n;
   const prevCount = Number(((await db.execute(sql`select count(*)::int as n from fairs where warehouse_id = ${f.warehouse_id} and status = 'closed' and created_at < ${f.created_at}::timestamptz`)).rows[0] as { n: number }).n);
-  const [rows, exps, trs, rep] = await Promise.all([open ? fairRows(f, user.id) : Promise.resolve([]), fairExpenses(f.id), fairTransfers(f), open ? Promise.resolve([]) : fairReport(f)]);
+  const [rows, exps, trs, deps, rep] = await Promise.all([open ? fairRows(f, user.id) : Promise.resolve([]), fairExpenses(f.id), fairTransfers(f), fairExpenses(f.id, "receive"), open ? Promise.resolve([]) : fairReport(f)]);
   const canExp = user.perms.has("vouchers.create");
   const canVoid = user.perms.has("vouchers.void");
   const loose = open && canExp && sp.attach ? await looseExpenses(f) : [];
   const expTotal = exps.reduce((s, e) => s + e.amount, 0);
+  const depTotal = deps.reduce((s, e) => s + e.amount, 0);
   const sent = trs.filter((t) => t.inbound && t.status === "received").reduce((s, t) => s + t.qty, 0);
   const atFair = rows.reduce((s, r) => s + r.stock, 0);
   const valueAtFair = rows.reduce((s, r) => s + fairLine(r.price, r.stock, r.pct).net / 100, 0);
@@ -55,7 +56,7 @@ export default async function FairPage({ params, searchParams }: { params: Promi
   const giftCost = rep.reduce((s, r) => s + r.gift_cost, 0);
   const dmgCost = rep.reduce((s, r) => s + r.damage_cost, 0);
   const profit = (f.received ?? 0) - cogs - expTotal - giftCost - dmgCost;
-  const ok = { exp: "খরচ লেখা হয়েছে, মেলার খরচে যোগ হয়েছে।", exp_saved: "খরচের পরিবর্তন সেভ হয়েছে।", exp_void: "খরচটা বাতিল হয়েছে, হিসাব থেকে উঠে গেছে।", exp_unlink: "খরচটা মেলা থেকে সরানো হয়েছে, এখন সাধারণ খরচ।", exp_attach: "বাছাই করা খরচগুলো এই মেলার খরচে যোগ হয়েছে।", reopened: "নতুন বছরের মেলা শুরু হয়েছে, আগের গুদাম আর কাস্টমারেই। এখন বই পাঠান।", saved: "সেভ হয়েছে", opened: "মেলা খোলা হয়েছে। এখন বই পাঠান।", sent: "বই মেলায় পাঠানো হয়েছে, মেলার স্টকে যোগ হয়েছে।", closed: "মেলা বন্ধ হয়েছে। নিচে পুরো হিসাব।" }[sp.ok ?? ""];
+  const ok = { dep: "বিক্রির টাকা জমা লেখা হয়েছে।", dep_saved: "জমার পরিবর্তন সেভ হয়েছে।", dep_void: "জমাটা বাতিল হয়েছে, হিসাব থেকে উঠে গেছে।", exp: "খরচ লেখা হয়েছে, মেলার খরচে যোগ হয়েছে।", exp_saved: "খরচের পরিবর্তন সেভ হয়েছে।", exp_void: "খরচটা বাতিল হয়েছে, হিসাব থেকে উঠে গেছে।", exp_unlink: "খরচটা মেলা থেকে সরানো হয়েছে, এখন সাধারণ খরচ।", exp_attach: "বাছাই করা খরচগুলো এই মেলার খরচে যোগ হয়েছে।", reopened: "নতুন বছরের মেলা শুরু হয়েছে, আগের গুদাম আর কাস্টমারেই। এখন বই পাঠান।", saved: "সেভ হয়েছে", opened: "মেলা খোলা হয়েছে। এখন বই পাঠান।", sent: "বই মেলায় পাঠানো হয়েছে, মেলার স্টকে যোগ হয়েছে।", closed: "মেলা বন্ধ হয়েছে। নিচে পুরো হিসাব।" }[sp.ok ?? ""];
 
   return (
     <div className="space-y-4">
@@ -73,7 +74,8 @@ export default async function FairPage({ params, searchParams }: { params: Promi
       </div>
       {ok && <p className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{ok}</p>}
       {sp.err === "exp" && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">এই কাজের অনুমতি নেই, অথবা মেলা বন্ধ হয়ে গেছে।</p>}
-      {open && canExp && sp.exp && <FairExpenseForm fairId={f.id} editId={sp.exp === "new" ? null : Number(sp.exp) || null} today={todayDhaka()} />}
+      {open && canExp && sp.exp && <FairExpenseForm fairId={f.id} customerId={f.customer_id} kind="expense" editId={sp.exp === "new" ? null : Number(sp.exp) || null} today={todayDhaka()} />}
+      {open && canExp && sp.dep && f.customer_id && <FairExpenseForm fairId={f.id} customerId={f.customer_id} kind="receive" editId={sp.dep === "new" ? null : Number(sp.dep) || null} today={todayDhaka()} />}
       {open && user.isSuperadmin && (
         <FairAdmin
           today={todayDhaka()}
@@ -84,9 +86,10 @@ export default async function FairPage({ params, searchParams }: { params: Promi
 
       {open ? (
         <>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
             <Stat tone="#2563eb" label="মোট পাঠানো" value={`${n(sent)} কপি`} />
             <Stat tone="#d97706" label="এখন মেলায় (হিসাবে)" value={`${n(atFair)} কপি`} sub={`ছাড়ের পর দাম ${tk(valueAtFair)}`} />
+            <Stat tone="#16a34a" label="বিক্রির টাকা জমা" value={tk(depTotal)} sub={`${n(deps.length)}টা এন্ট্রি`} />
             <Stat tone="#e11d48" label="মেলার খরচ" value={tk(expTotal)} sub={`${n(exps.length)}টা এন্ট্রি`} />
             <Stat tone="#7c3aed" label="শেষে গোনা হয়েছে" value={`${n(counted)} কপি`} sub={counted ? "ফেরত, সৌজন্য ও নষ্ট মিলে" : "এখনো গোনা শুরু হয়নি"} />
           </div>
@@ -97,9 +100,16 @@ export default async function FairPage({ params, searchParams }: { params: Promi
               </Link>
             )}
             {user.perms.has("vouchers.create") && (
-              <Link href={`/fairs/${f.id}?exp=new#exp-form`} className="btn-outline">
-                💳 খরচ লিখুন
-              </Link>
+              <>
+                <Link href={`/fairs/${f.id}?exp=new`} scroll={false} className="btn-outline">
+                  💳 খরচ লিখুন
+                </Link>
+                {f.customer_id && (
+                  <Link href={`/fairs/${f.id}?dep=new`} scroll={false} className="btn-outline border-green-600 text-green-800">
+                    💰 আজকের বিক্রির টাকা জমা
+                  </Link>
+                )}
+              </>
             )}
             <Link href={`/fairs/${f.id}/count`} className="btn-outline">
               🔢 শেষে বাকি বই গুনুন
@@ -111,7 +121,7 @@ export default async function FairPage({ params, searchParams }: { params: Promi
             )}
           </div>
           <p className="text-sm text-gray-600">
-            মেলা চলাকালে কিছু লিখতে হবে না। শুধু খরচগুলো দেবেন। শেষে অবিক্রিত বই গুনবেন, আর যা গোনা যাবে না সেটাই বিক্রি ধরা হবে। কাউকে উপহার দিলে গোনার সময় "সৌজন্য কপি" ঘরে, আর বই নষ্ট হলে "নষ্ট বই" ঘরে গুনবেন।
+            মেলা চলাকালে প্রতিদিনের খরচ আর জমা দেওয়া বিক্রির টাকা লিখবেন, আলাদা করে বিক্রির বিল করতে হবে না। শেষে অবিক্রিত বই গুনবেন, আর যা গোনা যাবে না সেটাই বিক্রি ধরা হবে। কাউকে উপহার দিলে গোনার সময় "সৌজন্য কপি" ঘরে, আর বই নষ্ট হলে "নষ্ট বই" ঘরে গুনবেন।
           </p>
         </>
       ) : (
@@ -229,12 +239,75 @@ export default async function FairPage({ params, searchParams }: { params: Promi
             </tbody>
           </table>
         </div>
+        {(open || deps.length > 0) && (
+          <div id="dep" className="card scroll-mt-20 overflow-x-auto p-0">
+            <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
+              <h2 className="mr-auto font-semibold">💰 প্রতিদিনের বিক্রির টাকা জমা</h2>
+              {open && canExp && f.customer_id && (
+                <Link href={`/fairs/${f.id}?dep=new`} scroll={false} className="btn-outline px-2 py-1 text-sm">
+                  + জমা লিখুন
+                </Link>
+              )}
+            </div>
+            <table className="data-table">
+              <tbody>
+                {deps.map((e) => (
+                  <tr key={e.id}>
+                    <td className="whitespace-nowrap">{day(e.doc_date)}</td>
+                    <td>
+                      <Link href={`/vouchers/${e.id}`} className="text-brand hover:underline">
+                        {e.paid_from ?? "জমা"}
+                      </Link>
+                      {Number(e.bills) > 0 && (
+                        <Link href={`/vouchers/${e.id}#bills`} title="ছবি দেখুন" className="ml-1">
+                          🧾
+                        </Link>
+                      )}
+                      {e.note && <div className="text-xs text-gray-600">{e.note}</div>}
+                    </td>
+                    <td className="text-right whitespace-nowrap tabular-nums">{tk(e.amount)}</td>
+                    {open && (canExp || canVoid) && (
+                      <td className="whitespace-nowrap text-right text-sm">
+                        {canExp && (
+                          <Link href={`/fairs/${f.id}?dep=${e.id}`} scroll={false} title="এডিট" aria-label="✏️ এডিট" className="rounded px-1.5 py-0.5 hover:bg-gray-100">
+                            ✏️
+                          </Link>
+                        )}
+                        {canVoid && (
+                          <form action={voidFairExpense} className="inline">
+                            <input type="hidden" name="fairId" value={f.id} />
+                            <input type="hidden" name="voucherId" value={e.id} />
+                            <ConfirmButton message={`${day(e.doc_date)}-এর জমা ${tk(e.amount)} বাতিল করবেন? হিসাব থেকে উঠে যাবে।`} className="rounded px-1.5 py-0.5 hover:bg-red-50" title="মুছুন (বাতিল)" label="🗑 মুছুন">
+                              🗑
+                            </ConfirmButton>
+                          </form>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+                {deps.length > 0 && (
+                  <tr className="font-semibold">
+                    <td colSpan={2}>মোট জমা</td>
+                    <td className="text-right whitespace-nowrap tabular-nums">{tk(depTotal)}</td>
+                    {open && (canExp || canVoid) && <td />}
+                  </tr>
+                )}
+                {!deps.length && (
+                  <tr>
+                    <td className="py-6 text-center text-gray-600">এখনো কোনো টাকা জমা লেখা হয়নি। মেলা থেকে প্রতিদিন টাকা জমা দিলে এখানে লিখুন।</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
         <div id="exp" className="card scroll-mt-20 overflow-x-auto p-0">
           <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
             <h2 className="mr-auto font-semibold">💳 মেলার খরচ</h2>
             {open && canExp && (
               <>
-                <Link href={`/fairs/${f.id}?exp=new#exp-form`} className="btn-outline px-2 py-1 text-sm">
+                <Link href={`/fairs/${f.id}?exp=new`} scroll={false} className="btn-outline px-2 py-1 text-sm">
                   + খরচ লিখুন
                 </Link>
                 <Link href={sp.attach ? `/fairs/${f.id}#exp` : `/fairs/${f.id}?attach=1#exp`} className="btn-outline px-2 py-1 text-sm">
@@ -288,7 +361,7 @@ export default async function FairPage({ params, searchParams }: { params: Promi
                   {open && (canExp || canVoid) && (
                     <td className="whitespace-nowrap text-right text-sm">
                       {canExp && (
-                        <Link href={`/fairs/${f.id}?exp=${e.id}#exp-form`} title="এডিট" aria-label="✏️ এডিট" className="rounded px-1.5 py-0.5 hover:bg-gray-100">
+                        <Link href={`/fairs/${f.id}?exp=${e.id}`} scroll={false} title="এডিট" aria-label="✏️ এডিট" className="rounded px-1.5 py-0.5 hover:bg-gray-100">
                           ✏️
                         </Link>
                       )}

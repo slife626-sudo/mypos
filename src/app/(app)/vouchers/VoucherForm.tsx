@@ -33,11 +33,14 @@ export function VoucherForm({
   initialSplit,
   bills = false,
   fairId,
+  fixedParty,
 }: {
   /** নতুন ভাউচারে বিল/রশিদের ছবি */
   bills?: boolean;
   /** বইমেলার পাতা থেকে লেখা খরচ: মেলা নিজে থেকে যুক্ত, সেভের পর মেলার পাতায় ফেরে */
   fairId?: number;
+  /** পার্টি আগে থেকে ঠিক করা (মেলার কাস্টমার): পার্টি বাছাই আর ছাড়/কমিশনের ঘর দেখায় না */
+  fixedParty?: number;
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
   kind: string;
   lang: "bn" | "en";
@@ -92,7 +95,7 @@ export function VoucherForm({
   const splitOk = canSplit && !noAccount && kind !== "transfer" && accounts.length > 1;
   const main = split ? [...split].sort((a, b) => (Number(b.a) || 0) - (Number(a.a) || 0))[0].id : acc;
   // পরিশোধ: সাপ্লায়ারের কমিশন; আদায়: ছাড় / মাফ (রাইট-অফ)
-  const withComm = kind === "payment" || kind === "receive";
+  const withComm = !fixedParty && (kind === "payment" || kind === "receive");
   const isRecv = kind === "receive";
   const [comm, setComm] = useState(initialCommission ?? "");
   const [adjKind, setAdjKind] = useState(initialAdjustKind === "writeoff" ? "writeoff" : "collect_discount");
@@ -205,7 +208,8 @@ export function VoucherForm({
         </p>
       )}
 
-      {parties && (
+      {fixedParty && <input type="hidden" name="partyId" value={fixedParty} />}
+      {parties && !fixedParty && (
         <div>
           <label className="label">{labels.party}</label>
           <input type="hidden" name="partyId" value={partyId} />

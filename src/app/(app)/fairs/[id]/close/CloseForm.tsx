@@ -7,7 +7,7 @@ const tk = (x: number) => `৳ ${Math.round(x).toLocaleString("bn-BD")}`;
 const pc = (x: number) => `${(Math.round(x * 10) / 10).toLocaleString("bn-BD")}%`;
 type Exp = { id: number; amount: number; label: string; from: string; date: string };
 
-export function CloseForm({ fairId, today, start, expected, gross, expenses, methods, blocked }: { fairId: number; today: string; start: string; expected: number; gross: number; expenses: Exp[]; methods: { v: string; label: string }[]; blocked: string }) {
+export function CloseForm({ fairId, today, start, expected, gross, expenses, deposited = 0, methods, blocked }: { fairId: number; today: string; start: string; expected: number; gross: number; expenses: Exp[]; deposited?: number; methods: { v: string; label: string }[]; blocked: string }) {
   const [st, act, busy] = useActionState(closeFair, undefined);
   const [pays, setPays] = useState<{ m: string; a: string }[]>([{ m: methods[0]?.v ?? "cash", a: "" }]);
   // মেলা শুরুর আগের খরচ (অগ্রিম, স্টল ভাড়া) সাধারণত দোকানের টাকা থেকে যায়, তাই সেগুলোতে আগে থেকে টিক থাকে না
@@ -15,7 +15,7 @@ export function CloseForm({ fairId, today, start, expected, gross, expenses, met
   const fromFair = true;
   const brought = pays.reduce((s, p) => s + (Math.round(Number(p.a)) || 0), 0);
   const addBack = fromFair ? expenses.filter((e) => picked.has(e.id)).reduce((s, e) => s + e.amount, 0) : 0;
-  const sale = brought + addBack;
+  const sale = brought + addBack + deposited;
   const diff = sale - expected;
   const used = new Set(pays.map((p) => p.m));
   const avg = (v: number) => (gross ? (100 * (gross - Math.min(v, gross))) / gross : 0);
@@ -24,7 +24,8 @@ export function CloseForm({ fairId, today, start, expected, gross, expenses, met
       <input type="hidden" name="fairId" value={fairId} />
       <input type="hidden" name="pays" value={JSON.stringify(pays.map((p) => ({ m: p.m, a: Math.round(Number(p.a)) || 0 })))} />
       <input type="hidden" name="addBack" value={JSON.stringify(fromFair ? [...picked] : [])} />
-      <h2 className="font-semibold">💰 মেলা থেকে হাতে কত টাকা আনলেন</h2>
+      <h2 className="font-semibold">💰 মেলা থেকে হাতে কত টাকা আনলেন{deposited > 0 && " (আগে জমা দেওয়া টাকা বাদে)"}</h2>
+      {deposited > 0 && <p className="text-sm text-gray-600">মেলা চলার সময় প্রতিদিন জমা দেওয়া {tk(deposited)} নিজে থেকেই বিক্রিতে যোগ হবে। এখানে শুধু তার পরে যা হাতে আছে সেটা লিখুন (না থাকলে ফাঁকা রাখুন)।</p>}
       <div className="grid gap-3 md:grid-cols-3">
         <div>
           <label className="label">বন্ধের তারিখ</label>
@@ -93,9 +94,14 @@ export function CloseForm({ fairId, today, start, expected, gross, expenses, met
         </div>
       )}
 
-      <div className="grid gap-2 rounded-lg bg-gray-50 p-3 text-sm md:grid-cols-4">
+      <div className={`grid gap-2 rounded-lg bg-gray-50 p-3 text-sm ${deposited > 0 ? "md:grid-cols-5" : "md:grid-cols-4"}`}>
+        {deposited > 0 && (
+          <div>
+            আগে জমা দেওয়া <b className="block text-lg tabular-nums">{tk(deposited)}</b>
+          </div>
+        )}
         <div>
-          হাতে আনা <b className="block text-lg tabular-nums">{tk(brought)}</b>
+          {deposited > 0 && "+ "}হাতে আনা <b className="block text-lg tabular-nums">{tk(brought)}</b>
         </div>
         <div>
           + মেলার টাকা থেকে খরচ <b className="block text-lg tabular-nums">{tk(addBack)}</b>

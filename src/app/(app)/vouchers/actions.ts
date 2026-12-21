@@ -160,9 +160,16 @@ export async function createVoucher(_prev: ActionState, fd: FormData): Promise<A
   if (comm === null) return { error: lang === "bn" ? "কমিশনের টাকা সঠিক নয়" : "Invalid commission amount" };
   const installmentDueId = v.installmentDueId;
   // বইমেলার পাতা থেকে খরচ: শুধু চলমান মেলায়
-  const fairId = v.kind === "expense" ? Number(fd.get("fairId")) || 0 : 0;
-  if (fairId && !(await fairsReady() && ((await db.execute(sql`select 1 from fairs where id = ${fairId} and status = 'open'`)).rows.length)))
-    return { error: lang === "bn" ? "এই মেলা আর চলছে না, তাই এখানে খরচ লেখা যাবে না" : "This fair is no longer open" };
+  // (খরচ, অথবা মেলার কাস্টমারের কাছ থেকে প্রতিদিনের বিক্রির টাকা জমা)
+  const fairId = v.kind === "expense" || v.kind === "receive" ? Number(fd.get("fairId")) || 0 : 0;
+  if (
+    fairId &&
+    !(
+      (await fairsReady()) &&
+      (await db.execute(sql`select 1 from fairs where id = ${fairId} and status = 'open' and (${v.kind} = 'expense' or customer_id = ${v.partyId ?? 0})`)).rows.length
+    )
+  )
+    return { error: lang === "bn" ? "এই মেলা আর চলছে না, তাই এখানে লেখা যাবে না" : "This fair is no longer open" };
   // পরিশোধ + কমিশন এক সাথে (আলাদা দুই রেফারেন্স, linked_id দিয়ে যুক্ত)
   const [id, cid] = await nextIds("vouchers", comm > 0n ? 2 : 1);
   await db.batch(
@@ -196,7 +203,7 @@ export async function createVoucher(_prev: ActionState, fd: FormData): Promise<A
   }
   revalidatePath("/vouchers");
   if (installmentDueId) revalidatePath("/installments");
-  if (fairId) redirect(`/fairs/${fairId}?ok=exp#exp`);
+  if (fairId) redirect(v.kind === "receive" ? `/fairs/${fairId}?ok=dep#dep` : `/fairs/${fairId}?ok=exp#exp`);
   redirect(`/vouchers/${id}?ok=saved`);
 }
 
@@ -243,7 +250,7 @@ export async function updateVoucher(id: number, _prev: ActionState, fd: FormData
   const backFair = Number(fd.get("fairId")) || 0;
   if (backFair) {
     revalidatePath(`/fairs/${backFair}`);
-    redirect(`/fairs/${backFair}?ok=exp_saved#exp`);
+    redirect(cur.kind === "receive" ? `/fairs/${backFair}?ok=dep_saved#dep` : `/fairs/${backFair}?ok=exp_saved#exp`);
   }
   redirect(`/vouchers/${id}?ok=saved`);
 }

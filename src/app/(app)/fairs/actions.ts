@@ -180,7 +180,11 @@ export async function closeFair(_prev: { error?: string } | undefined, fd: FormD
   for (const [m, a] of add) parts.set(m, (parts.get(m) ?? 0) + a);
   const addTotal = [...add.values()].reduce((s, x) => s + x, 0);
   const brought = pays.reduce((s, p) => s + p.a, 0) * 100;
-  const target = brought + addTotal;
+  // মেলা চলার সময় প্রতিদিন জমা দেওয়া বিক্রির টাকা (মেলার কাস্টমারের কাছ থেকে আদায় হিসেবে আগেই লেখা): বিক্রিতে যোগ হয়, কিন্তু বিলে আবার "পরিশোধ" ধরা হয় না
+  const deposited = Math.round(
+    Number(((await db.execute(sql`select coalesce(sum(amount), 0)::float as a from vouchers where fair_id = ${f.id} and kind = 'receive' and status = 'posted'`)).rows[0] as { a: number }).a) * 100,
+  );
+  const target = brought + addTotal + deposited;
   if (!sold.length) {
     await db.batch(
       asBatch([
@@ -215,13 +219,13 @@ export async function closeFair(_prev: { error?: string } | undefined, fd: FormD
     lines,
     discount: "0",
     serviceCharge: (sp.extra / 100).toFixed(2),
-    paid: (target / 100).toFixed(2),
+    paid: ((brought + addTotal) / 100).toFixed(2),
     paymentMethod: split[0]?.m ?? "cash",
     paySplit: split.length > 1 ? split : null,
     note: [
       `বইমেলা "${f.name}"${f.place ? `, ${f.place}` : ""}: মেলা শেষে বাকি বই গুনে মোট বিক্রি`,
       `${fairDiscLabel(f)} অনুযায়ী আসার কথা ${tk(expected)} (গড় ছাড় ${pct(expected)}%), আসলে বিক্রি ${tk(target)} (গড় ছাড় ${pct(Math.min(target, gross))}%); পার্থক্য সব বইয়ের ছাড়ে ভাগ করা`,
-      addTotal ? `হাতে আনা ${tk(brought)} + মেলার টাকা থেকে খরচ ${tk(addTotal)}` : "",
+      addTotal || deposited ? [`হাতে আনা ${tk(brought)}`, addTotal && `মেলার টাকা থেকে খরচ ${tk(addTotal)}`, deposited && `আগে জমা দেওয়া ${tk(deposited)}`].filter(Boolean).join(" + ") : "",
       sp.extra ? `মুদ্রিত দামের চেয়ে বেশি ${tk(sp.extra)} আলাদা আয়ে` : "",
       userNote && `নোট: ${userNote}`,
     ]
@@ -384,11 +388,12 @@ async function openFairFor(fd: FormData, perm: string) {
 export async function voidFairExpense(fd: FormData) {
   const { f } = await openFairFor(fd, "vouchers.void");
   const vid = Number(fd.get("voucherId")) || 0;
+  const dep = ((await db.execute(sql`select kind from vouchers where id = ${vid}`)).rows[0] as { kind: string } | undefined)?.kind === "receive";
   await db.execute(sql`update vouchers set status = 'void', updated_at = now() where (id = ${vid} or linked_id = ${vid}) and status = 'posted'
     and ${vid} in (select id from vouchers where fair_id = ${f.id})`);
   revalidatePath(`/fairs/${f.id}`);
   revalidatePath("/vouchers");
-  redirect(`/fairs/${f.id}?ok=exp_void#exp`);
+  redirect(dep ? `/fairs/${f.id}?ok=dep_void#dep` : `/fairs/${f.id}?ok=exp_void#exp`);
 }
 
 /** ভুল করে মেলায় জোড়া খরচ: মেলা থেকে সরিয়ে সাধারণ খরচ */

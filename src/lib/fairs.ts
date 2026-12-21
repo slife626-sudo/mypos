@@ -53,7 +53,7 @@ export async function listFairs(): Promise<(Fair & { sent: number; exp: number; 
   const r = await db.execute(sql`select ${FAIR_COLS},
       coalesce((select sum(tl.qty) from transfers t join transfer_lines tl on tl.transfer_id = t.id where t.to_warehouse_id = f.warehouse_id and t.status = 'received'
         and t.created_at >= f.created_at and t.created_at < least(coalesce((select min(n.created_at) from fairs n where n.warehouse_id = f.warehouse_id and n.created_at > f.created_at), 'infinity'), coalesce(f.closed_at + interval '1 minute', 'infinity'))), 0)::float as sent,
-      coalesce((select sum(v.amount) from vouchers v where v.fair_id = f.id and v.status = 'posted'), 0)::float as exp,
+      coalesce((select sum(v.amount) from vouchers v where v.fair_id = f.id and v.kind = 'expense' and v.status = 'posted'), 0)::float as exp,
       coalesce((select sum(sl.qty * sl.unit_cost) from sale_lines sl where sl.sale_id = f.sale_id), 0)::float
         + coalesce((select -sum(l.qty * l.unit_cost) from stock_adjustment_lines l where l.adjustment_id in (f.gift_adjust_id, f.damage_adjust_id)), 0)::float as cogs
     from fairs f join warehouses hw on hw.id = f.home_warehouse_id
@@ -171,13 +171,14 @@ export const fairLine = (price: number, qty: number, pct: number) => {
 };
 
 /** মেলার খরচ */
-export async function fairExpenses(fairId: number) {
+/** মেলার খরচ (kind expense), অথবা মেলা চলার সময় প্রতিদিনের বিক্রির টাকা জমা (kind receive, paid_from = কোথায় জমা) */
+export async function fairExpenses(fairId: number, kind: "expense" | "receive" = "expense") {
   const r = await db.execute(sql`
     select v.id, v.doc_date::text as doc_date, v.amount::float as amount, v.note, coalesce(nullif(a.name_bn, ''), a.name) as head,
       case when jsonb_typeof(to_jsonb(v) -> 'pay_split') = 'array' then 'একাধিক' else coalesce(nullif(pa.name_bn, ''), pa.name) end as paid_from,
       ${(await attachReady()) ? sql`(select count(*)::int from doc_attachments x where x.ref_type = 'voucher' and x.ref_id = v.id)` : sql`0`} as bills
     from vouchers v left join accounts a on a.id = v.counter_account_id left join accounts pa on pa.id = v.account_id
-    where v.fair_id = ${fairId} and v.status = 'posted' order by v.doc_date, v.id`);
+    where v.fair_id = ${fairId} and v.kind = ${kind} and v.status = 'posted' order by v.doc_date, v.id`);
   return r.rows as { id: number; doc_date: string; amount: number; note: string | null; head: string | null; paid_from: string | null; bills: number }[];
 }
 
@@ -197,7 +198,7 @@ export async function fairExpensePays(fairId: number, ids: number[]): Promise<Ma
     from vouchers v
     left join accounts pa on pa.id = v.account_id
     left join lateral jsonb_array_elements(case when jsonb_typeof(to_jsonb(v) -> 'pay_split') = 'array' then to_jsonb(v) -> 'pay_split' end) e on true
-    where v.fair_id = ${fairId} and v.status = 'posted' and v.id in (${sql.join(clean.map((x) => sql`${x}`), sql`, `)})`);
+    where v.fair_id = ${fairId} and v.kind = 'expense' and v.status = 'posted' and v.id in (${sql.join(clean.map((x) => sql`${x}`), sql`, `)})`);
   for (const x of r.rows as { m: string | null; p: string }[]) if (x.m) out.set(x.m, (out.get(x.m) ?? 0) + Number(x.p));
   return out;
 }
