@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { attachReady } from "@/lib/attachments";
 import { TIERS } from "./tiers";
 
 /** বইমেলা: মেলা = একটা অস্থায়ী গুদাম (কোড FAIR-…), শেষে বাকি বই গুনে বিক্রি বের হয় */
@@ -173,10 +174,11 @@ export const fairLine = (price: number, qty: number, pct: number) => {
 export async function fairExpenses(fairId: number) {
   const r = await db.execute(sql`
     select v.id, v.doc_date::text as doc_date, v.amount::float as amount, v.note, coalesce(nullif(a.name_bn, ''), a.name) as head,
-      case when jsonb_typeof(to_jsonb(v) -> 'pay_split') = 'array' then 'একাধিক' else coalesce(nullif(pa.name_bn, ''), pa.name) end as paid_from
+      case when jsonb_typeof(to_jsonb(v) -> 'pay_split') = 'array' then 'একাধিক' else coalesce(nullif(pa.name_bn, ''), pa.name) end as paid_from,
+      ${(await attachReady()) ? sql`(select count(*)::int from doc_attachments x where x.ref_type = 'voucher' and x.ref_id = v.id)` : sql`0`} as bills
     from vouchers v left join accounts a on a.id = v.counter_account_id left join accounts pa on pa.id = v.account_id
     where v.fair_id = ${fairId} and v.status = 'posted' order by v.doc_date, v.id`);
-  return r.rows as { id: number; doc_date: string; amount: number; note: string | null; head: string | null; paid_from: string | null }[];
+  return r.rows as { id: number; doc_date: string; amount: number; note: string | null; head: string | null; paid_from: string | null; bills: number }[];
 }
 
 /**
@@ -291,4 +293,15 @@ export async function fairPrevious(f: Fair, limit = 3): Promise<Fair[]> {
 export async function warehouseLeft(warehouseId: number): Promise<number> {
   const r = await db.execute(sql`select count(*)::int as n from (select item_id from stock_movements where warehouse_id = ${warehouseId} group by item_id, barcode having abs(sum(qty)) > 0.0005) x`);
   return Number((r.rows[0] as { n: number }).n);
+}
+
+/** মেলা চলার সময়ের (শুরুর ৬০ দিন আগে থেকে) সাধারণ খরচ, যেগুলো কোনো মেলায় জোড়া নেই: ভুল করে সাধারণ খরচে লেখা হলে এখান থেকে আনা */
+export async function looseExpenses(f: Fair) {
+  const r = await db.execute(sql`
+    select v.id, v.doc_date::text as doc_date, v.amount::float as amount, v.note, coalesce(nullif(a.name_bn, ''), a.name) as head
+    from vouchers v left join accounts a on a.id = v.counter_account_id
+    where v.kind = 'expense' and v.status = 'posted' and v.fair_id is null
+      and v.doc_date >= ${f.start_date}::date - 60 and v.doc_date <= coalesce(${f.end_date}::date + 15, current_date)
+    order by v.doc_date desc, v.id desc limit 150`);
+  return r.rows as { id: number; doc_date: string; amount: number; note: string | null; head: string | null }[];
 }

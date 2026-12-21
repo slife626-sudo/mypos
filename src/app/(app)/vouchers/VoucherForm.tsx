@@ -32,14 +32,12 @@ export function VoucherForm({
   canSplit = false,
   initialSplit,
   bills = false,
-  fairs = [],
-  initialFair,
+  fairId,
 }: {
   /** নতুন ভাউচারে বিল/রশিদের ছবি */
   bills?: boolean;
-  /** চলমান বইমেলা (খরচ কোন মেলার) */
-  fairs?: { id: number; name: string }[];
-  initialFair?: number;
+  /** বইমেলার পাতা থেকে লেখা খরচ: মেলা নিজে থেকে যুক্ত, সেভের পর মেলার পাতায় ফেরে */
+  fairId?: number;
   action: (prev: ActionState, fd: FormData) => Promise<ActionState>;
   kind: string;
   lang: "bn" | "en";
@@ -369,19 +367,7 @@ export function VoucherForm({
         <label className="label">{bn ? "নোট / বিবরণ" : "Note"}</label>
         <textarea name="note" rows={2} className="input" defaultValue={initialNote ?? ""} />
       </div>
-      {fairs.length > 0 && (
-        <div>
-          <label className="label">🎪 কোন বইমেলার খরচ</label>
-          <select name="fairId" defaultValue={initialFair && fairs.some((f) => f.id === initialFair) ? initialFair : ""} className="input">
-            <option value="">মেলার খরচ নয়</option>
-            {fairs.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.name}
-              </option>
-            ))}
-          </select>
-        </div>
-      )}
+      {fairId && <input type="hidden" name="fairId" value={fairId} />}
       {bills && <BillPhotos name="attach" />}
 
       <div className="flex justify-end">

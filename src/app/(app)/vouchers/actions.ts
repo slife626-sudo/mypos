@@ -159,6 +159,10 @@ export async function createVoucher(_prev: ActionState, fd: FormData): Promise<A
   const comm = readCommission(fd, v.kind);
   if (comm === null) return { error: lang === "bn" ? "কমিশনের টাকা সঠিক নয়" : "Invalid commission amount" };
   const installmentDueId = v.installmentDueId;
+  // বইমেলার পাতা থেকে খরচ: শুধু চলমান মেলায়
+  const fairId = v.kind === "expense" ? Number(fd.get("fairId")) || 0 : 0;
+  if (fairId && !(await fairsReady() && ((await db.execute(sql`select 1 from fairs where id = ${fairId} and status = 'open'`)).rows.length)))
+    return { error: lang === "bn" ? "এই মেলা আর চলছে না, তাই এখানে খরচ লেখা যাবে না" : "This fair is no longer open" };
   // পরিশোধ + কমিশন এক সাথে (আলাদা দুই রেফারেন্স, linked_id দিয়ে যুক্ত)
   const [id, cid] = await nextIds("vouchers", comm > 0n ? 2 : 1);
   await db.batch(
@@ -185,14 +189,14 @@ export async function createVoucher(_prev: ActionState, fd: FormData): Promise<A
     ]),
   );
   await addAttachments("voucher", id, parseAttach(fd.get("attach")), user.id).catch(() => {});
-  // বইমেলার খরচ হলে মেলার সাথে জোড়া (শুধু চলমান মেলা)
-  const fairId = Number(fd.get("fairId")) || 0;
-  if (fairId && (await fairsReady())) {
-    await db.execute(sql`update vouchers set fair_id = ${fairId} where id = ${id} and exists (select 1 from fairs where id = ${fairId} and status = 'open')`);
+  // বইমেলার খরচ হলে মেলার সাথে জোড়া, তারপর মেলার পাতাতেই ফেরা
+  if (fairId) {
+    await db.execute(sql`update vouchers set fair_id = ${fairId} where id = ${id}`);
     revalidatePath(`/fairs/${fairId}`);
   }
   revalidatePath("/vouchers");
   if (installmentDueId) revalidatePath("/installments");
+  if (fairId) redirect(`/fairs/${fairId}?ok=exp#exp`);
   redirect(`/vouchers/${id}?ok=saved`);
 }
 
@@ -235,6 +239,12 @@ export async function updateVoucher(id: number, _prev: ActionState, fd: FormData
   }
   revalidatePath("/vouchers");
   revalidatePath("/transactions");
+  // মেলার পাতা থেকে এডিট হলে সেখানেই ফেরা (মেলার সংযোগ এডিটে বদলায় না)
+  const backFair = Number(fd.get("fairId")) || 0;
+  if (backFair) {
+    revalidatePath(`/fairs/${backFair}`);
+    redirect(`/fairs/${backFair}?ok=exp_saved#exp`);
+  }
   redirect(`/vouchers/${id}?ok=saved`);
 }
 

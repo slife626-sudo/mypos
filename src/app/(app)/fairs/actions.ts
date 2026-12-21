@@ -369,3 +369,43 @@ export async function reopenFair(_prev: { error?: string; ok?: boolean } | undef
   revalidatePath("/fairs");
   redirect(`/fairs/${fid}?ok=reopened`);
 }
+
+/* ---------- মেলার পাতা থেকে খরচের কাজ (শুধু চলমান মেলায়) ---------- */
+
+async function openFairFor(fd: FormData, perm: string) {
+  const user = await requireUser();
+  const f = await getFair(Number(fd.get("fairId")));
+  if (!f) redirect("/fairs");
+  if (f.status !== "open" || !user.perms.has(perm)) redirect(`/fairs/${f.id}?err=exp#exp`);
+  return { user, f };
+}
+
+/** খরচ বাতিল (হিসাব থেকে উঠে যায়, ভাউচারের রেকর্ড থাকে) */
+export async function voidFairExpense(fd: FormData) {
+  const { f } = await openFairFor(fd, "vouchers.void");
+  const vid = Number(fd.get("voucherId")) || 0;
+  await db.execute(sql`update vouchers set status = 'void', updated_at = now() where (id = ${vid} or linked_id = ${vid}) and status = 'posted'
+    and ${vid} in (select id from vouchers where fair_id = ${f.id})`);
+  revalidatePath(`/fairs/${f.id}`);
+  revalidatePath("/vouchers");
+  redirect(`/fairs/${f.id}?ok=exp_void#exp`);
+}
+
+/** ভুল করে মেলায় জোড়া খরচ: মেলা থেকে সরিয়ে সাধারণ খরচ */
+export async function unlinkFairExpense(fd: FormData) {
+  const { f } = await openFairFor(fd, "vouchers.create");
+  await db.execute(sql`update vouchers set fair_id = null where id = ${Number(fd.get("voucherId")) || 0} and fair_id = ${f.id}`);
+  revalidatePath(`/fairs/${f.id}`);
+  redirect(`/fairs/${f.id}?ok=exp_unlink#exp`);
+}
+
+/** সাধারণ খরচ হিসেবে লেখা খরচগুলো এই মেলার খরচ বানানো */
+export async function attachFairExpenses(fd: FormData) {
+  const { f } = await openFairFor(fd, "vouchers.create");
+  const ids = fd.getAll("voucherId").map(Number).filter((x) => Number.isInteger(x) && x > 0).slice(0, 200);
+  if (ids.length)
+    await db.execute(sql`update vouchers set fair_id = ${f.id} where id in (${sql.join(ids.map((x) => sql`${x}`), sql`, `)})
+      and kind = 'expense' and status = 'posted' and fair_id is null`);
+  revalidatePath(`/fairs/${f.id}`);
+  redirect(`/fairs/${f.id}?ok=exp_attach#exp`);
+}

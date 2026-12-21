@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { openFairs } from "@/lib/fairs";
 import { attachReady } from "@/lib/attachments";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -54,8 +53,6 @@ export async function SectionNew({ secKey, searchParams }: { secKey: SectionKey;
       )}
       <VoucherForm
         bills={await attachReady()}
-        fairs={kind === "expense" ? await openFairs() : []}
-        initialFair={Number(sp.fair) || undefined}
         key={`${kind}${sp.ctr ?? ""}`}
         action={createVoucher}
         kind={kind}
