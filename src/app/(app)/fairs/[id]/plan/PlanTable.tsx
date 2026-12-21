@@ -14,7 +14,7 @@ export function PlanTable({ fairId, years, rows }: { fairId: number; years: stri
   const total = pick.reduce((s, r) => s + (Number(q[r.id]) || 0), 0);
   const go = () => {
     const plan = pick.map((r) => `${r.id}~${Math.round(Number(q[r.id]))}`).join(",");
-    router.push(`/transfers/new?fair=${fairId}&plan=${encodeURIComponent(plan)}`);
+    router.push(`/fairs/${fairId}/lists/new?plan=${encodeURIComponent(plan)}`);
   };
   const shown = rows.filter((r) => !f || `${r.name} ${r.publisher ?? ""}`.toLowerCase().includes(f.toLowerCase()));
   return (
@@ -31,7 +31,7 @@ export function PlanTable({ fairId, years, rows }: { fairId: number; years: stri
           {n(pick.length)}টা বই · মোট {n(total)} কপি
         </span>
         <button type="button" disabled={!pick.length} onClick={go} className="btn-primary">
-          ট্রান্সফারে নিন →
+          খসড়া তালিকায় নিন →
         </button>
       </div>
       <div className="card overflow-x-auto p-0">

@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { canUseWarehouse, docNo, todayDhaka } from "@/lib/docs";
 import { FairAdmin } from "./FairAdmin";
 import { Reopen } from "./Reopen";
+import { listQty, listsOfFair, LIST_STATUS } from "@/lib/fair-lists";
 import { FairExpenseForm } from "./FairExpenseForm";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { attachFairExpenses, unlinkFairExpense, voidFairExpense } from "../actions";
@@ -40,6 +41,7 @@ export default async function FairPage({ params, searchParams }: { params: Promi
   const newer = !open && ((await db.execute(sql`select exists (select 1 from fairs where warehouse_id = ${f.warehouse_id} and created_at > ${f.created_at}::timestamptz) as n`)).rows[0] as { n: boolean }).n;
   const prevCount = Number(((await db.execute(sql`select count(*)::int as n from fairs where warehouse_id = ${f.warehouse_id} and status = 'closed' and created_at < ${f.created_at}::timestamptz`)).rows[0] as { n: number }).n);
   const [rows, exps, trs, deps, rep] = await Promise.all([open ? fairRows(f, user.id) : Promise.resolve([]), fairExpenses(f.id), fairTransfers(f), fairExpenses(f.id, "receive"), open ? Promise.resolve([]) : fairReport(f)]);
+  const lists = await listsOfFair(f.id);
   const canExp = user.perms.has("vouchers.create");
   const canVoid = user.perms.has("vouchers.void");
   const loose = open && canExp && sp.attach ? await looseExpenses(f) : [];
@@ -56,7 +58,7 @@ export default async function FairPage({ params, searchParams }: { params: Promi
   const giftCost = rep.reduce((s, r) => s + r.gift_cost, 0);
   const dmgCost = rep.reduce((s, r) => s + r.damage_cost, 0);
   const profit = (f.received ?? 0) - cogs - expTotal - giftCost - dmgCost;
-  const ok = { dep: "বিক্রির টাকা জমা লেখা হয়েছে।", dep_saved: "জমার পরিবর্তন সেভ হয়েছে।", dep_void: "জমাটা বাতিল হয়েছে, হিসাব থেকে উঠে গেছে।", exp: "খরচ লেখা হয়েছে, মেলার খরচে যোগ হয়েছে।", exp_saved: "খরচের পরিবর্তন সেভ হয়েছে।", exp_void: "খরচটা বাতিল হয়েছে, হিসাব থেকে উঠে গেছে।", exp_unlink: "খরচটা মেলা থেকে সরানো হয়েছে, এখন সাধারণ খরচ।", exp_attach: "বাছাই করা খরচগুলো এই মেলার খরচে যোগ হয়েছে।", reopened: "নতুন বছরের মেলা শুরু হয়েছে, আগের গুদাম আর কাস্টমারেই। এখন বই পাঠান।", saved: "সেভ হয়েছে", opened: "মেলা খোলা হয়েছে। এখন বই পাঠান।", sent: "বই মেলায় পাঠানো হয়েছে, মেলার স্টকে যোগ হয়েছে।", closed: "মেলা বন্ধ হয়েছে। নিচে পুরো হিসাব।" }[sp.ok ?? ""];
+  const ok = { dep: "বিক্রির টাকা জমা লেখা হয়েছে।", dep_saved: "জমার পরিবর্তন সেভ হয়েছে।", dep_void: "জমাটা বাতিল হয়েছে, হিসাব থেকে উঠে গেছে।", exp: "খরচ লেখা হয়েছে, মেলার খরচে যোগ হয়েছে।", exp_saved: "খরচের পরিবর্তন সেভ হয়েছে।", exp_void: "খরচটা বাতিল হয়েছে, হিসাব থেকে উঠে গেছে।", exp_unlink: "খরচটা মেলা থেকে সরানো হয়েছে, এখন সাধারণ খরচ।", exp_attach: "বাছাই করা খরচগুলো এই মেলার খরচে যোগ হয়েছে।", reopened: "নতুন বছরের মেলা শুরু হয়েছে, আগের গুদাম আর কাস্টমারেই। এখন বই পাঠান।", saved: "সেভ হয়েছে", opened: "মেলা খোলা হয়েছে। এখন বই পাঠান।", sent: "তালিকার বই মেলায় পাঠানো হয়েছে, মেলার স্টকে যোগ হয়েছে।", list_cancel: "তালিকাটা বাতিল হয়েছে।", closed: "মেলা বন্ধ হয়েছে। নিচে পুরো হিসাব।" }[sp.ok ?? ""];
 
   return (
     <div className="space-y-4">
@@ -95,8 +97,8 @@ export default async function FairPage({ params, searchParams }: { params: Promi
           </div>
           <div className="flex flex-wrap gap-2">
             {can && (
-              <Link href={prevCount ? `/fairs/${f.id}/plan` : `/transfers/new?fair=${f.id}`} className="btn-primary">
-                📦 বই পাঠান{prevCount ? " (গতবারের তালিকা থেকে)" : ""}
+              <Link href={prevCount ? `/fairs/${f.id}/plan` : `/fairs/${f.id}/lists/new`} className="btn-primary">
+                📋 বই পাঠানোর তালিকা{prevCount ? " (গতবারের থেকে)" : ""}
               </Link>
             )}
             {user.perms.has("vouchers.create") && (
@@ -214,6 +216,50 @@ export default async function FairPage({ params, searchParams }: { params: Promi
         </>
       )}
 
+      {(lists.length > 0 || (open && can)) && (
+        <div id="lists" className="card scroll-mt-20 overflow-x-auto p-0">
+          <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
+            <h2 className="mr-auto font-semibold">📋 বই পাঠানোর তালিকা</h2>
+            {open && can && (
+              <Link href={`/fairs/${f.id}/lists/new`} className="btn-outline px-2 py-1 text-sm">
+                + নতুন তালিকা
+              </Link>
+            )}
+          </div>
+          <p className="px-4 pt-1 text-xs text-gray-600">ধাপ: খসড়া বানান → গুদামে বই গুছিয়ে সংখ্যা মিলিয়ে চূড়ান্ত করুন → মেলায় পাঠান। পাঠানোর আগে স্টক থেকে কিছু কমে না।</p>
+          <table className="data-table">
+            <tbody>
+              {lists.map((l) => (
+                <tr key={l.id}>
+                  <td className="whitespace-nowrap">
+                    <Link href={`/fairs/${f.id}/lists/${l.id}`} className="font-semibold text-brand hover:underline">
+                      তালিকা #{l.id}
+                    </Link>
+                    <div className="text-xs text-gray-500">{l.created_by_name ?? ""}</div>
+                  </td>
+                  <td>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${LIST_STATUS[l.status].cls}`}>{LIST_STATUS[l.status].label}</span>
+                    {l.note && <div className="text-xs text-gray-600">{l.note}</div>}
+                  </td>
+                  <td className="text-right whitespace-nowrap tabular-nums">
+                    {n(l.lines.length)}টা বই · {n(listQty(l))} কপি
+                  </td>
+                  <td className="text-right">
+                    <Link href={`/fairs/${f.id}/lists/${l.id}`} className="btn-outline px-2 py-1 text-sm">
+                      {l.status === "draft" && open ? "✏️ যাচাই / চূড়ান্ত" : l.status === "final" && open ? "🚚 পাঠান" : "দেখুন"}
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+              {!lists.length && (
+                <tr>
+                  <td className="py-6 text-center text-gray-600">এখনো কোনো তালিকা নেই। &quot;+ নতুন তালিকা&quot; দিয়ে শুরু করুন।</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="card overflow-x-auto p-0">
           <h2 className="px-4 pt-3 font-semibold">📦 বই আসা-যাওয়া</h2>

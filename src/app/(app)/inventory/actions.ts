@@ -1,7 +1,7 @@
 "use server";
 
 import { fairOfWarehouse } from "@/lib/fairs";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
@@ -99,11 +99,20 @@ export async function createTransfer(_prev: ActionState, fd: FormData): Promise<
   const docDate = p.docDate as string;
   const note = String(p.note ?? "").trim().slice(0, 2000) || null;
   const [id, toFair] = await Promise.all([nextIds("transfers").then((x) => x[0]), fairOfWarehouse(to)]);
+  // বইমেলায় শুধু চূড়ান্ত করা পাঠানোর তালিকা থেকেই বই যায় (খসড়া → চূড়ান্ত → পাঠানো)।
+  // তালিকাটা আগে "পাঠানো" করে নেওয়া, যাতে দুবার চাপলেও দুবার না যায়
+  const listId = toFair ? Number(fd.get("fairListId")) || 0 : 0;
+  if (toFair) {
+    if (!listId) return { error: bn ? "মেলায় বই পাঠাতে মেলার পাতা থেকে পাঠানোর তালিকা বানিয়ে চূড়ান্ত করুন" : "Send books to a fair from a finalised list on the fair page" };
+    const claim = await db.execute(sql`update fair_lists set status = 'sent', sent_by = ${user.id}, sent_at = now(), transfer_id = null
+      where id = ${listId} and fair_id = ${toFair} and status = 'final' returning id`);
+    if (!claim.rows.length) return { error: bn ? "তালিকাটা আর চূড়ান্ত অবস্থায় নেই (হয়তো আগেই পাঠানো হয়েছে)" : "List is no longer final" };
+  }
   // পাঠানোর সাথে সাথে শুধু উৎস থেকে স্টক কমে; গন্তব্যে যোগ হবে গ্রহণ (Receive) করলে।
   // বইমেলার গুদামে পাঠালে সাথে সাথেই গ্রহণ (মেলায় আলাদা করে গ্রহণ করার কেউ থাকে না)
   const tRows = [...movementRows(moved, from, -1, "transfer", id, docDate), ...(toFair ? movementRows(moved, to, 1, "transfer", id, docDate) : [])];
   const tStock: BatchItem<"pg">[] = tRows.length ? [db.insert(stockMovements).values(tRows)] : [];
-  await db.batch(
+  const batch = db.batch(
     asBatch([
       db.insert(transfers).values({
         id,
@@ -129,8 +138,14 @@ export async function createTransfer(_prev: ActionState, fd: FormData): Promise<
         })),
       ),
       ...tStock,
+      ...(listId ? [db.execute(sql`update fair_lists set transfer_id = ${id} where id = ${listId}`)] : []),
     ]),
   );
+  // পাঠানো ব্যর্থ হলে তালিকা আবার চূড়ান্ত অবস্থায়
+  await batch.catch(async (e) => {
+    if (listId) await db.execute(sql`update fair_lists set status = 'final', sent_by = null, sent_at = null where id = ${listId} and transfer_id is null`);
+    throw e;
+  });
   revalidatePath("/transfers");
   revalidatePath("/transfers/receive");
   revalidatePath("/inventory");

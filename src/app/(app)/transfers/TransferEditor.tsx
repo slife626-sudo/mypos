@@ -140,6 +140,7 @@ export function TransferEditor({
   initial,
   reqId,
   reqLabel,
+  fairDraft,
 }: {
   lang: "bn" | "en";
   warehouses: Wh[];
@@ -149,6 +150,8 @@ export function TransferEditor({
   initial?: { from: number; to: number; note: string; lines: Line[] };
   reqId?: number;
   reqLabel?: string;
+  /** বইমেলায় পাঠানোর তালিকা (খসড়া): স্টকের বেশি হলেও খসড়া সেভ হয়, চূড়ান্ত হয় না */
+  fairDraft?: { fairId: number; listId?: number; back: string };
 }) {
   const t = T[lang];
   const [state, formAction, pending] = useActionState(action, null);
@@ -158,7 +161,7 @@ export function TransferEditor({
   const [to, setTo] = useState(initial?.to ?? warehouses[1]?.id ?? 0);
   const [note, setNote] = useState(initial?.note ?? "");
   const [lines, setLines] = useState<Line[]>(initial?.lines ?? []);
-  const locked = Boolean(reqId);
+  const locked = Boolean(reqId || fairDraft);
 
   /* ───── উৎস ওয়্যারহাউস বদলালে স্টক নতুন করে আনা ───── */
   const stockReq = useRef(0);
@@ -347,15 +350,19 @@ export function TransferEditor({
     <form action={formAction} className="grid gap-4 lg:grid-cols-[300px_1fr]">
       <input type="hidden" name="payload" value={payload} />
       {reqId ? <input type="hidden" name="reqId" value={reqId} /> : null}
+      {fairDraft && <input type="hidden" name="fairId" value={fairDraft.fairId} />}
+      {fairDraft?.listId ? <input type="hidden" name="listId" value={fairDraft.listId} /> : null}
 
       {/* ───── বাম প্যানেল ───── */}
       <aside className="space-y-4 lg:sticky lg:top-4 lg:self-start">
         <div className="card space-y-3 p-4">
           <h2 className="text-sm font-semibold text-gray-700">{t.info}</h2>
-          <div>
-            <label className="label">{t.date}</label>
-            <input type="date" className="input" value={docDate} onChange={(e) => setDocDate(e.target.value)} required />
-          </div>
+          {!fairDraft && (
+            <div>
+              <label className="label">{t.date}</label>
+              <input type="date" className="input" value={docDate} onChange={(e) => setDocDate(e.target.value)} required />
+            </div>
+          )}
           <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
             <label className="label">{t.from}</label>
             {locked && <p className="mb-2 rounded bg-violet-100 px-2 py-1 text-xs font-semibold text-violet-800">📋 {reqLabel}</p>}
@@ -413,14 +420,29 @@ export function TransferEditor({
         {state?.error && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{state.error}</p>}
         {overCount > 0 && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{t.overMsg(overCount)}</p>}
 
-        <div className="flex gap-2">
-          <button type="submit" className="btn-primary flex-1" disabled={!canSave}>
-            {pending ? t.saving : t.save}
-          </button>
-          <Link href="/transfers" className="btn-outline">
-            {t.cancel}
-          </Link>
-        </div>
+        {fairDraft ? (
+          <div className="space-y-2">
+            <button type="submit" name="intent" value="save" className="btn-outline w-full" disabled={!(lines.length > 0 && !badQty && !loading && !pending)}>
+              {pending ? t.saving : "💾 খসড়া সেভ করুন"}
+            </button>
+            <button type="submit" name="intent" value="final" className="btn-primary w-full" disabled={!canSave} title={overCount ? "লাল চিহ্নের বইগুলো স্টকে নেই বা কম" : undefined}>
+              ✔ যাচাই শেষ, চূড়ান্ত করুন
+            </button>
+            {overCount > 0 && <p className="text-xs text-red-700">লাল চিহ্নের বইগুলো স্টকে নেই বা কম আছে। খসড়া সেভ করা যাবে, কিন্তু চূড়ান্ত করতে সংখ্যা কমান বা বাদ দিন।</p>}
+            <Link href={fairDraft.back} className="btn-outline block w-full text-center">
+              {t.cancel}
+            </Link>
+          </div>
+        ) : (
+          <div className="flex gap-2">
+            <button type="submit" className="btn-primary flex-1" disabled={!canSave}>
+              {pending ? t.saving : t.save}
+            </button>
+            <Link href="/transfers" className="btn-outline">
+              {t.cancel}
+            </Link>
+          </div>
+        )}
       </aside>
 
       {/* ───── ডান: খোঁজা + টেবিল ───── */}
