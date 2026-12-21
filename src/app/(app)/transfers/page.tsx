@@ -46,7 +46,7 @@ type Row = {
 export default async function Transfers({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; from?: string; to?: string; wh?: string; dir?: string; st?: string }>;
+  searchParams: Promise<{ q?: string; from?: string; to?: string; wh?: string; dir?: string; st?: string; ok?: string }>;
 }) {
   const user = await requirePerm("transfers.manage");
   const { lang } = await getT();
@@ -129,6 +129,7 @@ export default async function Transfers({
 
   return (
     <div className="space-y-3">
+      {sp.ok === "deleted" && <p className="no-print rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm font-medium text-emerald-800">✓ {bn ? "ট্রান্সফার মুছে ফেলা হয়েছে, স্টক আগের অবস্থায় ফিরেছে।" : "Transfer deleted — stock restored."}</p>}
       {/* শিরোনাম */}
       <div className="no-print flex flex-wrap items-center gap-2">
         <div>

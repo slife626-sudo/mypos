@@ -7,7 +7,8 @@ import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { companies, transferLines, transfers, users, warehouses } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
-import { cancelTransfer } from "../actions";
+import { cancelTransfer, deleteTransfer } from "../actions";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { prettyQty } from "@/lib/amount";
 import { canUseWarehouse, docNo, fmtDate } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
@@ -17,7 +18,7 @@ import { TransferPrintActions } from "@/components/print/TransferPrintActions";
 const fmt = (v: number) => v.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fq = (v: number) => v.toLocaleString("en-IN", { maximumFractionDigits: 3 });
 
-export default async function TransferView({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; err?: string }> }) {
+export default async function TransferView({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; err?: string; book?: string }> }) {
   const user = await requireUser();
   if (!["transfers.manage", "transfers.receive", "requisitions.approve", "requisitions.create"].some((p) => user.perms.has(p))) redirect("/dashboard?denied=1");
   const id = Number((await params).id);
@@ -69,7 +70,10 @@ export default async function TransferView({ params, searchParams }: { params: P
     sp.ok === "received" ? (bn ? "গ্রহণ সম্পন্ন — মাল গন্তব্যের স্টকে যোগ হয়েছে" : "Received — stock added at destination")
     : sp.ok === "cancelled" ? (bn ? "ট্রান্সফার বাতিল হয়েছে — স্টক প্রেরকের কাছে ফেরত গেছে" : "Transfer cancelled — stock returned to sender")
     : null;
-  const errMsg = sp.err === "perm" ? (bn ? "এই কাজের অনুমতি আপনার নেই" : "Not allowed") : sp.err === "state" ? (bn ? "এই ট্রান্সফার এখন আর পথে নেই" : "Transfer is no longer in transit") : null;
+  const errMsg = sp.err === "perm" ? (bn ? "এই কাজের অনুমতি আপনার নেই" : "Not allowed") : sp.err === "state" ? (bn ? "এই ট্রান্সফার এখন আর পথে নেই" : "Transfer is no longer in transit")
+    : sp.err === "fair" ? (bn ? "এটা একটা বন্ধ হওয়া বইমেলার হিসাবের অংশ (বিক্রি এর উপর ভিত্তি করে হয়েছে), তাই মোছা যাবে না। দরকার হলে আগে মেলাটা মুছুন।" : "Part of a closed book fair — cannot delete")
+    : sp.err === "used" ? (bn ? `গন্তব্যে এই ট্রান্সফারের বই আর পুরোটা নেই (বিক্রি বা অন্য কোথাও পাঠানো হয়েছে): ${sp.book ?? ""}। আগে সেগুলো ঠিক করুন, তারপর মুছুন।` : `Books from this transfer are no longer all at the destination: ${sp.book ?? ""}`)
+    : null;
 
   const [co] = await db.select().from(companies).where(eq(companies.active, true)).orderBy(asc(companies.id)).limit(1);
   const coName = co ? (bn && co.nameBn ? co.nameBn : co.name) : "MY ERP";
@@ -113,6 +117,24 @@ export default async function TransferView({ params, searchParams }: { params: P
             )}
           </div>
         </div>
+      )}
+
+      {user.isSuperadmin && (
+        <form action={deleteTransfer} className="no-print flex flex-wrap items-center gap-2 rounded-xl border border-red-200 bg-red-50/60 p-3">
+          <input type="hidden" name="id" value={id} />
+          <span className="text-sm text-red-900">
+            {bn
+              ? "ভুল বা পরীক্ষার ট্রান্সফার মুছে ফেলতে পারেন। দুই দিকের স্টক আগের অবস্থায় ফিরবে, যেন ট্রান্সফারটা হয়ইনি।"
+              : "Delete a wrong or test transfer. Stock on both sides goes back as if it never happened."}
+          </span>
+          <ConfirmButton
+            message={bn ? `${no} পুরোপুরি মুছে ফেলবেন? ${st === "received" ? `"${row.to}"-এর স্টক থেকে বইগুলো কমে "${row.from}"-এ ফিরবে।` : st === "pending" ? `বইগুলো "${row.from}"-এর স্টকে ফিরবে।` : "বাতিল ট্রান্সফার, স্টকে কোনো বদল হবে না।"} এটা আর ফেরানো যাবে না।` : `Delete ${no} permanently?`}
+            className="btn-danger ml-auto"
+          >
+            🗑 {bn ? "ট্রান্সফার মুছুন" : "Delete transfer"}
+          </ConfirmButton>
+          <span className="w-full text-xs text-gray-600">{bn ? "শুধু সুপার অ্যাডমিন দেখতে পান" : "Superadmin only"}</span>
+        </form>
       )}
 
       <div className="rounded-[10px] border border-gray-200 bg-white p-5 print:rounded-none print:border-0 print:p-0">

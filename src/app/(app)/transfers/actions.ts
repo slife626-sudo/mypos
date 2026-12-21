@@ -10,6 +10,7 @@ import { parseQty, qtyStr } from "@/lib/amount";
 import { asBatch } from "@/lib/doc-actions";
 import { canUseWarehouse, isDate } from "@/lib/docs";
 import { getT } from "@/lib/i18n";
+import { attachReady } from "@/lib/attachments";
 import { expandStock, movementRows, type StockLine } from "@/lib/stock-expand";
 import type { ActionState } from "@/components/DocEditor";
 import type { BatchItem } from "drizzle-orm/batch";
@@ -125,4 +126,43 @@ export async function cancelTransfer(fd: FormData) {
   }
   refresh(id);
   redirect(`/transfers/${id}?ok=cancelled`);
+}
+
+/**
+ * ট্রান্সফার মুছে ফেলা (শুধু সুপার অ্যাডমিন): দুই দিকের স্টকের হিসাব উঠে যায়, যেন ট্রান্সফারটা হয়ইনি।
+ * গন্তব্যে বই আগেই বিক্রি বা অন্যত্র চলে গেলে (স্টক ঋণাত্মক হয়ে যাবে) অথবা বন্ধ হওয়া মেলার হিসাবের অংশ হলে মোছা যায় না।
+ */
+export async function deleteTransfer(fd: FormData) {
+  const user = await requireUser();
+  const id = Number(fd.get("id"));
+  if (!Number.isInteger(id) || id <= 0) redirect("/transfers");
+  if (!user.isSuperadmin) redirect(`/transfers/${id}?err=perm`);
+  const [t] = await db.select().from(transfers).where(eq(transfers.id, id));
+  if (!t) redirect("/transfers");
+  const fairsOn = await db.execute(sql`select to_regclass('public.fairs') is not null as ok`);
+  if ((fairsOn.rows[0] as { ok: boolean }).ok) {
+    // বন্ধ মেলার ফেরত ট্রান্সফার, বা বন্ধ মেলা চলার সময়ের ট্রান্সফার: মেলার চূড়ান্ত হিসাব এর উপর দাঁড়িয়ে
+    const r = await db.execute(sql`select 1 from fairs f where f.return_transfer_id = ${id}
+      or (f.status = 'closed' and f.warehouse_id in (${t.fromWarehouseId}, ${t.toWarehouseId})
+          and ${t.createdAt}::timestamptz >= f.created_at and ${t.createdAt}::timestamptz <= f.closed_at + interval '1 minute') limit 1`);
+    if (r.rows.length) redirect(`/transfers/${id}?err=fair`);
+  }
+  // গন্তব্যে যোগ হওয়া বই এখনো সেখানে আছে কিনা
+  const short = await db.execute(sql`
+    with m as (select item_id, coalesce(barcode, '') as bc, sum(qty) as q from stock_movements
+      where ref_type = 'transfer' and ref_id = ${id} and warehouse_id = ${t.toWarehouseId} and qty > 0 group by 1, 2)
+    select coalesce(nullif(i.name_bn, ''), i.name) as name from m join items i on i.id = m.item_id
+    where (select coalesce(sum(s.qty), 0) from stock_movements s where s.warehouse_id = ${t.toWarehouseId} and s.item_id = m.item_id and coalesce(s.barcode, '') = m.bc) < m.q - 0.0005
+    limit 3`);
+  if (short.rows.length) redirect(`/transfers/${id}?err=used&book=${encodeURIComponent((short.rows as { name: string }[]).map((x) => x.name).join(", "))}`);
+  const lists = await db.execute(sql`select to_regclass('public.fair_lists') is not null as ok`);
+  await db.batch([
+    db.execute(sql`delete from stock_movements where ref_type = 'transfer' and ref_id = ${id}`),
+    ...((lists.rows[0] as { ok: boolean }).ok ? [db.execute(sql`update fair_lists set transfer_id = null, status = 'cancelled', updated_at = now() where transfer_id = ${id}`)] : []),
+    ...((await attachReady()) ? [db.execute(sql`delete from doc_attachments where ref_type = 'transfer' and ref_id = ${id}`)] : []),
+    db.delete(transfers).where(eq(transfers.id, id)),
+  ]);
+  refresh(id);
+  revalidatePath("/fairs");
+  redirect(`/transfers?ok=deleted`);
 }
