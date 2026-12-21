@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
-import { canUseWarehouse, docNo } from "@/lib/docs";
-import { fairExpenses, fairReport, fairRows, fairTransfers, fairUnitPaisa, getFair } from "@/lib/fairs";
+import { canUseWarehouse, docNo, todayDhaka } from "@/lib/docs";
+import { FairAdmin } from "./FairAdmin";
+import { fairDiscLabel, fairExpenses, fairLine, fairReport, fairRows, fairTransfers, getFair } from "@/lib/fairs";
 
 export const metadata = { title: "বইমেলা" };
 
@@ -32,14 +33,14 @@ export default async function FairPage({ params, searchParams }: { params: Promi
   const expTotal = exps.reduce((s, e) => s + e.amount, 0);
   const sent = trs.filter((t) => t.inbound && t.status === "received").reduce((s, t) => s + t.qty, 0);
   const atFair = rows.reduce((s, r) => s + r.stock, 0);
-  const valueAtFair = rows.reduce((s, r) => s + (fairUnitPaisa(r.price, f.discount_pct) * r.stock) / 100, 0);
+  const valueAtFair = rows.reduce((s, r) => s + fairLine(r.price, r.stock, r.pct).net / 100, 0);
   const counted = rows.reduce((s, r) => s + r.ret + r.gift + r.damage, 0);
   const sold = rep.reduce((s, r) => s + r.sold, 0);
   const cogs = rep.reduce((s, r) => s + r.cost, 0);
   const giftCost = rep.reduce((s, r) => s + r.gift_cost, 0);
   const dmgCost = rep.reduce((s, r) => s + r.damage_cost, 0);
   const profit = (f.received ?? 0) - cogs - expTotal - giftCost - dmgCost;
-  const ok = { opened: "মেলা খোলা হয়েছে। এখন বই পাঠান।", sent: "বই মেলায় পাঠানো হয়েছে, মেলার স্টকে যোগ হয়েছে।", closed: "মেলা বন্ধ হয়েছে। নিচে পুরো হিসাব।" }[sp.ok ?? ""];
+  const ok = { saved: "সেভ হয়েছে", opened: "মেলা খোলা হয়েছে। এখন বই পাঠান।", sent: "বই মেলায় পাঠানো হয়েছে, মেলার স্টকে যোগ হয়েছে।", closed: "মেলা বন্ধ হয়েছে। নিচে পুরো হিসাব।" }[sp.ok ?? ""];
 
   return (
     <div className="space-y-4">
@@ -50,12 +51,19 @@ export default async function FairPage({ params, searchParams }: { params: Promi
           </Link>
           <h1 className="text-xl font-bold">🎪 {f.name}</h1>
           <p className="text-sm text-gray-600">
-            {[f.place, `${day(f.start_date)}${f.end_date ? ` – ${day(f.end_date)}` : ""}`, `ছাড় ${n(f.discount_pct)}%`, f.manager && `দায়িত্বে: ${f.manager}`, `বই যায়: ${f.home_name}`].filter(Boolean).join(" · ")}
+            {[f.place, `${day(f.start_date)}${f.end_date ? ` – ${day(f.end_date)}` : ""}`, fairDiscLabel(f), f.manager && `দায়িত্বে: ${f.manager}`, `বই যায়: ${f.home_name}`].filter(Boolean).join(" · ")}
           </p>
         </div>
         {open ? <span className="rounded-full bg-green-100 px-3 py-1 text-sm font-semibold text-green-800">চলছে</span> : <span className="rounded-full bg-gray-200 px-3 py-1 text-sm font-semibold text-gray-700">বন্ধ · {day(f.closed_at)}</span>}
       </div>
       {ok && <p className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">{ok}</p>}
+      {open && user.isSuperadmin && (
+        <FairAdmin
+          today={todayDhaka()}
+          sent={sent}
+          fair={{ id: f.id, name: f.name, place: f.place ?? "", start: f.start_date, end: f.end_date ?? "", tier: f.price_tier ?? "", manager: f.manager ?? "", note: f.note ?? "" }}
+        />
+      )}
 
       {open ? (
         <>

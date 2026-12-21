@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { canUseWarehouse, todayDhaka } from "@/lib/docs";
-import { fairExpenses, fairRows, fairUnitPaisa, getFair } from "@/lib/fairs";
+import { fairDiscLabel, fairExpenses, fairLine, fairRows, getFair } from "@/lib/fairs";
 import { payMethods } from "@/lib/pay-methods";
 import { CloseForm } from "./CloseForm";
 
@@ -23,7 +23,7 @@ export default async function ClosePage({ params }: { params: Promise<{ id: stri
     .map((r) => {
       const ret = retDone ? 0 : r.ret, gift = giftDone ? 0 : r.gift, damage = dmgDone ? 0 : r.damage;
       const sold = r.stock - ret - gift - damage;
-      return { ...r, sold, value: (fairUnitPaisa(r.price, f.discount_pct) * Math.max(0, sold)) / 100 };
+      return { ...r, sold, value: fairLine(r.price, Math.max(0, sold), r.pct).net / 100 };
     });
   const T = calc.reduce((a, r) => ({ stock: a.stock + r.stock, ret: a.ret + r.ret, gift: a.gift + r.gift, damage: a.damage + r.damage, giftCost: a.giftCost + (r.gift + r.damage) * r.cost, sold: a.sold + Math.max(0, r.sold), value: a.value + r.value, cost: a.cost + Math.max(0, r.sold) * r.cost }), { stock: 0, ret: 0, gift: 0, damage: 0, giftCost: 0, sold: 0, value: 0, cost: 0 });
   const over = calc.filter((r) => r.sold < -0.0005);
@@ -45,7 +45,7 @@ export default async function ClosePage({ params }: { params: Promise<{ id: stri
           ["সৌজন্য", `${n(T.gift)} কপি`],
           ["নষ্ট", `${n(T.damage)} কপি`],
           ["বিক্রি", `${n(T.sold)} কপি`],
-          [`আসার কথা (${n(f.discount_pct)}% ছাড়ে)`, tk(T.value)],
+          [`আসার কথা (${fairDiscLabel(f)})`, tk(T.value)],
         ].map(([l, v]) => (
           <div key={l} className="rounded-xl border border-gray-200 bg-white px-3 py-2">
             <div className="text-sm text-gray-600">{l}</div>
@@ -68,6 +68,7 @@ export default async function ClosePage({ params }: { params: Promise<{ id: stri
               <th className="text-right">সৌজন্য</th>
               <th className="text-right">নষ্ট</th>
               <th className="text-right">বিক্রি</th>
+              <th className="text-right">ছাড়</th>
               <th className="text-right">টাকা</th>
             </tr>
           </thead>
@@ -80,6 +81,7 @@ export default async function ClosePage({ params }: { params: Promise<{ id: stri
                 <td className="text-right tabular-nums">{r.gift ? n(r.gift) : "—"}</td>
                 <td className="text-right tabular-nums">{r.damage ? n(r.damage) : "—"}</td>
                 <td className="text-right font-semibold tabular-nums">{n(r.sold)}</td>
+                <td className="text-right tabular-nums">{n(r.pct)}%</td>
                 <td className="text-right tabular-nums">{tk(r.value)}</td>
               </tr>
             ))}

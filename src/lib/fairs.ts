@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { TIERS } from "./tiers";
 
 /** বইমেলা: মেলা = একটা অস্থায়ী গুদাম (কোড FAIR-…), শেষে বাকি বই গুনে বিক্রি বের হয় */
 export type Fair = {
@@ -14,6 +15,8 @@ export type Fair = {
   home_warehouse_id: number;
   home_name: string;
   discount_pct: number;
+  /** প্রাইস লিস্টের ক্যাটাগরি (fairs-2.sql); খালি = সব বইয়ে discount_pct */
+  price_tier: string | null;
   status: "open" | "closed";
   return_transfer_id: number | null;
   gift_adjust_id: number | null;
@@ -34,7 +37,7 @@ export async function fairsReady(): Promise<boolean> {
 }
 
 const FAIR_COLS = sql`f.id, f.name, f.place, f.start_date::text, f.end_date::text, f.manager, f.note, f.warehouse_id, f.home_warehouse_id,
-  coalesce(nullif(hw.name_bn, ''), hw.name) as home_name, f.discount_pct::float as discount_pct, f.status, f.return_transfer_id, f.gift_adjust_id, f.damage_adjust_id, f.customer_id,
+  coalesce(nullif(hw.name_bn, ''), hw.name) as home_name, f.discount_pct::float as discount_pct, nullif(to_jsonb(f) ->> 'price_tier', '') as price_tier, f.status, f.return_transfer_id, f.gift_adjust_id, f.damage_adjust_id, f.customer_id,
   f.sale_id, f.expected::float as expected, f.received::float as received, f.closed_at::text`;
 
 export async function getFair(id: number): Promise<Fair | null> {
@@ -78,6 +81,8 @@ export type FairRow = {
   sku: string | null;
   publisher: string | null;
   price: number;
+  /** এই বইয়ে মেলার ছাড় % (প্রাইস লিস্ট থেকে) */
+  pct: number;
   cost: number;
   /** মেলার গুদামে এখন (পাঠানো − আগে ফেরত) */
   stock: number;
@@ -91,6 +96,21 @@ export type FairRow = {
   my_gift: number;
   my_damage: number;
   counters: string | null;
+};
+
+/** বইয়ের ছাড় %: মেলার প্রাইস লিস্টে বইয়ের নিজের % (না থাকলে ক্যাটাগরির সাধারণ %); প্রাইস লিস্ট না থাকলে পুরো মেলার % */
+const pctSql = (f: Fair) => {
+  const t = TIERS.find((x) => x.key === f.price_tier);
+  if (!t) return sql`${f.discount_pct}::float`;
+  const num = (j: ReturnType<typeof sql>) => sql`case when (${j} ->> ${t.key}) ~ '^[0-9]+(\\.[0-9]+)?$' then (${j} ->> ${t.key})::float end`;
+  // বারকোডের নিজের প্রাইস লিস্ট থাকলে সেটা, নইলে বইয়ের, নইলে ক্যাটাগরির সাধারণ %
+  return sql`coalesce((select ${num(sql`v.tiers`)} from item_variants v where v.item_id = i.id and v.barcode = k.barcode limit 1), ${num(sql`i.price_tiers`)}, ${t.def}::float)`;
+};
+
+/** মেলার ছাড় কীভাবে, এক লাইনে */
+export const fairDiscLabel = (f: Fair) => {
+  const t = TIERS.find((x) => x.key === f.price_tier);
+  return t ? `প্রাইস লিস্ট: ${t.label}` : `ছাড় ${f.discount_pct}%`;
 };
 
 /** মেলার প্রতিটা বই: এখন কত আছে, কত গোনা হলো (সবার যোগ ও আমার) */
@@ -119,7 +139,8 @@ export async function fairRows(f: Fair, userId: number): Promise<FairRow[]> {
     ), k as (select item_id, barcode from st where stock <> 0 union select item_id, barcode from sent union select item_id, barcode from cnt)
     select k.item_id, k.barcode, coalesce(nullif(i.name_bn, ''), i.name) as name, i.sku,
       (select coalesce(nullif(p.name_bn, ''), p.name) from publications p where p.id = i.publication_id) as publisher,
-      i.sale_price::float as price, i.purchase_price::float as cost,
+      coalesce((select nullif(v.price, 0) from item_variants v where v.item_id = i.id and v.barcode = k.barcode limit 1), i.sale_price)::float as price,
+      ${pctSql(f)} as pct, i.purchase_price::float as cost,
       coalesce(st.stock, 0)::float as stock, coalesce(sent.sent, 0)::float as sent,
       coalesce(cnt.ret, 0)::float as ret, coalesce(cnt.gift, 0)::float as gift, coalesce(cnt.damage, 0)::float as damage,
       coalesce(cnt.my_ret, 0)::float as my_ret, coalesce(cnt.my_gift, 0)::float as my_gift, coalesce(cnt.my_damage, 0)::float as my_damage, cnt.counters
@@ -131,10 +152,11 @@ export async function fairRows(f: Fair, userId: number): Promise<FairRow[]> {
   return (r.rows as FairRow[]).map((x) => ({ ...x, item_id: Number(x.item_id) }));
 }
 
-/** ছাড়ের পর এক কপির দাম (পয়সায়) */
-export const fairUnitPaisa = (price: number, pct: number) => {
-  const p = Math.round(price * 100);
-  return p - Math.round((p * pct) / 100);
+/** এক লাইনের দাম (পয়সায়): মোট দাম, ছাড়, ছাড়ের পর — বিক্রির বিলের মতো করেই হিসাব */
+export const fairLine = (price: number, qty: number, pct: number) => {
+  const gross = Math.round(price * 100 * qty);
+  const disc = Math.round((gross * pct) / 100);
+  return { gross, disc, net: gross - disc };
 };
 
 /** মেলার খরচ */

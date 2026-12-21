@@ -2,14 +2,15 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { allowedWarehouses, todayDhaka } from "@/lib/docs";
 import { fairsReady, listFairs } from "@/lib/fairs";
-import { OpenFairForm } from "./OpenFairForm";
+import { FairForm } from "./OpenFairForm";
 
 export const metadata = { title: "বইমেলা" };
 
 const n = (x: number) => Math.round(x).toLocaleString("bn-BD");
 const day = (d: string | null) => (d ? new Date(d + "T00:00:00").toLocaleDateString("bn-BD", { day: "numeric", month: "short", year: "numeric" }) : "");
 
-export default async function FairsPage() {
+export default async function FairsPage({ searchParams }: { searchParams: Promise<{ ok?: string }> }) {
+  const sp = await searchParams;
   const user = await requireUser();
   const can = user.perms.has("transfers.manage");
   const canCount = can || user.perms.has("transfers.receive");
@@ -29,7 +30,8 @@ export default async function FairsPage() {
         <h1 className="text-xl font-bold">🎪 বইমেলা</h1>
         <p className="text-sm text-gray-600">মেলায় বই পাঠান, খরচ লিখুন, মেলা শেষে বাকি বই গুনে বন্ধ করুন। বিক্রি, ফেরত আর লাভ নিজে থেকে হিসাব হবে।</p>
       </div>
-      {can && <OpenFairForm warehouses={homes} today={todayDhaka()} />}
+      {sp.ok === "deleted" && <p className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800">মেলা মুছে ফেলা হয়েছে। পাঠানো বই থাকলে প্রধান গুদামে ফেরত গেছে।</p>}
+      {can && <FairForm warehouses={homes} today={todayDhaka()} />}
       <div className="card overflow-x-auto p-0">
         <table className="data-table">
           <thead>

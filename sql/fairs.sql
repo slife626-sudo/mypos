@@ -11,6 +11,7 @@ create table if not exists fairs (
   warehouse_id integer not null references warehouses(id),
   home_warehouse_id integer not null references warehouses(id),
   discount_pct numeric(5,2) not null default 0,
+  price_tier text,
   status text not null default 'open' check (status in ('open', 'closed')),
   return_transfer_id integer,
   gift_adjust_id integer,
@@ -56,6 +57,8 @@ begin
     end if;
   end if;
 end $$;
+
+alter table fairs add column if not exists price_tier text;
 
 -- খরচ কোন মেলার
 alter table vouchers add column if not exists fair_id integer references fairs(id) on delete set null;

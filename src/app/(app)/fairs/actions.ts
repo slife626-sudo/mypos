@@ -11,8 +11,9 @@ import { qtyStr } from "@/lib/amount";
 import { asBatch } from "@/lib/doc-actions";
 import { canUseWarehouse, isDate, nextIds, todayDhaka } from "@/lib/docs";
 import { expandStock, movementRows } from "@/lib/stock-expand";
-import { fairRows, fairsReady, fairUnitPaisa, getFair, promoReady, type FairRow } from "@/lib/fairs";
+import { fairDiscLabel, fairLine, fairRows, fairsReady, getFair, promoReady, type FairRow } from "@/lib/fairs";
 import { createSale } from "../sales/actions";
+import { TIER_KEYS } from "@/lib/tiers";
 
 const milli = (n: number) => BigInt(Math.round(n * 1000));
 const fix = (n: number) => Math.round(n * 1000) / 1000;
@@ -28,11 +29,13 @@ export async function openFair(_prev: { error?: string } | undefined, fd: FormDa
   const note = String(fd.get("note") ?? "").trim().slice(0, 1000) || null;
   const start = String(fd.get("start") ?? ""), end = String(fd.get("end") ?? "");
   const home = Number(fd.get("home"));
-  const disc = Number(String(fd.get("discount") ?? "0").trim() || "0");
+  const tier = String(fd.get("tier") ?? "");
+  if (tier && !TIER_KEYS.includes(tier)) return { error: "প্রাইস লিস্ট বাছুন" };
+  if (!(await tierColReady())) return { error: "আগে Neon-এ fairs-2.sql চালাতে হবে" };
+  const disc = 0;
   if (!name) return { error: "মেলার নাম দিন" };
   if (!isDate(start)) return { error: "শুরুর তারিখ দিন" };
   if (end && (!isDate(end) || end < start)) return { error: "শেষের তারিখ শুরুর আগে হতে পারে না" };
-  if (!Number.isFinite(disc) || disc < 0 || disc > 90) return { error: "ছাড় ০ থেকে ৯০%-এর মধ্যে দিন" };
   if (!Number.isInteger(home) || !(await canUseWarehouse(user, home))) return { error: "যে গুদাম থেকে বই যাবে সেটা বাছুন" };
   const [hw] = (await db.execute(sql`select company_id from warehouses where id = ${home}`)).rows as { company_id: number }[];
   const [fid] = await nextIds("fairs");
@@ -48,7 +51,7 @@ export async function openFair(_prev: { error?: string } | undefined, fd: FormDa
         on conflict do nothing`),
       db.execute(sql`insert into fairs (id, name, place, start_date, end_date, manager, note, warehouse_id, home_warehouse_id, discount_pct, created_by)
         values (${fid}, ${name}, ${place}, ${start}, ${end || null}, ${manager}, ${note}, ${wid}, ${home}, ${disc}, ${user.id})`),
-      db.execute(sql`update fairs set customer_id = ${cid} where id = ${fid}`),
+      db.execute(sql`update fairs set customer_id = ${cid}, price_tier = ${tier || null} where id = ${fid}`),
     ]),
   );
   revalidatePath("/fairs");
@@ -177,10 +180,9 @@ export async function closeFair(_prev: { error?: string } | undefined, fd: FormD
   }
   let subtotal = 0;
   const lines = sold.map((r) => {
-    const gross = Math.round(r.price * 100 * r.stock);
-    const net = Math.round(fairUnitPaisa(r.price, f.discount_pct) * r.stock);
-    subtotal += net;
-    return { itemId: r.item_id, qty: String(fix(r.stock)), price: r.price.toFixed(2), discount: ((gross - net) / 100).toFixed(2), barcode: r.barcode || null, remarks: null, priceTier: null };
+    const L = fairLine(r.price, fix(r.stock), r.pct);
+    subtotal += L.net;
+    return { itemId: r.item_id, qty: String(fix(r.stock)), price: r.price.toFixed(2), discount: (L.disc / 100).toFixed(2), barcode: r.barcode || null, remarks: null, priceTier: f.price_tier };
   });
   const recP = received * 100;
   const payload = {
@@ -193,7 +195,7 @@ export async function closeFair(_prev: { error?: string } | undefined, fd: FormD
     paid: String(received),
     paymentMethod: pays[0]?.m ?? "cash",
     paySplit: pays.length > 1 ? pays.map((p) => ({ m: p.m, a: String(p.a) })) : null,
-    note: `বইমেলা "${f.name}"${f.place ? `, ${f.place}` : ""}: মেলা শেষে বাকি বই গুনে মোট বিক্রি (${f.discount_pct}% ছাড়)${subtotal > recP ? `; হাতে কম এসেছে ৳${((subtotal - recP) / 100).toFixed(2)}, বাড়তি ছাড় হিসেবে` : recP > subtotal ? `; হাতে বেশি এসেছে ৳${((recP - subtotal) / 100).toFixed(2)}` : ""}${String(fd.get("note") ?? "").trim() ? `। নোট: ${String(fd.get("note")).trim().slice(0, 300)}` : ""}`,
+    note: `বইমেলা "${f.name}"${f.place ? `, ${f.place}` : ""}: মেলা শেষে বাকি বই গুনে মোট বিক্রি (${fairDiscLabel(f)})${subtotal > recP ? `; হাতে কম এসেছে ৳${((subtotal - recP) / 100).toFixed(2)}, বাড়তি ছাড় হিসেবে` : recP > subtotal ? `; হাতে বেশি এসেছে ৳${((recP - subtotal) / 100).toFixed(2)}` : ""}${String(fd.get("note") ?? "").trim() ? `। নোট: ${String(fd.get("note")).trim().slice(0, 300)}` : ""}`,
   };
   const sfd = new FormData();
   sfd.set("payload", JSON.stringify(payload));
@@ -205,4 +207,79 @@ export async function closeFair(_prev: { error?: string } | undefined, fd: FormD
   // বিক্রি সেভ হলে createSale মেলাটাও বন্ধ করে মেলার পাতায় নিয়ে যায়
   const r = await createSale({} as Parameters<typeof createSale>[0], sfd);
   return { error: r?.error ?? undefined };
+}
+
+async function tierColReady() {
+  const r = await db.execute(sql`select exists (select 1 from information_schema.columns where table_name = 'fairs' and column_name = 'price_tier') as ok`);
+  return Boolean((r.rows[0] as { ok: boolean }).ok);
+}
+
+/** অ্যাডমিন: চলমান মেলার তথ্য বদলানো (নাম বদলালে মেলার গুদাম আর কাস্টমারের নামও) */
+export async function updateFair(_prev: { error?: string; ok?: boolean } | undefined, fd: FormData): Promise<{ error?: string; ok?: boolean }> {
+  const user = await requireUser();
+  if (!user.isSuperadmin) return { error: "শুধু অ্যাডমিন মেলা এডিট করতে পারেন" };
+  const f = await getFair(Number(fd.get("fairId")));
+  if (!f || f.status !== "open") return { error: "মেলা খোলা নেই" };
+  const name = String(fd.get("name") ?? "").trim().slice(0, 120);
+  const place = String(fd.get("place") ?? "").trim().slice(0, 200) || null;
+  const manager = String(fd.get("manager") ?? "").trim().slice(0, 120) || null;
+  const note = String(fd.get("note") ?? "").trim().slice(0, 1000) || null;
+  const start = String(fd.get("start") ?? ""), end = String(fd.get("end") ?? "");
+  const tier = String(fd.get("tier") ?? "");
+  if (!name) return { error: "মেলার নাম দিন" };
+  if (!isDate(start)) return { error: "শুরুর তারিখ দিন" };
+  if (end && (!isDate(end) || end < start)) return { error: "শেষের তারিখ শুরুর আগে হতে পারে না" };
+  if (tier && !TIER_KEYS.includes(tier)) return { error: "প্রাইস লিস্ট বাছুন" };
+  if (!(await tierColReady())) return { error: "আগে Neon-এ fairs-2.sql চালাতে হবে" };
+  const label = `মেলা: ${name}`.slice(0, 200);
+  await db.batch(
+    asBatch([
+      db.execute(sql`update fairs set name = ${name}, place = ${place}, manager = ${manager}, note = ${note}, start_date = ${start}::date, end_date = ${end || null}::date, price_tier = ${tier || null} where id = ${f.id}`),
+      db.execute(sql`update warehouses set name = ${label}, name_bn = ${label}, address = ${place}, updated_at = now() where id = ${f.warehouse_id}`),
+      db.execute(sql`update customers set name = ${`বইমেলা: ${name}`.slice(0, 200)}, address = ${place}, updated_at = now() where id = ${f.customer_id ?? 0}`),
+    ]),
+  );
+  revalidatePath("/fairs");
+  revalidatePath(`/fairs/${f.id}`);
+  return { ok: true };
+}
+
+/**
+ * অ্যাডমিন: ভুল করে খোলা মেলা মুছে ফেলা।
+ * মেলায় বই পাঠানো থাকলে সব বই প্রধান গুদামে ফেরত যায়; খরচগুলো থাকে, শুধু মেলার সাথে জোড়া খোলে।
+ */
+export async function deleteFair(fd: FormData) {
+  const user = await requireUser();
+  const f = await getFair(Number(fd.get("fairId")));
+  if (!user.isSuperadmin || !f) redirect("/fairs");
+  if (f.status !== "open" || f.sale_id) redirect(`/fairs/${f.id}?err=del`);
+  const date = todayDhaka();
+  const rows = (await fairRows(f, user.id)).filter((r) => r.stock > 0.0005);
+  if (rows.length) {
+    const [tid] = await nextIds("transfers");
+    const st = await expandStock(rows.map((r) => ({ itemId: r.item_id, qtyMilli: milli(r.stock), unitCost: String(r.cost), barcode: r.barcode || null })));
+    await db.batch(
+      asBatch([
+        db.insert(transfers).values({ id: tid, docDate: date, fromWarehouseId: f.warehouse_id, toWarehouseId: f.home_warehouse_id, note: `বইমেলা "${f.name}" মুছে ফেলায় সব বই ফেরত`, status: "received", receivedDate: date, receivedAt: new Date(), receivedBy: user.id, createdBy: user.id }),
+        db.insert(transferLines).values(rows.map((r) => ({ transferId: tid, itemId: r.item_id, qty: qtyStr(milli(r.stock)), receivedQty: qtyStr(milli(r.stock)), condition: "good", salePrice: String(r.price), unitCost: String(r.cost), barcode: r.barcode || null }))),
+        db.insert(stockMovements).values([...movementRows(st, f.warehouse_id, -1, "transfer", tid, date), ...movementRows(st, f.home_warehouse_id, 1, "transfer", tid, date)]),
+      ]),
+    );
+  }
+  const used = (await db.execute(sql`select exists (select 1 from stock_movements where warehouse_id = ${f.warehouse_id}) or exists (select 1 from transfers where from_warehouse_id = ${f.warehouse_id} or to_warehouse_id = ${f.warehouse_id}) as u`)).rows[0] as { u: boolean };
+  const custUsed = f.customer_id ? ((await db.execute(sql`select exists (select 1 from sales where customer_id = ${f.customer_id}) or exists (select 1 from vouchers where party_type = 'customer' and party_id = ${f.customer_id}) as u`)).rows[0] as { u: boolean }).u : true;
+  await db.batch(
+    asBatch([
+      db.execute(sql`delete from fairs where id = ${f.id}`),
+      // বই আসা-যাওয়া হয়ে থাকলে গুদামটা রেখে বন্ধ করা হয় (পুরনো ট্রান্সফার যেন ঠিক থাকে)
+      used.u
+        ? db.execute(sql`update warehouses set active = false, name = left('বাতিল ' || name, 200), name_bn = left('বাতিল ' || coalesce(name_bn, name), 200) where id = ${f.warehouse_id}`)
+        : db.execute(sql`delete from user_warehouses where warehouse_id = ${f.warehouse_id}`),
+      ...(used.u ? [] : [db.execute(sql`delete from warehouses where id = ${f.warehouse_id}`)]),
+      ...(custUsed ? [] : [db.execute(sql`delete from customers where id = ${f.customer_id}`)]),
+    ]),
+  );
+  revalidatePath("/fairs");
+  revalidatePath("/inventory");
+  redirect("/fairs?ok=deleted");
 }
