@@ -162,10 +162,64 @@ export const fairLine = (price: number, qty: number, pct: number) => {
 /** মেলার খরচ */
 export async function fairExpenses(fairId: number) {
   const r = await db.execute(sql`
-    select v.id, v.doc_date::text as doc_date, v.amount::float as amount, v.note, coalesce(nullif(a.name_bn, ''), a.name) as head
-    from vouchers v left join accounts a on a.id = v.counter_account_id
+    select v.id, v.doc_date::text as doc_date, v.amount::float as amount, v.note, coalesce(nullif(a.name_bn, ''), a.name) as head,
+      case when jsonb_typeof(to_jsonb(v) -> 'pay_split') = 'array' then 'একাধিক' else coalesce(nullif(pa.name_bn, ''), pa.name) end as paid_from
+    from vouchers v left join accounts a on a.id = v.counter_account_id left join accounts pa on pa.id = v.account_id
     where v.fair_id = ${fairId} and v.status = 'posted' order by v.doc_date, v.id`);
-  return r.rows as { id: number; doc_date: string; amount: number; note: string | null; head: string | null }[];
+  return r.rows as { id: number; doc_date: string; amount: number; note: string | null; head: string | null; paid_from: string | null }[];
+}
+
+/**
+ * মেলার টাকা থেকে দেওয়া খরচগুলো কোন খাত থেকে কত (বিক্রির টাকায় আবার যোগ করতে, যাতে নগদের হিসাব মেলে)
+ * ফল: মাধ্যম (cash/bkash/acc:N) → পয়সা
+ */
+export async function fairExpensePays(fairId: number, ids: number[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const clean = ids.map(Number).filter((x) => Number.isInteger(x) && x > 0);
+  if (!clean.length) return out;
+  const r = await db.execute(sql`
+    select coalesce(case when e is not null then (select case when ac.sys_key in ('cash', 'bkash', 'nagad', 'bank') then ac.sys_key else 'acc:' || ac.id end
+                      from accounts ac where 'acc:' || ac.id = e ->> 'm' or ac.sys_key = e ->> 'm' limit 1) end,
+             case when pa.sys_key in ('cash', 'bkash', 'nagad', 'bank') then pa.sys_key else 'acc:' || pa.id end) as m,
+      round(coalesce((e ->> 'a')::numeric, v.amount) * 100)::bigint as p
+    from vouchers v
+    left join accounts pa on pa.id = v.account_id
+    left join lateral jsonb_array_elements(case when jsonb_typeof(to_jsonb(v) -> 'pay_split') = 'array' then to_jsonb(v) -> 'pay_split' end) e on true
+    where v.fair_id = ${fairId} and v.status = 'posted' and v.id in (${sql.join(clean.map((x) => sql`${x}`), sql`, `)})`);
+  for (const x of r.rows as { m: string | null; p: string }[]) if (x.m) out.set(x.m, (out.get(x.m) ?? 0) + Number(x.p));
+  return out;
+}
+
+/**
+ * হাতে আসা আসল টাকা (target পয়সা) প্রাইস লিস্টের হিসাবের চেয়ে কম-বেশি হলে পার্থক্যটা সব বইয়ের ছাড়ে ভাগ:
+ * কম এলে প্রতিটা লাইনের দাম অনুপাতে কমে; বেশি এলে ছাড় অনুপাতে কমে (মুদ্রিত দামের বেশি নয়, তার বেশিটা আলাদা আয়)
+ */
+export function spreadToTarget(lines: { gross: number; net: number }[], target: number): { nets: number[]; extra: number } {
+  const E = lines.reduce((s, l) => s + l.net, 0);
+  const G = lines.reduce((s, l) => s + l.gross, 0);
+  if (!lines.length) return { nets: [], extra: target };
+  let nets: number[];
+  let extra = 0;
+  if (target >= G) {
+    nets = lines.map((l) => l.gross);
+    extra = target - G;
+  } else if (target <= E) {
+    nets = lines.map((l) => (E > 0 ? Math.floor((l.net * target) / E) : 0));
+  } else {
+    const room = G - E;
+    nets = lines.map((l) => l.net + Math.floor(((l.gross - l.net) * (target - E)) / room));
+  }
+  // ভাগের পয়সা গরমিল: সবচেয়ে বড় লাইনগুলোতে ১ পয়সা করে যোগ
+  let left = Math.min(target, G) - nets.reduce((s, x) => s + x, 0);
+  const order = lines.map((l, i) => i).sort((a, b) => lines[b].gross - lines[a].gross);
+  for (let k = 0; left > 0 && k < order.length * 2; k++) {
+    const i = order[k % order.length];
+    if (nets[i] < lines[i].gross) {
+      nets[i]++;
+      left--;
+    }
+  }
+  return { nets, extra: extra + left };
 }
 
 /** মেলায় পাঠানো ট্রান্সফারগুলো */
@@ -193,17 +247,17 @@ export async function fairReport(f: Fair) {
     ), dmg as (
       select l.item_id, -sum(l.qty) as q, -sum(l.qty * l.unit_cost) as c from stock_adjustment_lines l where l.adjustment_id = ${f.damage_adjust_id ?? 0} group by 1
     ), sold as (
-      select sl.item_id, sum(sl.qty) as q, sum(sl.line_total) as amt, sum(sl.qty * sl.unit_cost) as cost from sale_lines sl where sl.sale_id = ${f.sale_id ?? 0} group by 1
+      select sl.item_id, sum(sl.qty) as q, sum(sl.line_total) as amt, sum(sl.qty * sl.unit_price) as gross, sum(sl.qty * sl.unit_cost) as cost from sale_lines sl where sl.sale_id = ${f.sale_id ?? 0} group by 1
     ), k as (select item_id from inb union select item_id from sold)
     select k.item_id, coalesce(nullif(i.name_bn, ''), i.name) as name,
       (select coalesce(nullif(p.name_bn, ''), p.name) from publications p where p.id = i.publication_id) as publisher,
       coalesce(inb.q, 0)::float as sent, coalesce(outb.q, 0)::float as back, coalesce(gift.q, 0)::float as gift, coalesce(gift.c, 0)::float as gift_cost, coalesce(dmg.q, 0)::float as damage, coalesce(dmg.c, 0)::float as damage_cost,
-      coalesce(sold.q, 0)::float as sold, coalesce(sold.amt, 0)::float as amt, coalesce(sold.cost, 0)::float as cost
+      coalesce(sold.q, 0)::float as sold, coalesce(sold.amt, 0)::float as amt, coalesce(sold.gross, 0)::float as gross, coalesce(sold.cost, 0)::float as cost
     from k join items i on i.id = k.item_id
     left join inb on inb.item_id = k.item_id left join outb on outb.item_id = k.item_id
     left join gift on gift.item_id = k.item_id left join dmg on dmg.item_id = k.item_id left join sold on sold.item_id = k.item_id
     order by coalesce(sold.q, 0) desc, name`);
-  return r.rows as { item_id: number; name: string; publisher: string | null; sent: number; back: number; gift: number; gift_cost: number; damage: number; damage_cost: number; sold: number; amt: number; cost: number }[];
+  return r.rows as { item_id: number; name: string; publisher: string | null; sent: number; back: number; gift: number; gift_cost: number; damage: number; damage_cost: number; sold: number; amt: number; gross: number; cost: number }[];
 }
 
 let promo: boolean | null = null;

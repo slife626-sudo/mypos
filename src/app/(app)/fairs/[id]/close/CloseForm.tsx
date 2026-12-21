@@ -4,18 +4,26 @@ import { useActionState, useState } from "react";
 import { closeFair } from "../../actions";
 
 const tk = (x: number) => `৳ ${Math.round(x).toLocaleString("bn-BD")}`;
+const pc = (x: number) => `${(Math.round(x * 10) / 10).toLocaleString("bn-BD")}%`;
+type Exp = { id: number; amount: number; label: string; from: string };
 
-export function CloseForm({ fairId, today, start, expected, methods, blocked }: { fairId: number; today: string; start: string; expected: number; methods: { v: string; label: string }[]; blocked: string }) {
+export function CloseForm({ fairId, today, start, expected, gross, expenses, methods, blocked }: { fairId: number; today: string; start: string; expected: number; gross: number; expenses: Exp[]; methods: { v: string; label: string }[]; blocked: string }) {
   const [st, act, busy] = useActionState(closeFair, undefined);
   const [pays, setPays] = useState<{ m: string; a: string }[]>([{ m: methods[0]?.v ?? "cash", a: "" }]);
-  const got = pays.reduce((s, p) => s + (Math.round(Number(p.a)) || 0), 0);
-  const diff = got - Math.round(expected);
+  const [fromFair, setFromFair] = useState(expenses.length > 0);
+  const [picked, setPicked] = useState<Set<number>>(new Set(expenses.map((e) => e.id)));
+  const brought = pays.reduce((s, p) => s + (Math.round(Number(p.a)) || 0), 0);
+  const addBack = fromFair ? expenses.filter((e) => picked.has(e.id)).reduce((s, e) => s + e.amount, 0) : 0;
+  const sale = brought + addBack;
+  const diff = sale - expected;
   const used = new Set(pays.map((p) => p.m));
+  const avg = (v: number) => (gross ? (100 * (gross - Math.min(v, gross))) / gross : 0);
   return (
-    <form action={act} className="card space-y-4" onSubmit={(e) => !confirm("মেলা বন্ধ করবেন? বাকি বই প্রধান গুদামে ফেরত যাবে, আর বিক্রির বিল তৈরি হবে। এটা আর ফেরানো যাবে না।") && e.preventDefault()}>
+    <form action={act} className="card space-y-4" onSubmit={(e) => !confirm(`মেলা বন্ধ করবেন? বিক্রি ধরা হবে ${tk(sale)}। বাকি বই প্রধান গুদামে ফেরত যাবে। এটা আর ফেরানো যাবে না।`) && e.preventDefault()}>
       <input type="hidden" name="fairId" value={fairId} />
       <input type="hidden" name="pays" value={JSON.stringify(pays.map((p) => ({ m: p.m, a: Math.round(Number(p.a)) || 0 })))} />
-      <h2 className="font-semibold">💰 মেলা থেকে হাতে কত টাকা এসেছে</h2>
+      <input type="hidden" name="addBack" value={JSON.stringify(fromFair ? [...picked] : [])} />
+      <h2 className="font-semibold">💰 মেলা থেকে হাতে কত টাকা আনলেন</h2>
       <div className="grid gap-3 md:grid-cols-3">
         <div>
           <label className="label">বন্ধের তারিখ</label>
@@ -25,26 +33,14 @@ export function CloseForm({ fairId, today, start, expected, methods, blocked }: 
       <div className="space-y-2">
         {pays.map((p, i) => (
           <div key={i} className="flex flex-wrap items-center gap-2">
-            <select
-              value={p.m}
-              onChange={(e) => setPays(pays.map((x, j) => (j === i ? { ...x, m: e.target.value } : x)))}
-              className="input w-56"
-              aria-label="কোথায় এসেছে"
-            >
+            <select value={p.m} onChange={(e) => setPays(pays.map((x, j) => (j === i ? { ...x, m: e.target.value } : x)))} className="input w-56" aria-label="কোথায় এসেছে">
               {methods.map((m) => (
                 <option key={m.v} value={m.v} disabled={m.v !== p.m && used.has(m.v)}>
                   {m.label}
                 </option>
               ))}
             </select>
-            <input
-              value={p.a}
-              onChange={(e) => setPays(pays.map((x, j) => (j === i ? { ...x, a: e.target.value.replace(/[^\d]/g, "") } : x)))}
-              inputMode="numeric"
-              placeholder="টাকা"
-              className="input w-40 text-right tabular-nums"
-              aria-label="টাকার অংক"
-            />
+            <input value={p.a} onChange={(e) => setPays(pays.map((x, j) => (j === i ? { ...x, a: e.target.value.replace(/[^\d]/g, "") } : x)))} inputMode="numeric" placeholder="টাকা" className="input w-40 text-right tabular-nums" aria-label="টাকার অংক" />
             {pays.length > 1 && (
               <button type="button" onClick={() => setPays(pays.filter((_, j) => j !== i))} className="text-sm text-red-700 hover:underline">
                 মুছুন
@@ -58,23 +54,68 @@ export function CloseForm({ fairId, today, start, expected, methods, blocked }: 
           </button>
         )}
       </div>
-      <div className="grid gap-2 rounded-lg bg-gray-50 p-3 text-sm md:grid-cols-3">
+
+      {expenses.length > 0 && (
+        <div className="rounded-lg border border-gray-200 p-3">
+          <label className="flex cursor-pointer items-start gap-2 text-sm">
+            <input type="checkbox" checked={fromFair} onChange={(e) => setFromFair(e.target.checked)} className="mt-0.5 h-4 w-4" />
+            <span>
+              <b>মেলার খরচগুলো মেলার বিক্রির টাকা থেকেই দেওয়া হয়েছে</b>
+              <span className="block text-gray-600">টিক থাকলে খরচগুলো হাতে আনা টাকার সাথে যোগ করে আসল বিক্রি ধরা হবে। খরচ খরচের খাতেই থাকবে, দুবার কাটবে না। যে খরচ দোকানের টাকা থেকে দেওয়া, তার টিক তুলে দিন।</span>
+            </span>
+          </label>
+          {fromFair && (
+            <ul className="mt-2 divide-y divide-gray-100 text-sm">
+              {expenses.map((e) => (
+                <li key={e.id}>
+                  <label className="flex cursor-pointer items-center gap-2 py-1.5">
+                    <input
+                      type="checkbox"
+                      checked={picked.has(e.id)}
+                      onChange={(x) => {
+                        const n = new Set(picked);
+                        if (x.target.checked) n.add(e.id);
+                        else n.delete(e.id);
+                        setPicked(n);
+                      }}
+                      className="h-4 w-4"
+                    />
+                    <span className="mr-auto">
+                      {e.label}
+                      {e.from && <span className="text-gray-500"> · {e.from} থেকে</span>}
+                    </span>
+                    <span className="tabular-nums">{tk(e.amount)}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      <div className="grid gap-2 rounded-lg bg-gray-50 p-3 text-sm md:grid-cols-4">
         <div>
-          আসার কথা <b className="block text-lg tabular-nums">{tk(expected)}</b>
+          হাতে আনা <b className="block text-lg tabular-nums">{tk(brought)}</b>
         </div>
         <div>
-          হাতে এসেছে <b className="block text-lg tabular-nums">{tk(got)}</b>
+          + মেলার টাকা থেকে খরচ <b className="block text-lg tabular-nums">{tk(addBack)}</b>
         </div>
-        <div className={diff < 0 ? "text-red-700" : diff > 0 ? "text-green-700" : "text-gray-700"}>
-          {diff < 0 ? "কম" : diff > 0 ? "বেশি" : "মিলেছে"}
-          <b className="block text-lg tabular-nums">{diff ? tk(Math.abs(diff)) : "✓"}</b>
+        <div>
+          = আসল বিক্রি <b className="block text-lg text-green-800 tabular-nums">{tk(sale)}</b>
+        </div>
+        <div>
+          প্রাইস লিস্টে আসার কথা <b className="block text-lg tabular-nums">{tk(expected)}</b>
+          <span className={diff < 0 ? "text-red-700" : diff > 0 ? "text-green-700" : "text-gray-600"}>{Math.abs(diff) < 1 ? "মিলেছে ✓" : `${diff < 0 ? "কম" : "বেশি"} ${tk(Math.abs(diff))}`}</span>
         </div>
       </div>
-      {diff < 0 && <p className="text-sm text-gray-700">কম টাকাটা বিলে "বাড়তি ছাড়" হিসেবে লেখা হবে, যাতে বিক্রির হিসাব হাতে আসা টাকার সাথে মেলে। কারণ জানা থাকলে নিচের নোটে লিখে রাখুন।</p>}
-      {diff > 0 && <p className="text-sm text-gray-700">বেশি টাকাটা বিলে "সার্ভিস চার্জ" হিসেবে আয়ে যোগ হবে।</p>}
+      {Math.abs(diff) >= 1 && (
+        <p className="text-sm text-gray-700">
+          পার্থক্যটা সব বইয়ের ছাড়ে দাম অনুপাতে ভাগ হবে। প্রাইস লিস্টে গড় ছাড় ছিল {pc(avg(expected))}, আসলে হবে {pc(avg(sale))}।{sale > gross && ` মুদ্রিত দামের চেয়েও বেশি ${tk(sale - gross)} আলাদা আয়ে যাবে।`}
+        </p>
+      )}
       <div>
         <label className="label">নোট (ঐচ্ছিক, বিক্রির বিলে যাবে)</label>
-        <input name="note" maxLength={300} className="input" placeholder="যেমন: ভাংতির জন্য ২৫ টাকা কম" />
+        <input name="note" maxLength={300} className="input" placeholder="যেমন: অনেক বই পাইকারি দামে গেছে" />
       </div>
       {blocked && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800">⚠ {blocked}</p>}
       {st?.error && (

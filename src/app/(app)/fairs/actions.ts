@@ -11,7 +11,7 @@ import { qtyStr } from "@/lib/amount";
 import { asBatch } from "@/lib/doc-actions";
 import { canUseWarehouse, isDate, nextIds, todayDhaka } from "@/lib/docs";
 import { expandStock, movementRows } from "@/lib/stock-expand";
-import { fairDiscLabel, fairLine, fairRows, fairsReady, getFair, promoReady, type FairRow } from "@/lib/fairs";
+import { fairDiscLabel, fairExpensePays, fairLine, fairRows, fairsReady, getFair, promoReady, spreadToTarget, type FairRow } from "@/lib/fairs";
 import { createSale } from "../sales/actions";
 import { TIER_KEYS } from "@/lib/tiers";
 
@@ -167,41 +167,73 @@ export async function closeFair(_prev: { error?: string } | undefined, fd: FormD
   // ৩) বাকি সব বিক্রি
   const after = await fairRows(f, user.id);
   const sold = after.filter((r) => r.stock > 0.0005);
-  const received = pays.reduce((s, p) => s + p.a, 0);
+  // হাতে আনা টাকা + মেলার টাকা থেকে দেওয়া খরচ = আসল বিক্রি (খরচ খরচের খাতেই থাকে, দুবার কাটে না)
+  let addIds: number[] = [];
+  try {
+    addIds = (JSON.parse(String(fd.get("addBack") ?? "[]")) as unknown[]).map(Number);
+  } catch {
+    addIds = [];
+  }
+  const add = await fairExpensePays(f.id, addIds);
+  const parts = new Map<string, number>();
+  for (const p of pays) parts.set(p.m, (parts.get(p.m) ?? 0) + p.a * 100);
+  for (const [m, a] of add) parts.set(m, (parts.get(m) ?? 0) + a);
+  const addTotal = [...add.values()].reduce((s, x) => s + x, 0);
+  const brought = pays.reduce((s, p) => s + p.a, 0) * 100;
+  const target = brought + addTotal;
   if (!sold.length) {
     await db.batch(
       asBatch([
-        db.execute(sql`update fairs set status = 'closed', closed_at = now(), closed_by = ${user.id}, expected = 0, received = ${received} where id = ${f.id}`),
+        db.execute(sql`update fairs set status = 'closed', closed_at = now(), closed_by = ${user.id}, expected = 0, received = ${target / 100} where id = ${f.id}`),
         db.execute(sql`update warehouses set active = false where id = ${f.warehouse_id}`),
       ]),
     );
     revalidatePath("/fairs");
     redirect(`/fairs/${f.id}?ok=closed`);
   }
-  let subtotal = 0;
-  const lines = sold.map((r) => {
-    const L = fairLine(r.price, fix(r.stock), r.pct);
-    subtotal += L.net;
-    return { itemId: r.item_id, qty: String(fix(r.stock)), price: r.price.toFixed(2), discount: (L.disc / 100).toFixed(2), barcode: r.barcode || null, remarks: null, priceTier: f.price_tier };
-  });
-  const recP = received * 100;
+  const base = sold.map((r) => ({ r, ...fairLine(r.price, fix(r.stock), r.pct) }));
+  const expected = base.reduce((s, b) => s + b.net, 0);
+  const gross = base.reduce((s, b) => s + b.gross, 0);
+  const sp = spreadToTarget(base, target);
+  const lines = base.map((b, i) => ({
+    itemId: b.r.item_id,
+    qty: String(fix(b.r.stock)),
+    price: b.r.price.toFixed(2),
+    discount: ((b.gross - sp.nets[i]) / 100).toFixed(2),
+    barcode: b.r.barcode || null,
+    remarks: null,
+    priceTier: f.price_tier,
+  }));
+  const tk = (p: number) => `৳${(p / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  const pct = (p: number) => (gross ? ((100 * (gross - p)) / gross).toFixed(1) : "0");
+  const split = [...parts].filter(([, a]) => a > 0).map(([m, a]) => ({ m, a: (a / 100).toFixed(2) }));
+  const userNote = String(fd.get("note") ?? "").trim().slice(0, 300);
   const payload = {
     docDate: date,
     warehouseId: f.warehouse_id,
     partyId: f.customer_id ?? null,
     lines,
-    discount: (Math.max(0, subtotal - recP) / 100).toFixed(2),
-    serviceCharge: (Math.max(0, recP - subtotal) / 100).toFixed(2),
-    paid: String(received),
-    paymentMethod: pays[0]?.m ?? "cash",
-    paySplit: pays.length > 1 ? pays.map((p) => ({ m: p.m, a: String(p.a) })) : null,
-    note: `বইমেলা "${f.name}"${f.place ? `, ${f.place}` : ""}: মেলা শেষে বাকি বই গুনে মোট বিক্রি (${fairDiscLabel(f)})${subtotal > recP ? `; হাতে কম এসেছে ৳${((subtotal - recP) / 100).toFixed(2)}, বাড়তি ছাড় হিসেবে` : recP > subtotal ? `; হাতে বেশি এসেছে ৳${((recP - subtotal) / 100).toFixed(2)}` : ""}${String(fd.get("note") ?? "").trim() ? `। নোট: ${String(fd.get("note")).trim().slice(0, 300)}` : ""}`,
+    discount: "0",
+    serviceCharge: (sp.extra / 100).toFixed(2),
+    paid: (target / 100).toFixed(2),
+    paymentMethod: split[0]?.m ?? "cash",
+    paySplit: split.length > 1 ? split : null,
+    note: [
+      `বইমেলা "${f.name}"${f.place ? `, ${f.place}` : ""}: মেলা শেষে বাকি বই গুনে মোট বিক্রি`,
+      `${fairDiscLabel(f)} অনুযায়ী আসার কথা ${tk(expected)} (গড় ছাড় ${pct(expected)}%), আসলে বিক্রি ${tk(target)} (গড় ছাড় ${pct(Math.min(target, gross))}%); পার্থক্য সব বইয়ের ছাড়ে ভাগ করা`,
+      addTotal ? `হাতে আনা ${tk(brought)} + মেলার টাকা থেকে খরচ ${tk(addTotal)}` : "",
+      sp.extra ? `মুদ্রিত দামের চেয়ে বেশি ${tk(sp.extra)} আলাদা আয়ে` : "",
+      userNote && `নোট: ${userNote}`,
+    ]
+      .filter(Boolean)
+      .join("। ")
+      .slice(0, 2000),
   };
   const sfd = new FormData();
   sfd.set("payload", JSON.stringify(payload));
   sfd.set("fairId", String(f.id));
-  sfd.set("fairExpected", (subtotal / 100).toFixed(2));
-  sfd.set("fairReceived", String(received));
+  sfd.set("fairExpected", (expected / 100).toFixed(2));
+  sfd.set("fairReceived", (target / 100).toFixed(2));
   revalidatePath("/fairs");
   revalidatePath(`/fairs/${f.id}`);
   // বিক্রি সেভ হলে createSale মেলাটাও বন্ধ করে মেলার পাতায় নিয়ে যায়

@@ -23,9 +23,10 @@ export default async function ClosePage({ params }: { params: Promise<{ id: stri
     .map((r) => {
       const ret = retDone ? 0 : r.ret, gift = giftDone ? 0 : r.gift, damage = dmgDone ? 0 : r.damage;
       const sold = r.stock - ret - gift - damage;
-      return { ...r, sold, value: fairLine(r.price, Math.max(0, sold), r.pct).net / 100 };
+      const L = fairLine(r.price, Math.max(0, sold), r.pct);
+      return { ...r, sold, value: L.net / 100, gross: L.gross / 100 };
     });
-  const T = calc.reduce((a, r) => ({ stock: a.stock + r.stock, ret: a.ret + r.ret, gift: a.gift + r.gift, damage: a.damage + r.damage, giftCost: a.giftCost + (r.gift + r.damage) * r.cost, sold: a.sold + Math.max(0, r.sold), value: a.value + r.value, cost: a.cost + Math.max(0, r.sold) * r.cost }), { stock: 0, ret: 0, gift: 0, damage: 0, giftCost: 0, sold: 0, value: 0, cost: 0 });
+  const T = calc.reduce((a, r) => ({ stock: a.stock + r.stock, ret: a.ret + r.ret, gift: a.gift + r.gift, damage: a.damage + r.damage, giftCost: a.giftCost + (r.gift + r.damage) * r.cost, sold: a.sold + Math.max(0, r.sold), value: a.value + r.value, gross: a.gross + r.gross, cost: a.cost + Math.max(0, r.sold) * r.cost }), { stock: 0, ret: 0, gift: 0, damage: 0, giftCost: 0, sold: 0, value: 0, gross: 0, cost: 0 });
   const over = calc.filter((r) => r.sold < -0.0005);
   const blocked = over.length ? `${over.length}টা বই মেলায় যত ছিল তার চেয়ে বেশি গোনা হয়েছে (যেমন "${over[0].name}")। আগে গোনা ঠিক করুন।` : !T.ret && !T.gift && !T.damage && !retDone ? "এখনো কোনো বই গোনা হয়নি। সব বই বিক্রি হয়ে গেলে তবেই গোনা ছাড়া বন্ধ করুন।" : "";
   const expTotal = exps.reduce((s, e) => s + e.amount, 0);
@@ -56,7 +57,7 @@ export default async function ClosePage({ params }: { params: Promise<{ id: stri
       <p className="text-sm text-gray-700">
         আনুমানিক {T.value - T.cost - expTotal - T.giftCost >= 0 ? "লাভ" : "ক্ষতি"}: আসার কথা {tk(T.value)} − বিক্রিত বইয়ের কেনা দাম {tk(T.cost)} − খরচ {tk(expTotal)} − সৌজন্য ও নষ্ট কপির কেনা দাম {tk(T.giftCost)} = <b>{tk(Math.abs(T.value - T.cost - expTotal - T.giftCost))}</b>
       </p>
-      <CloseForm fairId={f.id} today={todayDhaka()} start={f.start_date} expected={T.value} methods={methods.filter((m) => m.active).map((m) => ({ v: m.v, label: m.label }))} blocked={blocked} />
+      <CloseForm fairId={f.id} today={todayDhaka()} start={f.start_date} expected={T.value} gross={T.gross} expenses={exps.map((e) => ({ id: e.id, amount: e.amount, label: [e.head, e.note].filter(Boolean).join(" · ") || "খরচ", from: e.paid_from ?? "" }))} methods={methods.filter((m) => m.active).map((m) => ({ v: m.v, label: m.label }))} blocked={blocked} />
       <details className="card overflow-x-auto">
         <summary className="cursor-pointer font-semibold">প্রতিটা বইয়ের হিসাব ({n(calc.length)}টা বই)</summary>
         <table className="data-table mt-2">

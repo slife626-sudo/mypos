@@ -9,6 +9,7 @@ export const metadata = { title: "বইমেলা" };
 
 const n = (x: number) => (Math.round(x * 1000) / 1000).toLocaleString("bn-BD");
 const tk = (x: number) => `৳ ${Math.round(x).toLocaleString("bn-BD")}`;
+const pc = (x: number) => `${(Math.round(x * 10) / 10).toLocaleString("bn-BD")}%`;
 const day = (d: string | null) => (d ? new Date(d.slice(0, 10) + "T00:00:00").toLocaleDateString("bn-BD", { day: "numeric", month: "short", year: "numeric" }) : "");
 
 function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone: string }) {
@@ -37,6 +38,8 @@ export default async function FairPage({ params, searchParams }: { params: Promi
   const counted = rows.reduce((s, r) => s + r.ret + r.gift + r.damage, 0);
   const sold = rep.reduce((s, r) => s + r.sold, 0);
   const cogs = rep.reduce((s, r) => s + r.cost, 0);
+  const grossAll = rep.reduce((s, r) => s + r.gross, 0);
+  const amtAll = rep.reduce((s, r) => s + r.amt, 0);
   const giftCost = rep.reduce((s, r) => s + r.gift_cost, 0);
   const dmgCost = rep.reduce((s, r) => s + r.damage_cost, 0);
   const profit = (f.received ?? 0) - cogs - expTotal - giftCost - dmgCost;
@@ -101,9 +104,9 @@ export default async function FairPage({ params, searchParams }: { params: Promi
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <Stat tone="#059669" label="বিক্রি" value={`${n(sold)} কপি`} sub={`মোট পাঠানো ${n(sent)} কপি`} />
-            <Stat tone="#2563eb" label="হাতে এসেছে" value={tk(f.received ?? 0)} sub={f.expected !== null && Math.abs((f.received ?? 0) - f.expected) >= 1 ? `আসার কথা ছিল ${tk(f.expected)} (${(f.received ?? 0) < f.expected ? "কম" : "বেশি"} ${tk(Math.abs((f.received ?? 0) - f.expected))})` : "যা আসার কথা ঠিক তাই"} />
+            <Stat tone="#2563eb" label="বিক্রির টাকা" value={tk(f.received ?? 0)} sub={`গড় ছাড় ${pc(grossAll ? (100 * (grossAll - amtAll)) / grossAll : 0)}${f.expected !== null && grossAll ? ` (প্রাইস লিস্টে ছিল ${pc((100 * (grossAll - f.expected)) / grossAll)})` : ""}`} />
             <Stat tone="#e11d48" label="খরচ" value={tk(expTotal)} sub={`বিক্রিত বইয়ের কেনা দাম ${tk(cogs)}${giftCost ? `, সৌজন্য ${tk(giftCost)}` : ""}${dmgCost ? `, নষ্ট ${tk(dmgCost)}` : ""}`} />
-            <Stat tone={profit >= 0 ? "#059669" : "#dc2626"} label={profit >= 0 ? "নিট লাভ" : "নিট ক্ষতি"} value={tk(Math.abs(profit))} sub="হাতে আসা − বইয়ের কেনা দাম − খরচ − সৌজন্য ও নষ্ট কপি" />
+            <Stat tone={profit >= 0 ? "#059669" : "#dc2626"} label={profit >= 0 ? "নিট লাভ" : "নিট ক্ষতি"} value={tk(Math.abs(profit))} sub="বিক্রি − বইয়ের কেনা দাম − খরচ − সৌজন্য ও নষ্ট কপি" />
           </div>
           <div className="flex flex-wrap gap-3 text-sm">
             {f.sale_id && (
