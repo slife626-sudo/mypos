@@ -170,7 +170,7 @@ export const MENU: MenuGroup[] = [
     items: [
       { href: "/reports/ledger", perm: "reports.view", label: { en: "Ledger", bn: "লেজার" } },
       { href: "/challans", perm: "sales.view", label: { en: "Challans", bn: "চালান (ইনভয়েস · ডেলিভারি চালান · ৮০ মিমি)" } },
-      { href: "/collect", perm: "reports.view", label: { en: "Receivables, Advances & Loans", bn: "দেনা-পাওনা ও আদায় (বাকি, অগ্রিম, ঋণ)" } },
+      { href: "/collect", perm: "reports.view", label: { en: "Collection", bn: "দেনা-পাওনা ও আদায় (বাকি, অগ্রিম, ঋণ)" } },
       { href: "/reports/dues", perm: "reports.view", label: { en: "Dues (receivable / payable)", bn: "বাকি / দেনার তালিকা" } },
       { href: "/reports/cash-flow", perm: "reports.view", label: { en: "Cash Flow Statement", bn: "ক্যাশ ফ্লো স্টেটমেন্ট" } },
       { href: "/reports/sales", perm: "reports.view", label: { en: "Sales report", bn: "বিক্রয় রিপোর্ট" } },
