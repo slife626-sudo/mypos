@@ -94,7 +94,7 @@ export function Inbox({ uid, first, warehouses, canDraft }: { uid: number; first
   return (
     <div>
       {(err || asleep) && <p className="mb-2 rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-950">{err || "অনেকক্ষণ কিছু করা হয়নি, তাই নতুন মেসেজ খোঁজা থেমে আছে। পাতায় একবার চাপুন।"}</p>}
-      <div className="grid overflow-hidden rounded-xl border border-gray-200 bg-white lg:h-[calc(100vh-130px)] lg:min-h-[560px] lg:grid-cols-[270px_minmax(0,1fr)_310px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-xl border border-gray-200 bg-white lg:h-[calc(100vh-130px)] lg:min-h-[560px] lg:grid-cols-[270px_minmax(0,1fr)_310px]">
         <aside className={`flex min-h-0 flex-col border-gray-200 lg:border-r ${id ? "hidden lg:flex" : ""}`}>
           <div className="space-y-2 border-b border-gray-200 p-3">
             <input value={q} onChange={(e) => setQ(e.target.value)} className="input" placeholder="নাম, মোবাইল বা মেসেজ খুঁজুন" aria-label="চ্যাট খুঁজুন" />
