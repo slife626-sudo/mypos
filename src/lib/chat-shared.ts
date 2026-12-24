@@ -1,0 +1,18 @@
+/** চ্যাট ইনবক্স: ব্রাউজার ও সার্ভার দুই জায়গার সাধারণ জিনিস */
+export const WINDOW_MS = 24 * 3600 * 1000;
+export const MAX_TEXT = 2000;
+export type Filter = "wait" | "mine" | "all" | "done";
+export type Att = { t: string; u: string | null; n?: string };
+export type ChatRow = { id: number; channel: string; name: string | null; customer_id: number | null; customer: string | null; assigned_to: number | null; assignee: string | null; status: "open" | "done"; unread: number; last_text: string | null; last_dir: string | null; last_at: string | null; last_in_at: string | null };
+export type Msg = { id: number; dir: "in" | "out" | "note"; body: string | null; atts: Att[]; status: "sending" | "sent" | "failed" | "check"; error: string | null; by: string | null; at: string };
+export type Panel = {
+  customer: { id: number; name: string; phone: string | null; address: string | null; tier: string | null; balance: number } | null;
+  sales: { id: number; no: string; date: string; total: number; parcel: string | null }[];
+  drafts: { id: number; total: number; items: number }[];
+  /** চ্যাটে লেখা মোবাইল নম্বর দেখে মেলানো কাস্টমার */
+  guess: { id: number; name: string; phone: string } | null;
+  phone: string | null;
+};
+export type Feed = { same: true } | { v: string; list: ChatRow[]; waiting: number; mine: number; chat: ChatRow | null; msgs: Msg[]; panel: Panel | null };
+export const chatName = (c: Pick<ChatRow, "id" | "name" | "customer">) => c.customer || c.name || `কাস্টমার #${c.id}`;
+export const ATT_BN: Record<string, string> = { image: "ছবি", audio: "ভয়েস", video: "ভিডিও", file: "ফাইল", sticker: "স্টিকার" };

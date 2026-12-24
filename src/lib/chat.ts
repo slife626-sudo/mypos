@@ -1,0 +1,150 @@
+import { sql } from "drizzle-orm";
+import { db } from "@/db";
+import { docNo } from "./docs";
+import { bdPhone, statusBn } from "./courier-shared";
+import { courierReady } from "./courier";
+import { profileName } from "./messenger";
+import { ATT_BN, type Att, type ChatRow, type Feed, type Filter, type Msg, type Panel } from "./chat-shared";
+
+let ready = false;
+/** sql/messenger.sql চালানো হয়েছে কি না */
+export async function chatReady(): Promise<boolean> {
+  if (ready) return true;
+  const r = await db.execute(sql`select to_regclass('public.chat_messages') is not null as ok`);
+  return (ready = Boolean((r.rows[0] as { ok: boolean }).ok));
+}
+
+/* ---------- Meta থেকে আসা ---------- */
+
+type Ev = {
+  sender?: { id?: string }; recipient?: { id?: string }; timestamp?: number;
+  message?: { mid?: string; text?: string; is_echo?: boolean; is_deleted?: boolean; attachments?: { type?: string; payload?: { url?: string; title?: string; sticker_id?: number } | null; title?: string; url?: string }[] };
+  postback?: { mid?: string; title?: string };
+};
+
+function attsOf(m: Ev["message"]): Att[] {
+  return (m?.attachments ?? []).slice(0, 20).map((a) => {
+    const u = a.payload?.url ?? a.url;
+    return { t: a.payload?.sticker_id ? "sticker" : String(a.type ?? "file").slice(0, 20), u: typeof u === "string" && /^https:\/\//i.test(u) ? u.slice(0, 3000) : null, n: String(a.payload?.title ?? a.title ?? "").slice(0, 200) || undefined };
+  });
+}
+const clean = (s: unknown) => String(s ?? "").replace(/\u0000/g, "").slice(0, 8000);
+
+/** একটা ঘটনা জমা। নাম আনতে হবে এমন নতুন চ্যাট হলে তার তথ্য ফেরত দেয় */
+async function ingest(ev: Ev): Promise<{ id: number; psid: string } | null> {
+  const m = ev.message;
+  const echo = Boolean(m?.is_echo);
+  const psid = echo ? ev.recipient?.id : ev.sender?.id;
+  const page = echo ? ev.sender?.id : ev.recipient?.id;
+  if (!psid || !page || !/^\d{1,40}$/.test(psid) || !/^\d{1,40}$/.test(page)) return null;
+  if (!m && !ev.postback) return null; // পড়া হয়েছে / পৌঁছেছে / রিঅ্যাকশন: রাখি না
+  if (m?.is_deleted) return null;
+  const mid = m?.mid ?? ev.postback?.mid ?? (ev.postback ? `pb:${psid}:${ev.timestamp ?? 0}` : null);
+  if (!mid) return null;
+  const body = clean(m ? m.text : ev.postback?.title);
+  const atts = attsOf(m);
+  if (!body && !atts.length) return null;
+  const t = Number(ev.timestamp);
+  // ভবিষ্যতের বা আজগুবি সময় এলে এখনকার সময় ধরি
+  const at = new Date(t > 1.4e12 && t <= Date.now() + 60_000 ? t : Date.now()).toISOString();
+  const dir = echo ? "out" : "in";
+  const brief = (body || atts.map((a) => `[${ATT_BN[a.t] ?? "লিংক"}]`).join(" ")).replace(/\s+/g, " ").slice(0, 200);
+  const c = await db.execute(sql`insert into chats (channel, page_id, ext_id) values ('messenger', ${page}, ${psid})
+    on conflict (channel, page_id, ext_id) do update set page_id = excluded.page_id returning id, name`);
+  const chat = c.rows[0] as { id: number; name: string | null };
+  // মেসেজ আর চ্যাটের সারাংশ একসাথেই: Meta একই মেসেজ আবার পাঠালে কিছুই বদলায় না
+  await db.execute(sql`
+    with n as (insert into chat_messages (chat_id, ext_id, dir, body, atts, at) values (${chat.id}, ${mid.slice(0, 400)}, ${dir}, ${body || null}, ${JSON.stringify(atts)}::jsonb, ${at}::timestamptz)
+      on conflict (ext_id) do nothing returning at)
+    update chats c set
+      last_text = case when c.last_at is null or n.at >= c.last_at then ${brief}::text else c.last_text end,
+      last_dir = case when c.last_at is null or n.at >= c.last_at then ${dir}::text else c.last_dir end,
+      last_at = greatest(c.last_at, n.at),
+      last_in_at = ${echo ? sql`c.last_in_at` : sql`greatest(c.last_in_at, n.at)`},
+      unread = ${echo ? sql`case when c.last_at is null or n.at >= c.last_at then 0 else c.unread end` : sql`c.unread + 1`},
+      status = ${echo ? sql`c.status` : sql`'open'`}, updated_at = clock_timestamp()
+    from n where c.id = ${chat.id}`);
+  return chat.name || echo ? null : { id: Number(chat.id), psid };
+}
+
+export async function ingestAll(body: unknown): Promise<{ id: number; psid: string }[]> {
+  const b = body as { object?: string; entry?: { messaging?: Ev[] }[] } | null;
+  if (b?.object !== "page" || !Array.isArray(b.entry)) return [];
+  const need = new Map<number, { id: number; psid: string }>();
+  for (const e of b.entry) for (const ev of e?.messaging ?? []) {
+    const x = await ingest(ev);
+    if (x) need.set(x.id, x);
+  }
+  return [...need.values()];
+}
+
+export async function fillNames(xs: { id: number; psid: string }[]) {
+  for (const x of xs) {
+    const name = await profileName(x.psid);
+    if (name) await db.execute(sql`update chats set name = ${name}, updated_at = clock_timestamp() where id = ${x.id} and name is null`);
+  }
+}
+
+/* ---------- ইনবক্সে দেখানো ---------- */
+
+const COLS = sql`c.id, c.channel, c.name, c.customer_id, k.name as customer, c.assigned_to, coalesce(nullif(u.full_name, ''), u.username) as assignee, c.status, c.unread, c.last_text, c.last_dir, c.last_at, c.last_in_at`;
+const JOIN = sql`from chats c left join customers k on k.id = c.customer_id left join users u on u.id = c.assigned_to`;
+const WAIT = sql`c.status = 'open' and c.last_dir = 'in'`;
+const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
+const row = (x: Record<string, unknown>) => ({ ...x, id: Number(x.id), last_at: iso(x.last_at), last_in_at: iso(x.last_in_at) }) as ChatRow;
+
+export async function feed(uid: number, o: { f: Filter; q: string; id: number; v: string }): Promise<Feed> {
+  // আগে শুধু "কিছু বদলেছে কি না": না বদলালে আর কিছু পড়তে হয় না
+  const s = (await db.execute(sql`select coalesce(max(updated_at)::text, '') as v, count(*)::int as n from chats`)).rows[0] as { v: string; n: number };
+  const v = `${s.v}/${s.n}`;
+  if (o.v && o.v === v) return { same: true };
+  const like = `%${o.q.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
+  const digits = o.q.replace(/[০-৯]/g, (c) => String(c.charCodeAt(0) - 2534)).replace(/\D/g, "");
+  const where = o.q
+    ? sql`(c.name ilike ${like} or k.name ilike ${like} ${digits.length >= 4 ? sql`or regexp_replace(coalesce(k.phone, ''), '\\D', '', 'g') like ${`%${digits}%`}` : sql``}
+        or exists (select 1 from chat_messages m where m.chat_id = c.id and m.body ilike ${like}))`
+    : o.f === "wait" ? WAIT : o.f === "mine" ? sql`c.status = 'open' and c.assigned_to = ${uid}` : o.f === "done" ? sql`c.status = 'done'` : sql`true`;
+  const [list, cnt, chat, msgs] = await Promise.all([
+    db.execute(sql`select ${COLS} ${JOIN} where ${where} order by c.last_at desc nulls last limit 80`),
+    db.execute(sql`select count(*) filter (where ${WAIT})::int as w, count(*) filter (where c.status = 'open' and c.assigned_to = ${uid})::int as m from chats c`),
+    o.id ? db.execute(sql`select ${COLS} ${JOIN} where c.id = ${o.id}`) : null,
+    o.id
+      ? db.execute(sql`select * from (select m.id, m.dir, m.body, m.atts, m.status, m.error, coalesce(nullif(u.full_name, ''), u.username) as by, m.at from chat_messages m left join users u on u.id = m.sent_by
+          where m.chat_id = ${o.id} order by m.at desc, m.id desc limit 150) x order by at, id`)
+      : null,
+  ]);
+  const c = chat?.rows[0] ? row(chat.rows[0] as Record<string, unknown>) : null;
+  const ms = ((msgs?.rows ?? []) as Record<string, unknown>[]).map((x) => ({ ...x, id: Number(x.id), at: iso(x.at) })) as Msg[];
+  const n = cnt.rows[0] as { w: number; m: number };
+  return { v, list: (list.rows as Record<string, unknown>[]).map(row), waiting: n.w, mine: n.m, chat: c, msgs: ms, panel: c ? await panelOf(c, ms) : null };
+}
+
+async function panelOf(c: ChatRow, msgs: Msg[]): Promise<Panel> {
+  // চ্যাটে লেখা শেষ মোবাইল নম্বর
+  let phone: string | null = null;
+  for (let i = msgs.length - 1; i >= 0 && !phone; i--) {
+    if (msgs[i].dir !== "in") continue;
+    const t = (msgs[i].body ?? "").replace(/[০-৯]/g, (x) => String(x.charCodeAt(0) - 2534));
+    for (const m of t.matchAll(/(?<!\d)(?:\+?88)?[ -]?0\s?1(?:[ -]?\d){9}(?!\d)/g)) phone = bdPhone(m[0]) ?? phone;
+  }
+  if (!c.customer_id) {
+    const g = phone ? await db.execute(sql`select id, name, phone from customers where right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 11) = ${phone} order by id limit 1`) : null;
+    return { customer: null, sales: [], drafts: [], guess: (g?.rows[0] as Panel["guess"]) ?? null, phone };
+  }
+  const parcels = await courierReady();
+  const [k, s, d] = await Promise.all([
+    db.execute(sql`select k.id, k.name, k.phone, k.address, k.price_tier as tier,
+      (select coalesce(sum(l.debit - l.credit), 0)::float from journal_lines l where l.party_type = 'customer' and l.party_id = k.id) as balance from customers k where k.id = ${c.customer_id}`),
+    db.execute(sql`select s.id, s.legacy_no, s.doc_date::text as date, s.total::float as total,
+      ${parcels ? sql`(select p.status from courier_parcels p where p.sale_id = s.id order by p.id desc limit 1)` : sql`null::text`} as parcel
+      from sales s where s.customer_id = ${c.customer_id} and s.status = 'posted' order by s.doc_date desc, s.id desc limit 4`),
+    db.execute(sql`select id, total::float as total, item_count as items from sale_drafts where customer_id = ${c.customer_id} order by id desc limit 4`),
+  ]);
+  return {
+    customer: (k.rows[0] as Panel["customer"]) ?? null,
+    sales: (s.rows as { id: number; legacy_no: string | null; date: string; total: number; parcel: string | null }[]).map((x) => ({ id: x.id, no: docNo("S", x.id, x.legacy_no), date: x.date, total: x.total, parcel: x.parcel ? statusBn(x.parcel) : null })),
+    drafts: d.rows as Panel["drafts"],
+    guess: null,
+    phone,
+  };
+}

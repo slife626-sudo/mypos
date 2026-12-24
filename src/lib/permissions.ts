@@ -22,6 +22,7 @@ const SPECIAL: FunctionDef[] = [
   { code: "sales.create", module: "sale", name: { en: "Sales — add", bn: "বিক্রয় — নতুন যোগ" } },
   { code: "sales.modify", module: "sale", name: { en: "Sales — modify / void", bn: "বিক্রয় — পরিবর্তন / বাতিল" } },
   { code: "sales.return", module: "sale", name: { en: "Sale returns", bn: "বিক্রয় ফেরত" } },
+  { code: "chat.use", module: "sale", name: { en: "Chat inbox", bn: "চ্যাট ইনবক্স" } },
   // ধাপ ৩
   { code: "vouchers.view", module: "accounting", name: { en: "Receipts, payments, expenses — view", bn: "আদায়, পরিশোধ, খরচ — দেখা" } },
   { code: "vouchers.create", module: "accounting", name: { en: "Receipts, payments, expenses — add", bn: "আদায়, পরিশোধ, খরচ — নতুন যোগ" } },
@@ -159,6 +160,7 @@ export const MENU: MenuGroup[] = [
       { href: "/sales", perm: "sales.view", label: { en: "Search Sale", bn: "বিক্রয় তালিকা" } },
       { href: "/sales/new", perm: "sales.create", label: { en: "Add Sale", bn: "নতুন বিক্রয়" } },
       { href: "/sales/drafts", perm: "sales.create", label: { en: "Orders & Drafts", bn: "অর্ডার ও ড্রাফট" } },
+      { href: "/chat", perm: "chat.use", label: { en: "Chat Inbox (Messenger)", bn: "চ্যাট ইনবক্স (Messenger)" } },
       { href: "/courier", perm: "sales.view", label: { en: "Courier (Steadfast)", bn: "কুরিয়ার (Steadfast)" } },
       { href: "/sales/returns", perm: "sales.view", label: { en: "Sale Returns", bn: "বিক্রয় ফেরত তালিকা" } },
       { href: "/sales/returns/customer", perm: "sales.return", label: { en: "Customer Return (multi-invoice)", bn: "কাস্টমার ধরে ফেরত" } },

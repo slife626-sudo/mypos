@@ -44,6 +44,8 @@ export async function middleware(req: NextRequest) {
   if (path === "/api/backup/drive") return NextResponse.next();
   // Steadfast নিজের টোকেন নিয়ে আসে (api/steadfast/webhook)
   if (path === "/api/steadfast/webhook") return NextResponse.next();
+  // Meta সই করে পাঠায়, সই মিলিয়ে নেওয়া হয় (api/messenger/webhook)
+  if (path === "/api/messenger/webhook") return NextResponse.next();
 
   const session = await verifySession(req.cookies.get(SESSION_COOKIE)?.value);
   if (!session) {

@@ -1,0 +1,148 @@
+"use server";
+
+import { sql } from "drizzle-orm";
+import { db } from "@/db";
+import { requirePerm } from "@/lib/auth";
+import { likeEscape } from "@/lib/crud";
+import { asBatch } from "@/lib/doc-actions";
+import { MAX_TEXT, WINDOW_MS } from "@/lib/chat-shared";
+import { sendText } from "@/lib/messenger";
+import { EMPTY_SHIP } from "@/lib/shipping";
+import { TIERS, TIER_KEYS } from "@/lib/tiers";
+import { saveSaleDraft } from "../sales/actions";
+
+type R = { ok: true } | { ok: false; error: string };
+type Chat = { id: number; channel: string; page_id: string; ext_id: string; name: string | null; customer_id: number | null; last_in_at: string | null };
+
+async function load(id: number) {
+  const user = await requirePerm("chat.use");
+  const c = Number.isInteger(id) && id > 0 ? ((await db.execute(sql`select id, channel, page_id, ext_id, name, customer_id, last_in_at from chats where id = ${id}`)).rows[0] as Chat | undefined) : undefined;
+  return { user, c };
+}
+const none = { ok: false as const, error: "চ্যাটটা পাওয়া যায়নি" };
+
+/** উত্তর পাঠানো। ব্যর্থ হলে নিজে থেকে আবার চেষ্টা হয় না */
+export async function sendChat(id: number, raw: string): Promise<R> {
+  const { user, c } = await load(id);
+  if (!c) return none;
+  const text = String(raw ?? "").trim();
+  if (!text) return { ok: false, error: "কিছু লিখুন" };
+  if (text.length > MAX_TEXT) return { ok: false, error: `একবারে ${MAX_TEXT} অক্ষরের বেশি পাঠানো যায় না` };
+  if (c.channel !== "messenger") return { ok: false, error: "এই মাধ্যমে পাঠানো এখনো চালু হয়নি" };
+  if (!c.last_in_at || Date.now() - new Date(c.last_in_at).getTime() > WINDOW_MS) return { ok: false, error: "কাস্টমারের শেষ মেসেজের পর ২৪ ঘণ্টা পার হয়েছে। তিনি আবার লিখলে উত্তর দেওয়া যাবে।" };
+  const m = (await db.execute(sql`insert into chat_messages (chat_id, dir, body, status, sent_by) values (${id}, 'out', ${text}, 'sending', ${user.id}) returning id`)).rows[0] as { id: number };
+  const r = await sendText(c.page_id, c.ext_id, text);
+  if (!r.ok) {
+    const error = r.unsure ? `${r.error}। গেছে কি না নিশ্চিত নয়, Facebook-এ দেখে তারপর আবার পাঠান।` : r.error;
+    await db.batch(asBatch([
+      db.execute(sql`update chat_messages set status = ${r.unsure ? "check" : "failed"}, error = ${error} where id = ${m.id}`),
+      db.execute(sql`update chats set updated_at = clock_timestamp() where id = ${id}`),
+    ]));
+    return { ok: false, error };
+  }
+  const brief = text.replace(/\s+/g, " ").slice(0, 200);
+  await db.batch(asBatch([
+    // Facebook-এর নিজের কপি (echo) আগে এসে গেলে সেটা সরিয়ে আমাদেরটা রাখি, যাতে কে পাঠিয়েছে থাকে
+    db.execute(sql`delete from chat_messages where ext_id = ${r.mid} and id <> ${m.id}`),
+    db.execute(sql`update chat_messages set status = 'sent', ext_id = ${r.mid} where id = ${m.id}`),
+    db.execute(sql`update chats set last_text = ${brief}, last_dir = 'out', last_at = greatest(last_at, now()), unread = 0, assigned_to = coalesce(assigned_to, ${user.id}), updated_at = clock_timestamp() where id = ${id}`),
+  ]));
+  return { ok: true };
+}
+
+/** চ্যাট খোলা হয়েছে: না-পড়ার সংখ্যা শূন্য */
+export async function seenChat(id: number) {
+  await requirePerm("chat.use");
+  await db.execute(sql`update chats set unread = 0, updated_at = clock_timestamp() where id = ${Number(id) || 0} and unread > 0`);
+}
+
+export async function noteChat(id: number, raw: string): Promise<R> {
+  const { user, c } = await load(id);
+  const text = String(raw ?? "").trim().slice(0, 2000);
+  if (!c) return none;
+  if (!text) return { ok: false, error: "কিছু লিখুন" };
+  await addNote(id, text, user.id);
+  return { ok: true };
+}
+const addNote = (id: number, text: string, uid: number) =>
+  db.batch(asBatch([
+    db.execute(sql`insert into chat_messages (chat_id, dir, body, sent_by) values (${id}, 'note', ${text}, ${uid})`),
+    db.execute(sql`update chats set updated_at = clock_timestamp() where id = ${id}`),
+  ]));
+
+export async function setChat(id: number, o: { mine?: boolean; done?: boolean; customerId?: number | null }): Promise<R> {
+  const { user, c } = await load(id);
+  if (!c) return none;
+  const set = [sql`updated_at = clock_timestamp()`];
+  if (typeof o.mine === "boolean") set.push(sql`assigned_to = ${o.mine ? user.id : null}`);
+  if (typeof o.done === "boolean") set.push(o.done ? sql`status = 'done', unread = 0` : sql`status = 'open'`);
+  if (o.customerId !== undefined) {
+    const k = Number(o.customerId) || null;
+    if (k && !(await db.execute(sql`select 1 from customers where id = ${k}`)).rows.length) return { ok: false, error: "কাস্টমার পাওয়া যায়নি" };
+    set.push(sql`customer_id = ${k}`);
+  }
+  await db.execute(sql`update chats set ${sql.join(set, sql`, `)} where id = ${id}`);
+  return { ok: true };
+}
+
+export async function findCustomers(q: string): Promise<{ id: number; name: string; phone: string | null; address: string | null }[]> {
+  await requirePerm("chat.use");
+  const t = String(q ?? "").trim().slice(0, 80);
+  if (!t) return [];
+  const digits = t.replace(/[০-৯]/g, (c) => String(c.charCodeAt(0) - 2534)).replace(/\D/g, "").replace(/^88(?=01)/, "");
+  const r = await db.execute(sql`select id, name, phone, left(address, 60) as address from customers
+    where name ilike ${`%${likeEscape(t)}%`} ${digits.length >= 4 ? sql`or regexp_replace(coalesce(phone, ''), '\\D', '', 'g') like ${`%${digits}%`}` : sql``}
+    order by (lower(name) = lower(${t})) desc, name limit 12`);
+  return r.rows as { id: number; name: string; phone: string | null; address: string | null }[];
+}
+
+/** চ্যাট থেকে অর্ডারের ড্রাফট। দাম ও ছাড় সার্ভারে, কাস্টমারের দামের ক্যাটাগরি ধরে */
+export async function chatDraft(id: number, o: { lines: { itemId: number; barcode: string | null; qty: number }[]; name: string; phone: string; address: string }): Promise<{ ok: true; draftId: number; reply: string } | { ok: false; error: string }> {
+  await requirePerm("sales.create");
+  const { user, c } = await load(id);
+  if (!c) return none;
+  const ls = (Array.isArray(o.lines) ? o.lines : []).slice(0, 200).map((l) => ({ itemId: Number(l.itemId), barcode: l.barcode ? String(l.barcode).slice(0, 64) : null, qty: Math.floor(Number(l.qty)) }));
+  if (!ls.length) return { ok: false, error: "অন্তত একটা বই যোগ করুন" };
+  if (ls.some((l) => !Number.isInteger(l.itemId) || l.itemId <= 0 || !(l.qty > 0) || l.qty > 100000)) return { ok: false, error: "বইয়ের সংখ্যা ঠিক নেই" };
+  const ids = [...new Set(ls.map((l) => l.itemId))];
+  const [ir, vr, kr] = await Promise.all([
+    db.execute(sql`select i.id, i.sku, i.barcode, i.name, coalesce(nullif(i.name_bn, ''), i.name) as bn, i.unit, i.sale_price::float as price, i.price_tiers as tiers from items i where i.active and i.id in (${sql.join(ids.map((x) => sql`${x}`), sql`, `)})`),
+    db.execute(sql`select item_id, barcode, price::float as price, tiers from item_variants where status <> 'CLOSED' and item_id in (${sql.join(ids.map((x) => sql`${x}`), sql`, `)})`),
+    c.customer_id ? db.execute(sql`select price_tier from customers where id = ${c.customer_id}`) : null,
+  ]);
+  type It = { id: number; sku: string; barcode: string | null; name: string; bn: string; unit: string | null; price: number; tiers: Record<string, number> | null };
+  const items = new Map((ir.rows as It[]).map((x) => [Number(x.id), x]));
+  const vars = vr.rows as { item_id: number; barcode: string; price: number | null; tiers: Record<string, number> | null }[];
+  const tier = String((kr?.rows[0] as { price_tier: string | null } | undefined)?.price_tier ?? "");
+  const key = TIER_KEYS.includes(tier) ? tier : "";
+  let total = 0;
+  const lines = [];
+  for (const l of ls) {
+    const it = items.get(l.itemId);
+    if (!it) return { ok: false, error: "তালিকার একটা বই এখন আর নেই, বাদ দিয়ে আবার চেষ্টা করুন" };
+    const v = l.barcode ? vars.find((x) => Number(x.item_id) === l.itemId && x.barcode === l.barcode) : undefined;
+    const price = Number(v?.price) || Number(it.price) || 0;
+    const tiers = v?.tiers && Object.keys(v.tiers).length ? v.tiers : it.tiers;
+    const pct = key ? Number(tiers?.[key] ?? TIERS.find((x) => x.key === key)?.def ?? 0) : 0;
+    const disc = Math.round(l.qty * price * pct) / 100;
+    total += l.qty * price - disc;
+    lines.push({ itemId: l.itemId, sku: it.sku, name: it.name, unit: it.unit || "pcs", qty: String(l.qty), price: String(price), discount: disc.toFixed(2).replace(/\.00$/, ""), stock: null, base: price, tiers: tiers ?? null, tier: key, discAuto: Boolean(key), barcode: l.barcode, mrp: price, bn: it.bn });
+  }
+  // ভাংতি পয়সা কমিয়ে পূর্ণ টাকা (বিক্রির পাতার নিয়মে)
+  total = Math.floor(Math.round(total * 100) / 100);
+  const name = String(o.name ?? "").trim().slice(0, 100), phone = String(o.phone ?? "").trim().slice(0, 30), address = String(o.address ?? "").trim().slice(0, 400);
+  const r = await saveSaleDraft({
+    draftId: null,
+    data: {
+      partyId: c.customer_id, priceTier: key, discount: "0", serviceCharge: "0", paid: "0", paymentMethod: "cash", source: "messenger", total,
+      note: `💬 Messenger চ্যাট #${id}${c.name ? ` (${c.name})` : ""}`,
+      contact: [name, phone, address].filter(Boolean).join(", ").slice(0, 200),
+      ship: { ...EMPTY_SHIP, on: Boolean(address), courier: Boolean(address), name: address ? name : "", phone: address ? phone : "", address },
+      lines: lines.map(({ bn: _bn, ...l }) => l),
+    },
+  });
+  if (!r.ok) return r;
+  await addNote(id, `অর্ডারের ড্রাফট D-${r.id} তৈরি: ${lines.length}টা বই, ৳${total.toLocaleString("en-IN")}`, user.id);
+  const reply = ["আপনার অর্ডার:", ...lines.map((l) => `• ${l.bn}: ${l.qty} কপি`), `মোট ৳${total.toLocaleString("en-IN")} (ডেলিভারি খরচ ছাড়া)`, ...(address ? [`ঠিকানা: ${[name, phone, address].filter(Boolean).join(", ")}`] : ["আপনার নাম, মোবাইল নম্বর ও পুরো ঠিকানা দিন।"]), "সব ঠিক আছে কি না জানাবেন।"].join("\n");
+  return { ok: true, draftId: r.id, reply: reply.slice(0, MAX_TEXT) };
+}
