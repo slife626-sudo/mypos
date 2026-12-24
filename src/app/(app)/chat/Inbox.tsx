@@ -94,7 +94,7 @@ export function Inbox({ uid, first, warehouses, canDraft }: { uid: number; first
   return (
     <div>
       {(err || asleep) && <p className="mb-2 rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-950">{err || "অনেকক্ষণ কিছু করা হয়নি, তাই নতুন মেসেজ খোঁজা থেমে আছে। পাতায় একবার চাপুন।"}</p>}
-      <div className="grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-xl border border-gray-200 bg-white lg:h-[calc(100vh-130px)] lg:min-h-[560px] lg:grid-cols-[270px_minmax(0,1fr)_310px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-xl border border-gray-200 bg-white lg:h-[calc(100vh-170px)] lg:min-h-[560px] lg:grid-cols-[270px_minmax(0,1fr)_310px]">
         <aside className={`flex min-h-0 flex-col border-gray-200 lg:border-r ${id ? "hidden lg:flex" : ""}`}>
           <div className="space-y-2 border-b border-gray-200 p-3">
             <input value={q} onChange={(e) => setQ(e.target.value)} className="input" placeholder="নাম, মোবাইল বা মেসেজ খুঁজুন" aria-label="চ্যাট খুঁজুন" />
@@ -120,7 +120,7 @@ export function Inbox({ uid, first, warehouses, canDraft }: { uid: number; first
                     <span className="truncate">{c.last_dir === "out" && "আপনারা: "}{c.last_text}</span>
                     {c.unread > 0 && <span className="shrink-0 rounded-full bg-red-600 px-1.5 text-xs font-semibold text-white">{bn(c.unread)}</span>}
                   </span>
-                  {c.assignee && <span className="text-xs text-gray-500">দেখছেন {c.assignee}</span>}
+                  {(c.page || c.assignee) && <span className="block truncate text-xs text-gray-500">{[c.page, c.assignee && `দেখছেন ${c.assignee}`].filter(Boolean).join(", ")}</span>}
                 </button>
               </li>
             ))}
@@ -180,7 +180,7 @@ function Thread({ uid, chat, msgs, panel, warehouses, canDraft, back, reload }: 
           <button type="button" onClick={back} className="btn-outline min-h-10 lg:hidden" aria-label="চ্যাটের তালিকায় ফিরুন">←</button>
           <div className="mr-auto min-w-0">
             <h1 className="truncate text-lg font-bold">{chatName(chat)}</h1>
-            <p className={`text-xs ${closed ? "text-red-700" : "text-gray-600"}`}>Messenger{closed ? ", উত্তর দেওয়ার ২৪ ঘণ্টা পার" : `, উত্তর দেওয়ার সময় আর ${left > 3600_000 ? `${bn(Math.floor(left / 3600_000))} ঘণ্টা` : `${bn(Math.max(1, Math.floor(left / 60_000)))} মিনিট`}`}</p>
+            <p className={`text-xs ${closed ? "text-red-700" : "text-gray-600"}`}>{chat.page ?? "Messenger"}{closed ? ", উত্তর দেওয়ার ২৪ ঘণ্টা পার" : `, উত্তর দেওয়ার সময় আর ${left > 3600_000 ? `${bn(Math.floor(left / 3600_000))} ঘণ্টা` : `${bn(Math.max(1, Math.floor(left / 60_000)))} মিনিট`}`}</p>
           </div>
           <button type="button" disabled={busy} onClick={() => run(() => setChat(chat.id, { mine: chat.assigned_to !== uid }))} className="btn-outline min-h-10">{chat.assigned_to === uid ? "ছেড়ে দিন" : "আমি দেখছি"}</button>
           <button type="button" disabled={busy} onClick={() => run(() => setChat(chat.id, { done: chat.status === "open" }))} className="btn-outline min-h-10">{chat.status === "open" ? "✓ শেষ" : "আবার খুলুন"}</button>

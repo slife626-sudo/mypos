@@ -3,7 +3,7 @@ export const WINDOW_MS = 24 * 3600 * 1000;
 export const MAX_TEXT = 2000;
 export type Filter = "wait" | "mine" | "all" | "done";
 export type Att = { t: string; u: string | null; n?: string };
-export type ChatRow = { id: number; channel: string; name: string | null; customer_id: number | null; customer: string | null; assigned_to: number | null; assignee: string | null; status: "open" | "done"; unread: number; last_text: string | null; last_dir: string | null; last_at: string | null; last_in_at: string | null };
+export type ChatRow = { id: number; channel: string; name: string | null; customer_id: number | null; customer: string | null; assigned_to: number | null; assignee: string | null; status: "open" | "done"; unread: number; last_text: string | null; last_dir: string | null; last_at: string | null; last_in_at: string | null; /** কোন পেইজের */ page: string | null };
 export type Msg = { id: number; dir: "in" | "out" | "note"; body: string | null; atts: Att[]; status: "sending" | "sent" | "failed" | "check"; error: string | null; by: string | null; at: string };
 export type Panel = {
   customer: { id: number; name: string; phone: string | null; address: string | null; tier: string | null; balance: number } | null;

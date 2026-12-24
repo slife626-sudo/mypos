@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { docNo } from "./docs";
 import { bdPhone, statusBn } from "./courier-shared";
 import { courierReady } from "./courier";
+import { channelsReady, pageToken, pageOff } from "./channels";
 import { profileName } from "./messenger";
 import { ATT_BN, type Att, type ChatRow, type Feed, type Filter, type Msg, type Panel } from "./chat-shared";
 
@@ -30,8 +31,9 @@ function attsOf(m: Ev["message"]): Att[] {
 }
 const clean = (s: unknown) => String(s ?? "").replace(/\u0000/g, "").slice(0, 8000);
 
+type Need = { id: number; psid: string; page: string };
 /** একটা ঘটনা জমা। নাম আনতে হবে এমন নতুন চ্যাট হলে তার তথ্য ফেরত দেয় */
-async function ingest(ev: Ev): Promise<{ id: number; psid: string } | null> {
+async function ingest(ev: Ev): Promise<Need | null> {
   const m = ev.message;
   const echo = Boolean(m?.is_echo);
   const psid = echo ? ev.recipient?.id : ev.sender?.id;
@@ -39,6 +41,7 @@ async function ingest(ev: Ev): Promise<{ id: number; psid: string } | null> {
   if (!psid || !page || !/^\d{1,40}$/.test(psid) || !/^\d{1,40}$/.test(page)) return null;
   if (!m && !ev.postback) return null; // পড়া হয়েছে / পৌঁছেছে / রিঅ্যাকশন: রাখি না
   if (m?.is_deleted) return null;
+  if (await pageOff(page)) return null; // পেইজটা খুলে দেওয়া হয়েছে
   const mid = m?.mid ?? ev.postback?.mid ?? (ev.postback ? `pb:${psid}:${ev.timestamp ?? 0}` : null);
   if (!mid) return null;
   const body = clean(m ? m.text : ev.postback?.title);
@@ -64,13 +67,13 @@ async function ingest(ev: Ev): Promise<{ id: number; psid: string } | null> {
       unread = ${echo ? sql`case when c.last_at is null or n.at >= c.last_at then 0 else c.unread end` : sql`c.unread + 1`},
       status = ${echo ? sql`c.status` : sql`'open'`}, updated_at = clock_timestamp()
     from n where c.id = ${chat.id}`);
-  return chat.name || echo ? null : { id: Number(chat.id), psid };
+  return chat.name || echo ? null : { id: Number(chat.id), psid, page };
 }
 
-export async function ingestAll(body: unknown): Promise<{ id: number; psid: string }[]> {
+export async function ingestAll(body: unknown): Promise<Need[]> {
   const b = body as { object?: string; entry?: { messaging?: Ev[] }[] } | null;
   if (b?.object !== "page" || !Array.isArray(b.entry)) return [];
-  const need = new Map<number, { id: number; psid: string }>();
+  const need = new Map<number, Need>();
   for (const e of b.entry) for (const ev of e?.messaging ?? []) {
     const x = await ingest(ev);
     if (x) need.set(x.id, x);
@@ -78,9 +81,9 @@ export async function ingestAll(body: unknown): Promise<{ id: number; psid: stri
   return [...need.values()];
 }
 
-export async function fillNames(xs: { id: number; psid: string }[]) {
+export async function fillNames(xs: Need[]) {
   for (const x of xs) {
-    const name = await profileName(x.psid);
+    const name = await profileName(await pageToken(x.page), x.psid);
     if (name) await db.execute(sql`update chats set name = ${name}, updated_at = clock_timestamp() where id = ${x.id} and name is null`);
   }
 }
@@ -104,10 +107,11 @@ export async function feed(uid: number, o: { f: Filter; q: string; id: number; v
     ? sql`(c.name ilike ${like} or k.name ilike ${like} ${digits.length >= 4 ? sql`or regexp_replace(coalesce(k.phone, ''), '\\D', '', 'g') like ${`%${digits}%`}` : sql``}
         or exists (select 1 from chat_messages m where m.chat_id = c.id and m.body ilike ${like}))`
     : o.f === "wait" ? WAIT : o.f === "mine" ? sql`c.status = 'open' and c.assigned_to = ${uid}` : o.f === "done" ? sql`c.status = 'done'` : sql`true`;
+  const pageCol = (await channelsReady()) ? sql`, (select h.name from chat_channels h where h.channel = c.channel and h.page_id = c.page_id) as page` : sql`, null::text as page`;
   const [list, cnt, chat, msgs] = await Promise.all([
-    db.execute(sql`select ${COLS} ${JOIN} where ${where} order by c.last_at desc nulls last limit 80`),
+    db.execute(sql`select ${COLS}${pageCol} ${JOIN} where ${where} order by c.last_at desc nulls last limit 80`),
     db.execute(sql`select count(*) filter (where ${WAIT})::int as w, count(*) filter (where c.status = 'open' and c.assigned_to = ${uid})::int as m from chats c`),
-    o.id ? db.execute(sql`select ${COLS} ${JOIN} where c.id = ${o.id}`) : null,
+    o.id ? db.execute(sql`select ${COLS}${pageCol} ${JOIN} where c.id = ${o.id}`) : null,
     o.id
       ? db.execute(sql`select * from (select m.id, m.dir, m.body, m.atts, m.status, m.error, coalesce(nullif(u.full_name, ''), u.username) as by, m.at from chat_messages m left join users u on u.id = m.sent_by
           where m.chat_id = ${o.id} order by m.at desc, m.id desc limit 150) x order by at, id`)

@@ -6,6 +6,7 @@ import { requirePerm } from "@/lib/auth";
 import { likeEscape } from "@/lib/crud";
 import { asBatch } from "@/lib/doc-actions";
 import { MAX_TEXT, WINDOW_MS } from "@/lib/chat-shared";
+import { markExpired, pageToken } from "@/lib/channels";
 import { sendText } from "@/lib/messenger";
 import { EMPTY_SHIP } from "@/lib/shipping";
 import { TIERS, TIER_KEYS } from "@/lib/tiers";
@@ -31,8 +32,9 @@ export async function sendChat(id: number, raw: string): Promise<R> {
   if (c.channel !== "messenger") return { ok: false, error: "এই মাধ্যমে পাঠানো এখনো চালু হয়নি" };
   if (!c.last_in_at || Date.now() - new Date(c.last_in_at).getTime() > WINDOW_MS) return { ok: false, error: "কাস্টমারের শেষ মেসেজের পর ২৪ ঘণ্টা পার হয়েছে। তিনি আবার লিখলে উত্তর দেওয়া যাবে।" };
   const m = (await db.execute(sql`insert into chat_messages (chat_id, dir, body, status, sent_by) values (${id}, 'out', ${text}, 'sending', ${user.id}) returning id`)).rows[0] as { id: number };
-  const r = await sendText(c.page_id, c.ext_id, text);
+  const r = await sendText(await pageToken(c.page_id), c.page_id, c.ext_id, text);
   if (!r.ok) {
+    if (r.expired) await markExpired(c.page_id, r.error);
     const error = r.unsure ? `${r.error}। গেছে কি না নিশ্চিত নয়, Facebook-এ দেখে তারপর আবার পাঠান।` : r.error;
     await db.batch(asBatch([
       db.execute(sql`update chat_messages set status = ${r.unsure ? "check" : "failed"}, error = ${error} where id = ${m.id}`),
