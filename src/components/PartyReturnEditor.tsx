@@ -225,7 +225,7 @@ export function PartyReturnEditor({
             </table>
           </div>
 
-          <aside className="space-y-4 xl:sticky xl:top-4">
+          <aside className="space-y-4 xl:sticky xl:top-18">
             {chargeList.length > 0 && (
               <div className="card space-y-2 text-sm">
                 <div className="font-semibold">{bn ? "ডেলিভারি / সার্ভিস চার্জ" : "Delivery / service charge"}</div>

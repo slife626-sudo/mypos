@@ -805,7 +805,7 @@ export function DocEditor({
 
     {/* ডান পাশ: পূর্বের জের, মোট ও পেমেন্ট, সেভ */}
     {hasMoney && (
-      <aside className="space-y-4 xl:sticky xl:top-4">
+      <aside className="space-y-4 xl:sticky xl:top-18">
         <PartyBalance kind={mode === "sale" ? "customer" : "supplier"} lang={lang} party={partyList.find((p) => p.id === partyId) ?? null} due={due} />
           <div className="card space-y-2 text-sm">
           <Row label={t.subtotal} value={fmt(subtotal)} />

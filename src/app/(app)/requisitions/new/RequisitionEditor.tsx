@@ -155,7 +155,7 @@ export function RequisitionEditor({
   return (
     <form action={formAction} className="grid gap-4 lg:grid-cols-[300px_1fr]" onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT" && e.preventDefault()}>
       <input type="hidden" name="payload" value={payload} />
-      <aside className="space-y-4 lg:sticky lg:top-4 lg:self-start">
+      <aside className="space-y-4 lg:sticky lg:top-4 xl:top-18 lg:self-start">
         <div className="card space-y-3 p-4">
           <div>
             <label className="label">{bn ? "তারিখ" : "Date"}</label>

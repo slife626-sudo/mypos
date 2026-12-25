@@ -153,7 +153,7 @@ export default async function ItemLedger({ params, searchParams }: { params: Pro
 
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[22rem_minmax(0,1fr)] print:grid-cols-1">
         {/* বাঁ পাশ: বইয়ের তথ্য */}
-        <aside className="card space-y-3 xl:sticky xl:top-4">
+        <aside className="card space-y-3 xl:sticky xl:top-18">
           <div className="flex gap-3">
             {item.imageUrl && (
               // eslint-disable-next-line @next/next/no-img-element

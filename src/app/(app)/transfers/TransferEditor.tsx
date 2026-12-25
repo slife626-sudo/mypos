@@ -354,7 +354,7 @@ export function TransferEditor({
       {fairDraft?.listId ? <input type="hidden" name="listId" value={fairDraft.listId} /> : null}
 
       {/* ───── বাম প্যানেল ───── */}
-      <aside className="space-y-4 lg:sticky lg:top-4 lg:self-start">
+      <aside className="space-y-4 lg:sticky lg:top-4 xl:top-18 lg:self-start">
         <div className="card space-y-3 p-4">
           <h2 className="text-sm font-semibold text-gray-700">{t.info}</h2>
           {!fairDraft && (

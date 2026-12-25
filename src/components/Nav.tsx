@@ -32,7 +32,8 @@ export function Nav({ user, lang, logoutLabel, dashLabel }: { user: CurrentUser;
   return (
     <>
     <MobileShell groups={groups} tabs={tabs} userName={user.fullName} lang={lang} logoutLabel={logoutLabel} shopHref="/shop" chat={p.has("chat.use")} />
-    <nav className="hidden bg-gray-900 text-gray-100 md:block">
+    {/* বড় পর্দায় উপরে আটকে থাকে, যাতে চ্যাটের লাল সংখ্যা সব সময় দেখা যায় */}
+    <nav className="z-40 hidden bg-gray-900 text-gray-100 md:block xl:sticky xl:top-0 print:static">
       <div className="flex flex-wrap items-center gap-1 px-4 py-2">
         <Link href="/dashboard" className="mr-4 font-bold text-white">
           MY ERP

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ATT_BN, MAX_TEXT, WINDOW_MS, chatName, type ChatRow, type Feed, type Filter, type Msg, type Panel, type Preset } from "@/lib/chat-shared";
 import { TIERS } from "@/lib/tiers";
 import type { ItemHit } from "@/lib/item-hit";
@@ -27,7 +27,7 @@ const FILTERS: [Filter, string, string][] = [["wait", "উত্তর বাক
 /** এত সময় কেউ কিছু না করলে নতুন মেসেজ খোঁজা থামে (ডাটাবেস অকারণে জেগে থাকে না) */
 const IDLE = 20 * 60_000;
 
-export function Inbox({ uid, first, warehouses, canDraft, lang, canDelete, canEdit }: { uid: number; first: number; warehouses: Wh[]; canDraft: boolean; lang: "bn" | "en"; canDelete: boolean; canEdit: boolean }) {
+export function Inbox({ uid, first, warehouses, canDraft, lang, canDelete, canEdit, bar }: { uid: number; first: number; warehouses: Wh[]; canDraft: boolean; lang: "bn" | "en"; canDelete: boolean; canEdit: boolean; bar: ReactNode }) {
   en = lang === "en";
   const [f, setF] = useState<Filter>("wait");
   const [lb, setLb] = useState(0);
@@ -105,17 +105,22 @@ export function Inbox({ uid, first, warehouses, canDraft, lang, canDelete, canEd
   }, [id, unread]);
 
   return (
-    <div>
+    <div className="lg:flex lg:h-[calc(100dvh-116px)] lg:min-h-[540px] lg:flex-col">
       {(err || asleep) && <p className="mb-2 rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-950">{err || L("অনেকক্ষণ কিছু করা হয়নি, তাই নতুন মেসেজ খোঁজা থেমে আছে। পাতায় একবার চাপুন।", "Paused after a long idle time. Click anywhere to resume.")}</p>}
-      {tools && (
-        <div className={`mb-3 flex flex-wrap items-stretch gap-2 ${id ? "max-lg:hidden" : ""}`}>
-          <Card label={L("উত্তর বাকি", "Unanswered")} value={bn(waiting)} warn={waiting > 0} onClick={() => { setQ(""); setLb(0); setF("wait"); }} />
-          <Card label={L("আজকের চ্যাট", "Chats today")} value={bn(tools.stats.today)} />
-          {tools.stats.orders && <Card label={L("চ্যাট থেকে আজকের অর্ডার", "Orders from chat today")} value={bn(tools.stats.orders.n)} sub={tools.stats.orders.n > 0 ? tk(tools.stats.orders.total) : ""} />}
-          {canEdit && <div className="flex items-center lg:ml-auto"><Presets presets={tools.presets} en={en} reload={() => load(true)} /></div>}
+      <div className={`mb-3 flex flex-wrap items-stretch gap-2 ${id ? "max-lg:hidden" : ""}`}>
+        {tools && (
+          <>
+          <Card label={L("উত্তর বাকি", "Unanswered")} value={bn(waiting)} icon="wait" warn={waiting > 0} onClick={() => { setQ(""); setLb(0); setF("wait"); }} />
+          <Card label={L("আজকের চ্যাট", "Chats today")} value={bn(tools.stats.today)} icon="chat" />
+          {tools.stats.orders && <Card label={L("চ্যাট থেকে আজকের অর্ডার", "Orders from chat today")} value={bn(tools.stats.orders.n)} icon="cart" sub={tools.stats.orders.n > 0 ? tk(tools.stats.orders.total) : ""} />}
+          </>
+        )}
+        <div className="flex flex-wrap items-center gap-2 lg:ml-auto">
+          {tools && canEdit && <Presets presets={tools.presets} en={en} reload={() => load(true)} />}
+          {bar}
         </div>
-      )}
-      <div className={`grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-xl border border-gray-200 bg-white ${tools ? "lg:h-[calc(100vh-232px)]" : "lg:h-[calc(100vh-170px)]"} lg:min-h-[520px] lg:grid-cols-[270px_minmax(0,1fr)_auto]`}>
+      </div>
+      <div className={"grid grid-cols-[minmax(0,1fr)] overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm lg:min-h-0 lg:flex-1 lg:grid-cols-[320px_minmax(0,1fr)_auto] lg:grid-rows-[minmax(0,1fr)]"}>
         <aside className={`flex min-h-0 flex-col border-gray-200 lg:border-r ${id ? "hidden lg:flex" : ""}`}>
           <div className="space-y-2 border-b border-gray-200 p-3">
             <input value={q} onChange={(e) => setQ(e.target.value)} className="input" placeholder={L("নাম, মোবাইল বা মেসেজ খুঁজুন", "Search name, phone or message")} aria-label={L("চ্যাট খুঁজুন", "Search chats")} />
@@ -138,17 +143,20 @@ export function Inbox({ uid, first, warehouses, canDraft, lang, canDelete, canEd
           <ul className="min-h-0 flex-1 overflow-y-auto">
             {d?.list.map((c) => (
               <li key={c.id}>
-                <button type="button" onClick={() => setId(c.id)} aria-current={c.id === id} className={`block w-full border-b border-gray-100 px-3 py-2.5 text-left hover:bg-gray-50 ${c.id === id ? "bg-brand-light hover:bg-brand-light" : ""}`}>
+                <button type="button" onClick={() => setId(c.id)} aria-current={c.id === id} className={`flex w-full gap-3 border-b border-gray-100 px-3 py-3 text-left hover:bg-gray-50 ${c.id === id ? "bg-brand-light shadow-[inset_3px_0_0_var(--color-brand)] hover:bg-brand-light" : ""}`}>
+                  <Avatar c={c} />
+                  <span className="min-w-0 flex-1">
                   <span className="flex items-baseline justify-between gap-2">
                     <span className={`truncate ${c.unread ? "font-bold" : "font-medium"}`}>{nameOf(c)}</span>
                     <span className="shrink-0 text-xs text-gray-500">{short(c.last_at)}</span>
                   </span>
-                  <span className="flex items-center justify-between gap-2 text-sm text-gray-600">
+                  <span className={`flex items-center justify-between gap-2 text-sm ${c.unread ? "font-semibold text-gray-900" : "text-gray-600"}`}>
                     <span className="truncate">{c.last_dir === "out" && L("আপনারা: ", "You: ")}{c.last_text}</span>
                     {c.unread > 0 && <span className="shrink-0 rounded-full bg-red-600 px-1.5 text-xs font-semibold text-white">{bn(c.unread)}</span>}
                   </span>
                   {(c.page || c.assignee) && <span className="block truncate text-xs text-gray-500">{[c.page, c.assignee && `${L("দেখছেন", "Assigned to")} ${c.assignee}`].filter(Boolean).join(", ")}</span>}
-                  {c.labels.length > 0 && <span className="mt-1 flex flex-wrap gap-1">{labels.filter((l) => c.labels.includes(l.id)).map((l) => <span key={l.id} className={TAG}>{l.body}</span>)}</span>}
+                  {c.labels.length > 0 && <span className="mt-1 flex flex-wrap gap-1">{labels.filter((l) => c.labels.includes(l.id)).map((l) => <span key={l.id} className={`max-w-full truncate rounded-full px-2 text-xs font-medium ${hue(l.id)}`}>{l.body}</span>)}</span>}
+                  </span>
                 </button>
               </li>
             ))}
@@ -158,17 +166,38 @@ export function Inbox({ uid, first, warehouses, canDraft, lang, canDelete, canEd
         {chat ? (
           <Thread key={chat.id} uid={uid} chat={chat} msgs={d!.msgs} panel={d!.panel} presets={tools?.presets ?? []} warehouses={warehouses} canDraft={canDraft} canDelete={canDelete} back={() => setId(0)} reload={() => load(true)} />
         ) : (
-          <div className="hidden items-center justify-center p-8 text-center text-gray-600 lg:col-span-2 lg:flex">{id && !d ? L("আনা হচ্ছে…", "Loading…") : L("বাঁ দিক থেকে একটা চ্যাট খুলুন", "Open a chat from the list on the left")}</div>
+          <div className="hidden flex-col items-center justify-center gap-3 bg-[#eef2f7] p-8 text-center text-gray-600 lg:col-span-2 lg:flex"><span className="grid h-16 w-16 place-items-center rounded-full bg-white text-brand"><Ico n="chat" s={30} /></span>{id && !d ? L("আনা হচ্ছে…", "Loading…") : L("বাঁ দিক থেকে একটা চ্যাট খুলুন", "Open a chat from the list on the left")}</div>
         )}
       </div>
     </div>
   );
 }
 
-const TAG = "max-w-full truncate rounded bg-gray-200 px-1.5 text-xs text-gray-800";
-function Card({ label, value, sub, warn, onClick }: { label: string; value: string; sub?: string; warn?: boolean; onClick?: () => void }) {
-  const cls = `flex items-baseline gap-2 rounded-xl border px-4 py-2 text-left ${warn ? "border-amber-300 bg-amber-50 text-amber-950" : "border-gray-200 bg-white"}`;
-  const body = <><b className="text-xl tabular-nums">{value}</b><span className="text-sm">{label}</span>{sub && <span className="text-sm font-semibold tabular-nums">{sub}</span>}</>;
+/** আইডি ধরে রং: একই মানুষ বা লেবেল সব সময় একই রঙে */
+const HUES = ["bg-emerald-100 text-emerald-900", "bg-violet-100 text-violet-900", "bg-amber-100 text-amber-900", "bg-rose-100 text-rose-900", "bg-sky-100 text-sky-900", "bg-lime-100 text-lime-900"];
+const SOLID = ["bg-emerald-700", "bg-violet-700", "bg-amber-700", "bg-rose-700", "bg-sky-700", "bg-teal-700", "bg-indigo-700"];
+const hue = (id: number) => HUES[id % HUES.length];
+const ICO = {
+  wait: "M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18",
+  chat: "M4 5h16v11H11l-5 4v-4H4zM8 9.5h8M8 12.5h5",
+  cart: "M3 4h2l2.4 11h10.2L20 7H6M9 20h.01M17 20h.01",
+  send: "M21 3 10 14M21 3l-7 18-4-7-7-4z",
+};
+const Ico = ({ n, s = 20 }: { n: keyof typeof ICO; s?: number }) => <svg viewBox="0 0 24 24" width={s} height={s} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={ICO[n]} /></svg>;
+/** বাংলা যুক্তাক্ষর বা কার ভেঙে না যায়, তাই পুরো অক্ষরটা নিই */
+const first = (s: string) => [...new Intl.Segmenter("bn", { granularity: "grapheme" }).segment(s.trim())][0]?.segment ?? "?";
+function Avatar({ c }: { c: ChatRow }) {
+  const n = c.customer || c.name;
+  return (
+    <span aria-hidden className={`relative grid h-11 w-11 shrink-0 place-items-center rounded-full text-lg font-semibold text-white ${SOLID[c.id % SOLID.length]}`}>
+      {n ? first(n) : "#"}
+      {c.channel === "messenger" && <span className="absolute -bottom-0.5 -right-0.5 grid h-[18px] w-[18px] place-items-center rounded-full bg-[#0866ff] ring-2 ring-white"><svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M12 3C6.8 3 3 6.7 3 11.4c0 2.6 1.1 4.8 3 6.3V21l3-1.7c.9.3 1.9.4 3 .4 5.2 0 9-3.7 9-8.3S17.2 3 12 3z" /></svg></span>}
+    </span>
+  );
+}
+function Card({ label, value, icon, sub, warn, onClick }: { label: string; value: string; icon: "wait" | "chat" | "cart"; sub?: string; warn?: boolean; onClick?: () => void }) {
+  const cls = `flex items-center gap-2.5 rounded-xl border px-3 py-1.5 text-left shadow-sm ${warn ? "border-amber-300 bg-amber-50 text-amber-950" : "border-gray-200 bg-white"}`;
+  const body = <><span className={`grid h-9 w-9 place-items-center rounded-lg ${warn ? "bg-amber-200 text-amber-900" : icon === "cart" ? "bg-emerald-100 text-emerald-800" : "bg-blue-100 text-blue-800"}`}><Ico n={icon} /></span><b className="text-2xl leading-none tabular-nums">{value}</b><span className="text-sm">{label}</span>{sub && <span className="text-sm font-semibold tabular-nums">{sub}</span>}</>;
   return onClick ? <button type="button" onClick={onClick} className={`${cls} hover:border-brand`}>{body}</button> : <div className={cls}>{body}</div>;
 }
 
@@ -223,22 +252,41 @@ function Thread({ uid, chat, msgs, panel, presets, warehouses, canDraft, canDele
       <section className="flex min-h-0 min-w-0 flex-col max-lg:h-[calc(100dvh-140px)]">
         <header className="flex flex-wrap items-center gap-2 border-b border-gray-200 px-4 py-2">
           <button type="button" onClick={back} className="btn-outline min-h-10 lg:hidden" aria-label={L("চ্যাটের তালিকায় ফিরুন", "Back to chat list")}>←</button>
-          <div className="mr-auto min-w-0">
-            <h1 className="truncate text-lg font-bold">{nameOf(chat)}</h1>
+          <Avatar c={chat} />
+          <div className="mr-auto min-w-0 flex-1 basis-40">
+            <h2 className="truncate text-lg font-bold">{nameOf(chat)}</h2>
             <p className={`text-xs ${closed ? "text-red-700" : "text-gray-600"}`}>{chat.page ?? "Messenger"}{closed ? L(", উত্তর দেওয়ার ২৪ ঘণ্টা পার", ", 24-hour reply window has closed") : (() => { const t = left > 3600_000 ? `${bn(Math.floor(left / 3600_000))} ${L("ঘণ্টা", "h")}` : `${bn(Math.max(1, Math.floor(left / 60_000)))} ${L("মিনিট", "min")}`; return L(`, উত্তর দেওয়ার সময় আর ${t}`, `, ${t} left to reply`); })()}</p>
           </div>
           <button type="button" disabled={busy} onClick={() => run(() => setChat(chat.id, { mine: chat.assigned_to !== uid }))} className="btn-outline min-h-10">{chat.assigned_to === uid ? L("ছেড়ে দিন", "Unassign") : L("আমি দেখছি", "Assign to me")}</button>
           <button type="button" disabled={busy} onClick={() => run(() => setChat(chat.id, { done: chat.status === "open" }))} className="btn-outline min-h-10">{chat.status === "open" ? L("✓ শেষ", "✓ Done") : L("আবার খুলুন", "Reopen")}</button>
+          {canDelete && (
+            <details className="relative">
+              <summary aria-label={L("আরও", "More")} className="btn-outline min-h-10 cursor-pointer list-none px-3 font-bold [&::-webkit-details-marker]:hidden">⋯</summary>
+              <div className="absolute right-0 z-10 mt-1 w-56 rounded-lg border border-gray-200 bg-white p-1 shadow-lg">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async (e) => {
+                    e.currentTarget.closest("details")?.removeAttribute("open");
+                    if (confirm(L("এই চ্যাটের সব মেসেজ, নোট ও নাম ERP থেকে স্থায়ীভাবে মুছবেন? এটা আর ফেরানো যাবে না। Facebook-এর মেসেজ আর বিক্রির হিসাব থেকে যাবে।", "Permanently delete all messages, notes and the name in this chat from this system? This cannot be undone. Messages on Facebook and sales records are kept.")) && (await run(() => deleteChat(chat.id)))) back();
+                  }}
+                  className="min-h-10 w-full rounded px-3 text-left text-sm text-red-700 hover:bg-red-50"
+                >
+                  {L("চ্যাটের তথ্য মুছুন", "Delete chat data")}
+                </button>
+              </div>
+            </details>
+          )}
           {labels.length > 0 && (
-            <div className="flex w-full flex-wrap gap-1" role="group" aria-label={L("লেবেল", "Labels")}>
+            <div className="flex w-full gap-1 overflow-x-auto lg:flex-wrap" role="group" aria-label={L("লেবেল", "Labels")}>
               {labels.map((l) => {
                 const on = chat.labels.includes(l.id);
-                return <button key={l.id} type="button" aria-pressed={on} disabled={busy} onClick={() => run(() => labelChat(chat.id, l.id, !on))} className={`min-h-8 rounded-full border px-2.5 text-xs ${on ? "border-brand bg-brand font-semibold text-white" : "border-gray-300 text-gray-700 hover:bg-gray-100"}`}>{on ? "✓ " : "+ "}{l.body}</button>;
+                return <button key={l.id} type="button" aria-pressed={on} disabled={busy} onClick={() => run(() => labelChat(chat.id, l.id, !on))} className={`min-h-8 shrink-0 rounded-full border px-2.5 text-xs ${on ? `border-transparent font-semibold ${hue(l.id)}` : "border-dashed border-gray-300 text-gray-600 hover:bg-gray-100"}`}>{on ? "✓ " : "+ "}{l.body}</button>;
               })}
             </div>
           )}
         </header>
-        <div ref={box} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-4">
+        <div ref={box} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto bg-[#eef2f7] p-4">
           {msgs.map((m) => {
             const dd = dayOf(m.at);
             const head = dd !== day;
@@ -261,25 +309,13 @@ function Thread({ uid, chat, msgs, panel, presets, warehouses, canDraft, canDele
           <textarea ref={input} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void submit(); } }} rows={text.includes("\n") ? 6 : 2} maxLength={MAX_TEXT} disabled={closed && !note} aria-label={note ? L("নোট", "Note") : L("উত্তর", "Reply")} placeholder={note ? L("শুধু আপনারা দেখবেন, কাস্টমার দেখবেন না", "Only your team sees this, not the customer") : closed ? L("কাস্টমার আবার লিখলে উত্তর দেওয়া যাবে", "You can reply once the customer writes again") : L("উত্তর লিখুন (Ctrl+Enter চাপলে যাবে)", "Write a reply (Ctrl+Enter to send)")} className={`input resize-y ${note ? "bg-amber-50" : ""}`} />
           <div className="flex items-center justify-between gap-2">
             <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" checked={note} onChange={(e) => setNote(e.target.checked)} /> {L("নিজেদের নোট", "Internal note")}</label>
-            <button type="button" onClick={submit} disabled={busy || !text.trim() || (closed && !note)} className="btn-primary min-h-10 px-5 disabled:opacity-50">{busy ? L("হচ্ছে…", "Working…") : note ? L("নোট রাখুন", "Save note") : L("পাঠান", "Send")}</button>
+            <button type="button" onClick={submit} disabled={busy || !text.trim() || (closed && !note)} className="btn-primary min-h-10 px-5 disabled:opacity-50">{busy ? L("হচ্ছে…", "Working…") : note ? L("নোট রাখুন", "Save note") : <>{L("পাঠান", "Send")} <Ico n="send" s={17} /></>}</button>
           </div>
         </div>
       </section>
       {/* শুধু চ্যাটের লগইনে কাস্টমারের তথ্য নেই, তাই ঘরটাও নেই */}
       <aside className={panel || canDraft ? "flex min-h-0 flex-col gap-4 overflow-y-auto border-gray-200 p-4 max-lg:border-t lg:w-[310px] lg:border-l" : "hidden"}>
         {panel && <Customer chat={chat} panel={panel} run={run} busy={busy} />}
-        {canDelete && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={async () => {
-              if (confirm(L("এই চ্যাটের সব মেসেজ, নোট ও নাম ERP থেকে স্থায়ীভাবে মুছবেন? এটা আর ফেরানো যাবে না। Facebook-এর মেসেজ আর বিক্রির হিসাব থেকে যাবে।", "Permanently delete all messages, notes and the name in this chat from this system? This cannot be undone. Messages on Facebook and sales records are kept.")) && (await run(() => deleteChat(chat.id)))) back();
-            }}
-            className="order-last min-h-10 text-sm text-red-700 hover:underline"
-          >
-            {L("চ্যাটের তথ্য মুছুন", "Delete chat data")}
-          </button>
-        )}
         {canDraft && <Order chat={chat} panel={panel} warehouses={warehouses} canQuote={!closed} onQuote={put} onDone={(reply) => { setNote(false); setText(reply); void reload(); }} />}
       </aside>
     </>
@@ -289,8 +325,10 @@ function Thread({ uid, chat, msgs, panel, presets, warehouses, canDraft, canDele
 function Bubble({ m }: { m: Msg }) {
   if (m.dir === "note") return <div className="max-w-[85%] self-center rounded-lg bg-amber-50 px-3 py-1.5 text-center text-sm whitespace-pre-wrap text-amber-950">{m.body}<div className="text-xs text-amber-800">{L("নোট", "Note")}, {m.by ?? ""} {clock(m.at)}</div></div>;
   const out = m.dir === "out";
+  const bad = m.status === "failed" || m.status === "check";
+  const dark = out && !bad;
   return (
-    <div className={`max-w-[82%] rounded-2xl px-3 py-2 text-[15px] ${out ? "self-end bg-brand-light" : "self-start bg-gray-100"}`}>
+    <div className={`max-w-[82%] rounded-2xl px-3 py-2 text-[15px] ${bad ? "self-end border border-red-300 bg-red-50" : out ? "self-end rounded-br-md bg-brand text-white" : "self-start rounded-bl-md bg-white shadow-sm"}`}>
       {m.atts.map((a, i) =>
         a.u && (a.t === "image" || a.t === "sticker") ? (
           <a key={i} href={a.u} target="_blank" rel="noreferrer">
@@ -300,14 +338,14 @@ function Bubble({ m }: { m: Msg }) {
         ) : a.u && a.t === "audio" ? (
           <audio key={i} controls preload="none" src={a.u} className="mb-1 max-w-full" />
         ) : a.u ? (
-          <a key={i} href={a.u} target="_blank" rel="noreferrer" className="mb-1 block text-brand underline">{L("", "Open ")}{a.n || att(a.t)}{L(" দেখুন", "")}</a>
+          <a key={i} href={a.u} target="_blank" rel="noreferrer" className={`mb-1 block underline ${dark ? "" : "text-brand"}`}>{L("", "Open ")}{a.n || att(a.t)}{L(" দেখুন", "")}</a>
         ) : (
-          <span key={i} className="block text-gray-600">[{att(a.t)}]</span>
+          <span key={i} className={`block ${dark ? "" : "text-gray-600"}`}>[{att(a.t)}]</span>
         ),
       )}
       {m.body && <div className="break-words whitespace-pre-wrap">{m.body}</div>}
-      <div className="text-right text-xs text-gray-500">{out && (m.by ?? L("Facebook থেকে", "via Facebook"))} {clock(m.at)}{m.status === "sending" && L(", যাচ্ছে…", ", sending…")}</div>
-      {(m.status === "failed" || m.status === "check") && <div className="text-xs font-semibold text-red-700">{m.status === "failed" ? L("যায়নি: ", "Not sent: ") : ""}{m.error}</div>}
+      <div className={`text-right text-xs ${dark ? "text-white" : "text-gray-500"}`}>{out && (m.by ?? L("Facebook থেকে", "via Facebook"))} {clock(m.at)}{m.status === "sending" && L(", যাচ্ছে…", ", sending…")}</div>
+      {bad && <div className="text-xs font-semibold text-red-700">{m.status === "failed" ? L("যায়নি: ", "Not sent: ") : ""}{m.error}</div>}
     </div>
   );
 }
