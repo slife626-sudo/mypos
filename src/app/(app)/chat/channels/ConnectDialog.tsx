@@ -5,7 +5,7 @@ import { useRef } from "react";
 const ROWS: { name: string; sub: string; en: string; color: string; href?: string }[] = [
   { name: "Facebook", sub: "Messenger-এর মেসেজ", en: "Messenger messages", color: "bg-blue-600", href: "/api/messenger/connect" },
   { name: "Instagram", sub: "পরের ধাপে আসবে", en: "Coming later", color: "bg-pink-600" },
-  { name: "WhatsApp", sub: "Meta-র অনুমোদনের পরে", en: "Coming later", color: "bg-green-600" },
+  { name: "WhatsApp", sub: "WhatsApp Business-এর মেসেজ", en: "WhatsApp Business messages", color: "bg-green-700", href: "/chat/channels/whatsapp" },
 ];
 
 export function ConnectDialog({ can, en }: { can: boolean; en: boolean }) {
@@ -42,7 +42,7 @@ export function ConnectDialog({ can, en }: { can: boolean; en: boolean }) {
               return on ? <a key={r.name} href={r.href} className={`${cls} hover:border-brand hover:bg-brand-light`}>{body}</a> : <div key={r.name} className={`${cls} opacity-60`}>{body}</div>;
             })}
           </div>
-          <p className="mt-4 text-xs text-gray-600">{L("Facebook-এর নিজের পাতা খুলবে, সেখানে অনুমতি দেবেন। আপনার Facebook পাসওয়ার্ড এই সফটওয়্যার দেখতে পায় না।", "Facebook's own page opens and asks for permission. This software never sees your Facebook password.")}</p>
+          <p className="mt-4 text-xs text-gray-600">{L("Facebook চাপলে Facebook-এর নিজের পাতা খুলবে, সেখানে অনুমতি দেবেন। আপনার Facebook পাসওয়ার্ড এই সফটওয়্যার দেখতে পায় না।", "For Facebook, its own page opens and asks for permission. This software never sees your Facebook password.")}</p>
         </div>
       </dialog>
     </>

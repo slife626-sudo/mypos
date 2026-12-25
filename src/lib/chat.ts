@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { docNo } from "./docs";
 import { bdPhone, statusBn } from "./courier-shared";
 import { courierReady } from "./courier";
-import { channelsReady, pageToken, pageOff } from "./channels";
+import { channelOff, channelsReady, pageToken, waReady } from "./channels";
 import { profileName } from "./messenger";
 import { ATT_BN, type Att, type ChatRow, type Feed, type Filter, type Msg, type Note, type Panel, type Preset, type Stats } from "./chat-shared";
 
@@ -38,7 +38,7 @@ function attsOf(m: Ev["message"]): Att[] {
     return { t: a.payload?.sticker_id ? "sticker" : String(a.type ?? "file").slice(0, 20), u: typeof u === "string" && /^https:\/\//i.test(u) ? u.slice(0, 3000) : null, n: String(a.payload?.title ?? a.title ?? "").slice(0, 200) || undefined };
   });
 }
-const clean = (s: unknown) => String(s ?? "").replace(/\u0000/g, "").slice(0, 8000);
+export const clean = (s: unknown) => String(s ?? "").replace(/\u0000/g, "").slice(0, 8000);
 
 type Need = { id: number; psid: string; page: string };
 /** একটা ঘটনা জমা। নাম আনতে হবে এমন নতুন চ্যাট হলে তার তথ্য ফেরত দেয় */
@@ -50,19 +50,28 @@ async function ingest(ev: Ev): Promise<Need | null> {
   if (!psid || !page || !/^\d{1,40}$/.test(psid) || !/^\d{1,40}$/.test(page)) return null;
   if (!m && !ev.postback) return null; // পড়া হয়েছে / পৌঁছেছে / রিঅ্যাকশন: রাখি না
   if (m?.is_deleted) return null;
-  if (await pageOff(page)) return null; // পেইজটা খুলে দেওয়া হয়েছে
+  if (await channelOff("messenger", page)) return null; // পেইজটা খুলে দেওয়া হয়েছে
   const mid = m?.mid ?? ev.postback?.mid ?? (ev.postback ? `pb:${psid}:${ev.timestamp ?? 0}` : null);
   if (!mid) return null;
   const body = clean(m ? m.text : ev.postback?.title);
   const atts = attsOf(m);
   if (!body && !atts.length) return null;
-  const t = Number(ev.timestamp);
+  const chat = await store({ channel: "messenger", page, ext: psid, mid, body, atts, t: Number(ev.timestamp), echo, name: null, phone: null });
+  return chat.name || echo ? null : { id: chat.id, psid, page };
+}
+
+export type Store = { channel: "messenger" | "whatsapp"; page: string; ext: string; mid: string; body: string; atts: Att[]; /** মিলিসেকেন্ড */ t: number; echo: boolean; name: string | null; phone: string | null };
+/** একটা মেসেজ জমা: দুই মাধ্যমের জন্য একই নিয়ম */
+export async function store({ channel, page, ext, mid, body, atts, t, echo, name, phone }: Store): Promise<{ id: number; name: string | null }> {
   // ভবিষ্যতের বা আজগুবি সময় এলে এখনকার সময় ধরি
   const at = new Date(t > 1.4e12 && t <= Date.now() + 60_000 ? t : Date.now()).toISOString();
   const dir = echo ? "out" : "in";
   const brief = (body || atts.map((a) => `[${ATT_BN[a.t] ?? "লিংক"}]`).join(" ")).replace(/\s+/g, " ").slice(0, 200);
-  const c = await db.execute(sql`insert into chats (channel, page_id, ext_id) values ('messenger', ${page}, ${psid})
-    on conflict (channel, page_id, ext_id) do update set page_id = excluded.page_id returning id, name`);
+  const c = await db.execute(channel === "whatsapp"
+    ? sql`insert into chats (channel, page_id, ext_id, name, phone) values ('whatsapp', ${page}, ${ext}, ${name}, ${phone})
+        on conflict (channel, page_id, ext_id) do update set name = coalesce(excluded.name, chats.name), phone = coalesce(excluded.phone, chats.phone) returning id, name`
+    : sql`insert into chats (channel, page_id, ext_id) values ('messenger', ${page}, ${ext})
+        on conflict (channel, page_id, ext_id) do update set page_id = excluded.page_id returning id, name`);
   const chat = c.rows[0] as { id: number; name: string | null };
   // মেসেজ আর চ্যাটের সারাংশ একসাথেই: Meta একই মেসেজ আবার পাঠালে কিছুই বদলায় না
   await db.execute(sql`
@@ -76,7 +85,7 @@ async function ingest(ev: Ev): Promise<Need | null> {
       unread = ${echo ? sql`case when c.last_at is null or n.at >= c.last_at then 0 else c.unread end` : sql`c.unread + 1`},
       status = ${echo ? sql`c.status` : sql`'open'`}, updated_at = clock_timestamp()
     from n where c.id = ${chat.id}`);
-  return chat.name || echo ? null : { id: Number(chat.id), psid, page };
+  return { id: Number(chat.id), name: chat.name };
 }
 
 export async function ingestAll(body: unknown): Promise<Need[]> {
@@ -117,14 +126,14 @@ export async function feed(uid: number, o: { f: Filter; q: string; id: number; v
   if (o.v && o.v === v) return { same: true };
   const like = `%${o.q.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
   const digits = o.q.replace(/[০-৯]/g, (c) => String(c.charCodeAt(0) - 2534)).replace(/\D/g, "");
-  const tl = await toolsReady();
+  const [tl, wa] = await Promise.all([toolsReady(), waReady()]);
   const base = o.q
-    ? sql`(c.name ilike ${like} or k.name ilike ${like} ${digits.length >= 4 ? sql`or regexp_replace(coalesce(k.phone, ''), '\\D', '', 'g') like ${`%${digits}%`}` : sql``}
+    ? sql`(c.name ilike ${like} or k.name ilike ${like} ${digits.length >= 4 ? sql`or regexp_replace(coalesce(k.phone, ''), '\\D', '', 'g') like ${`%${digits}%`} ${wa ? sql`or c.phone like ${`%${digits}%`}` : sql``}` : sql``}
         or exists (select 1 from chat_messages m where m.chat_id = c.id and m.body ilike ${like}))`
     : o.f === "wait" ? WAIT : o.f === "mine" ? sql`c.status = 'open' and c.assigned_to = ${uid}` : o.f === "done" ? sql`c.status = 'done'` : sql`true`;
   const where = tl && o.label ? sql`(${base}) and ${o.label}::int = any(c.labels)` : base;
   const extra = (await channelsReady()) ? sql`, (select h.name from chat_channels h where h.channel = c.channel and h.page_id = c.page_id) as page` : sql`, null::text as page`;
-  const pageCol = tl ? sql`${extra}, c.labels` : sql`${extra}, '{}'::int[] as labels`;
+  const pageCol = sql`${extra}, ${tl ? sql`c.labels` : sql`'{}'::int[] as labels`}, ${wa ? sql`c.phone` : sql`null::text as phone`}`;
   const [list, cnt, chat, msgs, pre, st, nt] = await Promise.all([
     db.execute(sql`select ${COLS}${pageCol} ${JOIN} where ${where} order by c.last_at desc nulls last limit 80`),
     db.execute(sql`select count(*) filter (where ${WAIT})::int as w, count(*) filter (where c.status = 'open' and c.assigned_to = ${uid})::int as m from chats c`),
@@ -154,11 +163,13 @@ export async function feed(uid: number, o: { f: Filter; q: string; id: number; v
 async function panelOf(c: ChatRow, msgs: Msg[]): Promise<Panel> {
   // চ্যাটে লেখা শেষ মোবাইল নম্বর
   let phone: string | null = null;
+  const own = bdPhone(c.phone);
   for (let i = msgs.length - 1; i >= 0 && !phone; i--) {
     if (msgs[i].dir !== "in") continue;
     const t = (msgs[i].body ?? "").replace(/[০-৯]/g, (x) => String(x.charCodeAt(0) - 2534));
     for (const m of t.matchAll(/(?<!\d)(?:\+?88)?[ -]?0\s?1(?:[ -]?\d){9}(?!\d)/g)) phone = bdPhone(m[0]) ?? phone;
   }
+  phone ??= own;
   if (!c.customer_id) {
     const g = phone ? await db.execute(sql`select id, name, phone from customers where right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 11) = ${phone} order by id limit 1`) : null;
     return { customer: null, sales: [], drafts: [], guess: (g?.rows[0] as Panel["guess"]) ?? null, phone };

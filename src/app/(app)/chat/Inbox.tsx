@@ -190,6 +190,7 @@ function Avatar({ c }: { c: ChatRow }) {
   return (
     <span aria-hidden className={`relative grid h-11 w-11 shrink-0 place-items-center rounded-full text-lg font-semibold text-white ${SOLID[c.id % SOLID.length]}`}>
       {n ? first(n) : "#"}
+      {c.channel === "whatsapp" && <span className="absolute -bottom-0.5 -right-0.5 grid h-[18px] w-[18px] place-items-center rounded-full bg-[#1f8f4d] ring-2 ring-white"><svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M6.6 3.5c.6-.3 1.3 0 1.6.6l1.4 2.9c.3.5.1 1.1-.3 1.5L8 9.7c1.2 2.5 3.8 5.1 6.3 6.3l1.2-1.3c.4-.4 1-.6 1.5-.3l2.9 1.4c.6.3.9 1 .6 1.6-.7 1.9-2.3 3.1-4.3 2.9C9.7 19.7 4.3 14.3 3.7 7.8c-.2-2 1-3.6 2.9-4.3z" /></svg></span>}
       {c.channel === "messenger" && <span className="absolute -bottom-0.5 -right-0.5 grid h-[18px] w-[18px] place-items-center rounded-full bg-[#0866ff] ring-2 ring-white"><svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path d="M12 3C6.8 3 3 6.7 3 11.4c0 2.6 1.1 4.8 3 6.3V21l3-1.7c.9.3 1.9.4 3 .4 5.2 0 9-3.7 9-8.3S17.2 3 12 3z" /></svg></span>}
     </span>
   );
@@ -266,7 +267,7 @@ function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, 
           <Avatar c={chat} />
           <div className="mr-auto min-w-0 flex-1 basis-40">
             <h2 className="truncate text-lg font-bold">{nameOf(chat)}</h2>
-            <p className={`text-xs ${closed ? "text-red-700" : "text-gray-600"}`}>{chat.page ?? "Messenger"}{closed ? L(", উত্তর দেওয়ার ২৪ ঘণ্টা পার", ", 24-hour reply window has closed") : (() => { const t = left > 3600_000 ? `${bn(Math.floor(left / 3600_000))} ${L("ঘণ্টা", "h")}` : `${bn(Math.max(1, Math.floor(left / 60_000)))} ${L("মিনিট", "min")}`; return L(`, উত্তর দেওয়ার সময় আর ${t}`, `, ${t} left to reply`); })()}</p>
+            <p className={`text-xs ${closed ? "text-red-700" : "text-gray-600"}`}>{chat.phone && <span className="font-semibold">+{chat.phone}, </span>}{chat.page ?? (chat.channel === "whatsapp" ? "WhatsApp" : "Messenger")}{closed ? L(", উত্তর দেওয়ার ২৪ ঘণ্টা পার", ", 24-hour reply window has closed") : (() => { const t = left > 3600_000 ? `${bn(Math.floor(left / 3600_000))} ${L("ঘণ্টা", "h")}` : `${bn(Math.max(1, Math.floor(left / 60_000)))} ${L("মিনিট", "min")}`; return L(`, উত্তর দেওয়ার সময় আর ${t}`, `, ${t} left to reply`); })()}</p>
           </div>
           <button type="button" disabled={busy} onClick={() => run(() => setChat(chat.id, { mine: chat.assigned_to !== uid }))} className="btn-outline min-h-10">{chat.assigned_to === uid ? L("ছেড়ে দিন", "Unassign") : L("আমি দেখছি", "Assign to me")}</button>
           <button type="button" disabled={busy} onClick={() => run(() => setChat(chat.id, { done: chat.status === "open" }))} className="btn-outline min-h-10">{chat.status === "open" ? L("✓ শেষ", "✓ Done") : L("আবার খুলুন", "Reopen")}</button>
@@ -305,7 +306,7 @@ function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, 
             return (
               <div key={m.id} className="contents">
                 {head && <div className="self-center text-xs text-gray-500">{dd}</div>}
-                <Bubble m={m} />
+                <Bubble wa={chat.channel === "whatsapp"} m={m} />
               </div>
             );
           })}
@@ -359,7 +360,9 @@ function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, 
   );
 }
 
-function Bubble({ m }: { m: Msg }) {
+function Bubble({ m, wa }: { m: Msg; wa: boolean }) {
+  // WhatsApp-এর ফাইল আমাদের সার্ভার ঘুরে আসে (টোকেন লাগে)
+  const src = (a: Msg["atts"][number], i: number) => a.u ?? (a.m ? `/api/chat/media/${m.id}/${i}` : null);
   if (m.dir === "note") return <div className="max-w-[85%] self-center rounded-lg bg-amber-50 px-3 py-1.5 text-center text-sm whitespace-pre-wrap text-amber-950">{m.body}<div className="text-xs text-amber-800">{L("নোট, কাস্টমার দেখেন না", "Note, not visible to the customer")}, {m.by ?? ""} {clock(m.at)}</div></div>;
   const out = m.dir === "out";
   const bad = m.status === "failed" || m.status === "check";
@@ -382,7 +385,7 @@ function Bubble({ m }: { m: Msg }) {
     );
   return (
     <div className={`max-w-[82%] rounded-2xl px-3 py-2 text-[15px] ${bad ? "self-end border border-red-300 bg-red-50" : out ? "self-end rounded-br-md bg-brand text-white" : "self-start rounded-bl-md bg-white shadow-sm"}`}>
-      {m.atts.map((a, i) =>
+      {m.atts.map((x, i) => ({ ...x, u: src(x, i) })).map((a, i) =>
         a.u && (a.t === "image" || a.t === "sticker") ? (
           <a key={i} href={a.u} target="_blank" rel="noreferrer">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -397,7 +400,7 @@ function Bubble({ m }: { m: Msg }) {
         ),
       )}
       {m.body && <div className="break-words whitespace-pre-wrap">{m.body}</div>}
-      <div className={`text-right text-xs ${dark ? "text-white" : "text-gray-500"}`}>{out && (m.by ?? L("Facebook থেকে", "via Facebook"))} {clock(m.at)}{m.status === "sending" && L(", যাচ্ছে…", ", sending…")}</div>
+      <div className={`text-right text-xs ${dark ? "text-white" : "text-gray-500"}`}>{out && (m.by ?? (wa ? L("ফোন থেকে", "via phone") : L("Facebook থেকে", "via Facebook")))} {clock(m.at)}{m.status === "sending" && L(", যাচ্ছে…", ", sending…")}</div>
       {bad && <div className="text-xs font-semibold text-red-700">{m.status === "failed" ? L("যায়নি: ", "Not sent: ") : ""}{m.error}</div>}
     </div>
   );

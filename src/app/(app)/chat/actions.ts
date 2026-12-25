@@ -12,18 +12,20 @@ import { type Att, type BookCard, MAX_TEXT, seesCustomers, WINDOW_MS } from "@/l
 import { markExpired, pageToken } from "@/lib/channels";
 import { getProduct } from "@/lib/shop";
 import { sendCards, sendText } from "@/lib/messenger";
+import { canCarousel, waCard, waCarousel, waText } from "@/lib/whatsapp";
 import { EMPTY_SHIP } from "@/lib/shipping";
 import { TIERS, TIER_KEYS } from "@/lib/tiers";
 import { saveSaleDraft } from "../sales/actions";
 
 type R = { ok: true } | { ok: false; error: string };
-type Chat = { id: number; channel: string; page_id: string; ext_id: string; name: string | null; customer_id: number | null; last_in_at: string | null };
+type Chat = { id: number; channel: string; page_id: string; ext_id: string; name: string | null; customer_id: number | null; last_in_at: string | null; phone?: string | null };
 
 async function load(id: number) {
   const user = await requirePerm("chat.use");
-  const c = Number.isInteger(id) && id > 0 ? ((await db.execute(sql`select id, channel, page_id, ext_id, name, customer_id, last_in_at from chats where id = ${id}`)).rows[0] as Chat | undefined) : undefined;
+  const c = Number.isInteger(id) && id > 0 ? ((await db.execute(sql`select * from chats where id = ${id}`)).rows[0] as Chat | undefined) : undefined;
   return { user, c };
 }
+const waTo = (c: Chat) => ({ phone: c.phone ?? null, id: c.ext_id });
 const none = { ok: false as const, error: "চ্যাটটা পাওয়া যায়নি" };
 
 /** উত্তর পাঠানো। ব্যর্থ হলে নিজে থেকে আবার চেষ্টা হয় না */
@@ -33,7 +35,7 @@ export async function sendChat(id: number, raw: string): Promise<R> {
   const text = String(raw ?? "").trim();
   if (!text) return { ok: false, error: "কিছু লিখুন" };
   if (text.length > MAX_TEXT) return { ok: false, error: `একবারে ${MAX_TEXT} অক্ষরের বেশি পাঠানো যায় না` };
-  return deliver(user.id, c, { body: text, atts: [], brief: text }, (tk) => sendText(tk, c.page_id, c.ext_id, text));
+  return deliver(user.id, c, { body: text, atts: [], brief: text }, (tk) => (c.channel === "whatsapp" ? waText(tk, c.page_id, waTo(c), text) : sendText(tk, c.page_id, c.ext_id, text)));
 }
 
 /** বাছা বইয়ের কার্ডগুলো পাঠানোর আগে কেমন দেখাবে */
@@ -50,19 +52,28 @@ export async function sendBooks(id: number, itemIds: number[]): Promise<R> {
   if (!c) return none;
   const cards = await bookCards(Array.isArray(itemIds) ? itemIds : [], c.customer_id);
   if (!cards.length) return { ok: false, error: "বইটা এখন আর তালিকায় নেই" };
-  const atts: Att[] = cards.map((x) => ({ t: "card", u: x.url, n: x.title, s: x.sub, i: x.image }));
-  return deliver(user.id, c, { body: null, atts, brief: `📖 ${cards.map((x) => x.title).join(", ")}` }, (tk) => sendCards(tk, c.page_id, c.ext_id, cards));
+  const pack = (xs: BookCard[]) => ({ body: null, atts: xs.map((x): Att => ({ t: "card", u: x.url, n: x.title, s: x.sub, i: x.image })), brief: `📖 ${xs.map((x) => x.title).join(", ")}` });
+  if (c.channel === "whatsapp") {
+    if (canCarousel(cards)) return deliver(user.id, c, pack(cards), (tk) => waCarousel(tk, c.page_id, waTo(c), cards));
+    // ছবি বা লিংক ছাড়া বই থাকলে একটা একটা করে যায়
+    for (const [i, x] of cards.entries()) {
+      const r = await deliver(user.id, c, pack([x]), (tk) => waCard(tk, c.page_id, waTo(c), x));
+      if (!r.ok) return i ? { ok: false, error: `প্রথম ${i}টা বই গেছে, "${x.title}" থেকে যায়নি: ${r.error}` } : r;
+    }
+    return { ok: true };
+  }
+  return deliver(user.id, c, pack(cards), (tk) => sendCards(tk, c.page_id, c.ext_id, cards));
 }
 
 async function deliver(uid: number, c: Chat, m0: { body: string | null; atts: Att[]; brief: string }, go: (token: string | null) => ReturnType<typeof sendText>): Promise<R> {
   const id = c.id;
-  if (c.channel !== "messenger") return { ok: false, error: "এই মাধ্যমে পাঠানো এখনো চালু হয়নি" };
+  if (c.channel !== "messenger" && c.channel !== "whatsapp") return { ok: false, error: "এই মাধ্যমে পাঠানো এখনো চালু হয়নি" };
   if (!c.last_in_at || Date.now() - new Date(c.last_in_at).getTime() > WINDOW_MS) return { ok: false, error: "কাস্টমারের শেষ মেসেজের পর ২৪ ঘণ্টা পার হয়েছে। তিনি আবার লিখলে উত্তর দেওয়া যাবে।" };
   const m = (await db.execute(sql`insert into chat_messages (chat_id, dir, body, atts, status, sent_by) values (${id}, 'out', ${m0.body}, ${JSON.stringify(m0.atts)}::jsonb, 'sending', ${uid}) returning id`)).rows[0] as { id: number };
-  const r = await go(await pageToken(c.page_id));
+  const r = await go(await pageToken(c.page_id, c.channel));
   if (!r.ok) {
-    if (r.expired) await markExpired(c.page_id, r.error);
-    const error = r.unsure ? `${r.error}। গেছে কি না নিশ্চিত নয়, Facebook-এ দেখে তারপর আবার পাঠান।` : r.error;
+    if (r.expired) await markExpired(c.page_id, r.error, c.channel);
+    const error = r.unsure ? `${r.error}। গেছে কি না নিশ্চিত নয়, ${c.channel === "whatsapp" ? "কাস্টমারকে জিজ্ঞেস করে" : "Facebook-এ দেখে"} তারপর আবার পাঠান।` : r.error;
     await db.batch(asBatch([
       db.execute(sql`update chat_messages set status = ${r.unsure ? "check" : "failed"}, error = ${error} where id = ${m.id}`),
       db.execute(sql`update chats set updated_at = clock_timestamp() where id = ${id}`),
@@ -174,7 +185,7 @@ export async function chatDraft(id: number, o: { lines: { itemId: number; barcod
     draftId: null,
     data: {
       partyId: c.customer_id, priceTier: lines.some((l) => l.tier) ? key : "", discount: "0", serviceCharge: "0", paid: "0", paymentMethod: "cash", source: "messenger", total,
-      note: `💬 Messenger চ্যাট #${id}${c.name ? ` (${c.name})` : ""}`,
+      note: `💬 ${c.channel === "whatsapp" ? "WhatsApp" : "Messenger"} চ্যাট #${id}${c.name ? ` (${c.name})` : ""}`,
       contact: [name, phone, address].filter(Boolean).join(", ").slice(0, 200),
       ship: { ...EMPTY_SHIP, on: Boolean(address), courier: Boolean(address), name: address ? name : "", phone: address ? phone : "", address },
       lines: lines.map(({ bn: _bn, ...l }) => l),

@@ -3,11 +3,11 @@ export const WINDOW_MS = 24 * 3600 * 1000;
 export const MAX_TEXT = 2000;
 export type Filter = "wait" | "mine" | "all" | "done";
 /** t = "card" হলে বইয়ের কার্ড: n নাম, s দাম ও লেখক, i প্রচ্ছদ, u ওয়েবসাইটের লিংক */
-export type Att = { t: string; u: string | null; n?: string; s?: string; i?: string | null };
+export type Att = { t: string; u: string | null; n?: string; s?: string; i?: string | null; /** WhatsApp-এর ফাইলের নম্বর */ m?: string };
 /** পাঠানোর আগে দেখানো বইয়ের কার্ড। url না থাকলে বইটা ওয়েবসাইটে নেই */
 export type BookCard = { id: number; title: string; sub: string; image: string | null; wide: string | null; url: string | null };
 export type Note = { id: number; body: string; by: string | null; at: string };
-export type ChatRow = { id: number; channel: string; name: string | null; customer_id: number | null; customer: string | null; assigned_to: number | null; assignee: string | null; status: "open" | "done"; unread: number; last_text: string | null; last_dir: string | null; last_at: string | null; last_in_at: string | null; /** কোন পেইজের */ page: string | null; labels: number[] };
+export type ChatRow = { id: number; channel: string; name: string | null; customer_id: number | null; customer: string | null; assigned_to: number | null; assignee: string | null; status: "open" | "done"; unread: number; last_text: string | null; last_dir: string | null; last_at: string | null; last_in_at: string | null; /** কোন পেইজের */ page: string | null; labels: number[]; /** WhatsApp-এর মোবাইল */ phone: string | null };
 /** তৈরি উত্তর বা লেবেল */
 export type Preset = { id: number; kind: "reply" | "label"; body: string };
 /** উপরের কার্ড। orders শুধু যাদের বিক্রির অনুমতি আছে */

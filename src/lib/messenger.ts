@@ -53,7 +53,7 @@ export function signatureOk(raw: Buffer, header: string | null): boolean {
   return same(header.slice(7), createHmac("sha256", key).update(raw).digest("hex"));
 }
 
-type Out = { ok: true; mid: string } | { ok: false; unsure: boolean; expired?: boolean; error: string };
+export type Out = { ok: true; mid: string } | { ok: false; unsure: boolean; expired?: boolean; error: string };
 
 export type OutCard = { title: string; sub: string; wide: string | null; url: string | null };
 /** বইয়ের কার্ড: একটা হলে একটাই, একাধিক হলে পাশে সরিয়ে দেখা যায় (সর্বোচ্চ ১০টা) */

@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { chatReady, fillNames, ingestAll } from "@/lib/chat";
 import { unreadChanged } from "@/lib/chat-unread";
+import { ingestWhatsApp } from "@/lib/whatsapp-in";
 import { signatureOk, verifyTokenOk } from "@/lib/messenger";
 
 export const runtime = "nodejs";
@@ -27,6 +28,11 @@ export async function POST(req: Request) {
     return new Response("Bad request", { status: 400 });
   }
   if (!(await chatReady())) return new Response("Not ready", { status: 503 });
+  if ((body as { object?: string } | null)?.object === "whatsapp_business_account") {
+    await ingestWhatsApp(body);
+    unreadChanged();
+    return new Response("EVENT_RECEIVED", { status: 200 });
+  }
   const need = await ingestAll(body);
   unreadChanged();
   // নাম আনতে দেরি হতে পারে, তাই Meta-কে উত্তর দেওয়ার পরে

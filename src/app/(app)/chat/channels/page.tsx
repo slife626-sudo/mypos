@@ -28,7 +28,7 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
     [k.verify, "Vercel-এ META_VERIFY_TOKEN বসানো (অন্তত ১২ অক্ষর)"],
   ];
   const can = steps.every((x) => x[0]);
-  const ok = { on: L(`${sp.n || "পেইজ"} যুক্ত হয়েছে। নতুন মেসেজ এখন ইনবক্সে আসবে।`, `${sp.n || "Page"} is connected. New messages will now arrive in the inbox.`), pick: L("অনুমতি পাওয়া গেছে। নিচের কোন পেইজের মেসেজ ইনবক্সে আনবেন, সেটা চালু করুন।", "Access granted. Turn on the Page whose messages you want in the inbox."), off: L("পেইজটা খুলে দেওয়া হয়েছে। পুরোনো চ্যাট থেকে গেছে।", "The Page is disconnected. Old chats are kept."), off2: "এখানে খুলে দেওয়া হয়েছে, তবে Facebook-কে জানানো যায়নি। Facebook-এর Business Integrations থেকেও অ্যাপটা সরিয়ে দিন।" }[sp.ok ?? ""];
+  const ok = { on: L(`${sp.n || "পেইজ"} যুক্ত হয়েছে। নতুন মেসেজ এখন ইনবক্সে আসবে।`, `${sp.n || "Page"} is connected. New messages will now arrive in the inbox.`), pick: L("অনুমতি পাওয়া গেছে। নিচের কোন পেইজের মেসেজ ইনবক্সে আনবেন, সেটা চালু করুন।", "Access granted. Turn on the Page whose messages you want in the inbox."), off: L("চ্যানেলটা খুলে দেওয়া হয়েছে। পুরোনো চ্যাট থেকে গেছে।", "The channel is disconnected. Old chats are kept."), off2: "এখানে খুলে দেওয়া হয়েছে, তবে Facebook-কে জানানো যায়নি। Facebook-এর Business Integrations থেকেও অ্যাপটা সরিয়ে দিন।" }[sp.ok ?? ""];
   return (
     <div className="mx-auto max-w-3xl space-y-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -46,13 +46,14 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
             <div className="mr-auto min-w-0">
               <div className="font-semibold">{c.name}</div>
               <div className="text-sm text-gray-600">
-                {L("Facebook পেইজ", "Facebook Page")}{c.status === "on" && `, ${L("শেষ মেসেজ", "last message")}: ${when(c.last_in, en) ?? L("এখনো আসেনি", "none yet")}`}
+                {c.channel === "whatsapp" ? "WhatsApp" : L("Facebook পেইজ", "Facebook Page")}{c.status === "on" && `, ${L("শেষ মেসেজ", "last message")}: ${when(c.last_in, en) ?? L("এখনো আসেনি", "none yet")}`}
               </div>
               {c.error && <div className="text-sm font-medium text-red-700">{c.error}</div>}
             </div>
             <span className={`rounded-full px-2.5 py-0.5 text-sm font-semibold ${c.status === "on" ? (c.error ? "bg-red-100 text-red-800" : "bg-green-100 text-green-800") : "bg-gray-200 text-gray-700"}`}>{c.status === "on" ? (c.error ? L("সমস্যা", "Problem") : L("যুক্ত", "Connected")) : L("বন্ধ", "Off")}</span>
             {user.isSuperadmin && (c.status === "on" || c.has) && (
               <form action={setChannel}>
+                <input type="hidden" name="channel" value={c.channel} />
                 <input type="hidden" name="page" value={c.page_id} />
                 <input type="hidden" name="name" value={c.name} />
                 <input type="hidden" name="on" value={c.status === "on" ? "0" : "1"} />
