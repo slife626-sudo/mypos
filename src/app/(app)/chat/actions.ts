@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { requirePerm } from "@/lib/auth";
 import { likeEscape } from "@/lib/crud";
 import { asBatch } from "@/lib/doc-actions";
+import { toolsReady } from "@/lib/chat";
 import { MAX_TEXT, seesCustomers, WINDOW_MS } from "@/lib/chat-shared";
 import { markExpired, pageToken } from "@/lib/channels";
 import { sendText } from "@/lib/messenger";
@@ -144,9 +145,51 @@ export async function chatDraft(id: number, o: { lines: { itemId: number; barcod
     },
   });
   if (!r.ok) return r;
+  if (await toolsReady()) await db.execute(sql`insert into chat_orders (draft_id, chat_id, total) values (${r.id}, ${id}, ${total}) on conflict (draft_id) do nothing`);
   await addNote(id, `অর্ডারের ড্রাফট D-${r.id} তৈরি: ${lines.length}টা বই, ৳${total.toLocaleString("en-IN")}`, user.id);
   const reply = ["আপনার অর্ডার:", ...lines.map((l) => `• ${l.bn}: ${l.qty} কপি`), `মোট ৳${total.toLocaleString("en-IN")} (ডেলিভারি খরচ ছাড়া)`, ...(address ? [`ঠিকানা: ${[name, phone, address].filter(Boolean).join(", ")}`] : ["আপনার নাম, মোবাইল নম্বর ও পুরো ঠিকানা দিন।"]), "সব ঠিক আছে কি না জানাবেন।"].join("\n");
   return { ok: true, draftId: r.id, reply: reply.slice(0, MAX_TEXT) };
+}
+
+/** চ্যাটে লেবেল দেওয়া বা তোলা */
+export async function labelChat(id: number, label: number, on: boolean): Promise<R> {
+  const { c } = await load(id);
+  if (!c) return none;
+  const l = Number(label);
+  if (!Number.isInteger(l) || l <= 0 || !(await toolsReady())) return { ok: false, error: "লেবেল পাওয়া যায়নি" };
+  await db.execute(on
+    ? sql`update chats set labels = array_append(array_remove(labels, ${l}::int), ${l}::int), updated_at = clock_timestamp() where id = ${id} and exists (select 1 from chat_presets where id = ${l} and kind = 'label')`
+    : sql`update chats set labels = array_remove(labels, ${l}::int), updated_at = clock_timestamp() where id = ${id}`);
+  return { ok: true };
+}
+
+/** তৈরি উত্তর ও লেবেলের তালিকা বদলানো: শুধু বিক্রির অনুমতি থাকলে */
+export async function savePreset(o: { id?: number; kind: "reply" | "label"; body: string }): Promise<R> {
+  if (!seesCustomers(await requirePerm("chat.use"))) return { ok: false, error: "এই তালিকা বদলানোর অনুমতি নেই" };
+  if (!(await toolsReady())) return { ok: false, error: "আগে Neon-এ messenger-3.sql চালাতে হবে" };
+  const kind = o.kind === "label" ? "label" : "reply";
+  const body = String(o.body ?? "").trim();
+  const max = kind === "label" ? 40 : 1000;
+  if (!body) return { ok: false, error: "কিছু লিখুন" };
+  if (body.length > max) return { ok: false, error: `${max} অক্ষরের মধ্যে লিখুন` };
+  const id = Number(o.id) || 0;
+  const dup = await db.execute(sql`select count(*)::int as n, coalesce(bool_or(body = ${body} and id <> ${id}), false) as dup from chat_presets where kind = ${kind}`);
+  const d = dup.rows[0] as { n: number; dup: boolean };
+  if (d.dup) return { ok: false, error: "এটা তালিকায় আগেই আছে" };
+  if (!id && d.n >= 40) return { ok: false, error: "সর্বোচ্চ ৪০টা রাখা যায়" };
+  await db.execute(id ? sql`update chat_presets set body = ${body} where id = ${id} and kind = ${kind}` : sql`insert into chat_presets (kind, body) values (${kind}, ${body}) on conflict (kind, body) do nothing`);
+  return { ok: true };
+}
+
+export async function deletePreset(id: number): Promise<R> {
+  if (!seesCustomers(await requirePerm("chat.use"))) return { ok: false, error: "এই তালিকা বদলানোর অনুমতি নেই" };
+  if (!(await toolsReady())) return { ok: false, error: "আগে Neon-এ messenger-3.sql চালাতে হবে" };
+  const n = Number(id) || 0;
+  await db.batch(asBatch([
+    db.execute(sql`update chats set labels = array_remove(labels, ${n}::int), updated_at = clock_timestamp() where ${n}::int = any(labels)`),
+    db.execute(sql`delete from chat_presets where id = ${n}`),
+  ]));
+  return { ok: true };
 }
 
 /** কেউ নিজের তথ্য মুছতে বললে: চ্যাট, সব মেসেজ ও নোট স্থায়ীভাবে মুছে যায়। বিক্রির হিসাব থাকে */

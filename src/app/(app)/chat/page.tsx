@@ -2,6 +2,7 @@ import Link from "next/link";
 import { requirePerm } from "@/lib/auth";
 import { channelsReady, listChannels } from "@/lib/channels";
 import { chatReady } from "@/lib/chat";
+import { seesCustomers } from "@/lib/chat-shared";
 import { allowedWarehouses } from "@/lib/docs";
 import { getLang } from "@/lib/i18n";
 import { metaKeys } from "@/lib/messenger";
@@ -27,7 +28,7 @@ export default async function ChatPage({ searchParams }: { searchParams: Promise
             <span className="mr-auto">{none ? L("এখনো কোনো পেইজ যুক্ত হয়নি, তাই মেসেজ আসছে না।", "No Page is connected yet, so no messages will arrive.") : bad.length ? `${bad.map((c) => c.name).join(", ")}: ${L("আবার যুক্ত করতে হবে।", "please reconnect.")}` : `${L("যুক্ত আছে", "Connected")}: ${on.map((c) => c.name).join(", ") || "Facebook"}`}</span>
             {(user.isSuperadmin || chReady) && <Link href="/chat/channels" className="btn-outline min-h-10">{L("চ্যানেল", "Channels")}</Link>}
           </div>
-          <Inbox uid={user.id} first={Number(sp.id) || 0} warehouses={whs} canDraft={user.perms.has("sales.create") && whs.length > 0} lang={lang} canDelete={user.isSuperadmin} />
+          <Inbox uid={user.id} first={Number(sp.id) || 0} warehouses={whs} canDraft={user.perms.has("sales.create") && whs.length > 0} lang={lang} canDelete={user.isSuperadmin} canEdit={seesCustomers(user)} />
         </>
       )}
     </div>

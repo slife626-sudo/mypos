@@ -5,7 +5,7 @@ import { bdPhone, statusBn } from "./courier-shared";
 import { courierReady } from "./courier";
 import { channelsReady, pageToken, pageOff } from "./channels";
 import { profileName } from "./messenger";
-import { ATT_BN, type Att, type ChatRow, type Feed, type Filter, type Msg, type Panel } from "./chat-shared";
+import { ATT_BN, type Att, type ChatRow, type Feed, type Filter, type Msg, type Panel, type Preset, type Stats } from "./chat-shared";
 
 let ready = false;
 /** sql/messenger.sql চালানো হয়েছে কি না */
@@ -13,6 +13,15 @@ export async function chatReady(): Promise<boolean> {
   if (ready) return true;
   const r = await db.execute(sql`select to_regclass('public.chat_messages') is not null as ok`);
   return (ready = Boolean((r.rows[0] as { ok: boolean }).ok));
+}
+
+let tools = false;
+/** sql/messenger-3.sql চালানো হয়েছে কি না (তৈরি উত্তর, লেবেল) */
+export async function toolsReady(): Promise<boolean> {
+  if (tools) return true;
+  const r = await db.execute(sql`select to_regclass('public.chat_presets') is not null and to_regclass('public.chat_orders') is not null
+    and exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'chats' and column_name = 'labels') as ok`);
+  return (tools = Boolean((r.rows[0] as { ok: boolean }).ok));
 }
 
 /* ---------- Meta থেকে আসা ---------- */
@@ -96,19 +105,22 @@ const WAIT = sql`c.status = 'open' and c.last_dir = 'in'`;
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 const row = (x: Record<string, unknown>) => ({ ...x, id: Number(x.id), last_at: iso(x.last_at), last_in_at: iso(x.last_in_at) }) as ChatRow;
 
-export async function feed(uid: number, o: { f: Filter; q: string; id: number; v: string; full: boolean }): Promise<Feed> {
+export async function feed(uid: number, o: { f: Filter; q: string; id: number; v: string; full: boolean; label: number }): Promise<Feed> {
   // আগে শুধু "কিছু বদলেছে কি না": না বদলালে আর কিছু পড়তে হয় না
   const s = (await db.execute(sql`select coalesce(max(updated_at)::text, '') as v, count(*)::int as n from chats`)).rows[0] as { v: string; n: number };
   const v = `${s.v}/${s.n}`;
   if (o.v && o.v === v) return { same: true };
   const like = `%${o.q.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
   const digits = o.q.replace(/[০-৯]/g, (c) => String(c.charCodeAt(0) - 2534)).replace(/\D/g, "");
-  const where = o.q
+  const tl = await toolsReady();
+  const base = o.q
     ? sql`(c.name ilike ${like} or k.name ilike ${like} ${digits.length >= 4 ? sql`or regexp_replace(coalesce(k.phone, ''), '\\D', '', 'g') like ${`%${digits}%`}` : sql``}
         or exists (select 1 from chat_messages m where m.chat_id = c.id and m.body ilike ${like}))`
     : o.f === "wait" ? WAIT : o.f === "mine" ? sql`c.status = 'open' and c.assigned_to = ${uid}` : o.f === "done" ? sql`c.status = 'done'` : sql`true`;
-  const pageCol = (await channelsReady()) ? sql`, (select h.name from chat_channels h where h.channel = c.channel and h.page_id = c.page_id) as page` : sql`, null::text as page`;
-  const [list, cnt, chat, msgs] = await Promise.all([
+  const where = tl && o.label ? sql`(${base}) and ${o.label}::int = any(c.labels)` : base;
+  const extra = (await channelsReady()) ? sql`, (select h.name from chat_channels h where h.channel = c.channel and h.page_id = c.page_id) as page` : sql`, null::text as page`;
+  const pageCol = tl ? sql`${extra}, c.labels` : sql`${extra}, '{}'::int[] as labels`;
+  const [list, cnt, chat, msgs, pre, st] = await Promise.all([
     db.execute(sql`select ${COLS}${pageCol} ${JOIN} where ${where} order by c.last_at desc nulls last limit 80`),
     db.execute(sql`select count(*) filter (where ${WAIT})::int as w, count(*) filter (where c.status = 'open' and c.assigned_to = ${uid})::int as m from chats c`),
     o.id ? db.execute(sql`select ${COLS}${pageCol} ${JOIN} where c.id = ${o.id}`) : null,
@@ -116,11 +128,19 @@ export async function feed(uid: number, o: { f: Filter; q: string; id: number; v
       ? db.execute(sql`select * from (select m.id, m.dir, m.body, m.atts, m.status, m.error, coalesce(nullif(u.full_name, ''), u.username) as by, m.at from chat_messages m left join users u on u.id = m.sent_by
           where m.chat_id = ${o.id} order by m.at desc, m.id desc limit 150) x order by at, id`)
       : null,
+    tl ? db.execute(sql`select id, kind, body from chat_presets order by id`) : null,
+    tl
+      ? db.execute(sql`with d as (select (date_trunc('day', now() at time zone 'Asia/Dhaka') at time zone 'Asia/Dhaka') as t)
+          select (select count(*)::int from chats c, d where c.last_in_at >= d.t) as today,
+            (select count(*)::int from chat_orders o, d where o.created_at >= d.t) as n, (select coalesce(sum(o.total), 0)::float from chat_orders o, d where o.created_at >= d.t) as total`)
+      : null,
   ]);
   const c = chat?.rows[0] ? row(chat.rows[0] as Record<string, unknown>) : null;
   const ms = ((msgs?.rows ?? []) as Record<string, unknown>[]).map((x) => ({ ...x, id: Number(x.id), at: iso(x.at) })) as Msg[];
   const n = cnt.rows[0] as { w: number; m: number };
-  return { v, list: (list.rows as Record<string, unknown>[]).map(row), waiting: n.w, mine: n.m, chat: c, msgs: ms, panel: c && o.full ? await panelOf(c, ms) : null };
+  const x = st?.rows[0] as { today: number; n: number; total: number } | undefined;
+  const stats: Stats | null = x ? { today: x.today, orders: o.full ? { n: x.n, total: x.total } : null } : null;
+  return { v, list: (list.rows as Record<string, unknown>[]).map(row), waiting: n.w, mine: n.m, chat: c, msgs: ms, panel: c && o.full ? await panelOf(c, ms) : null, tools: stats && pre ? { presets: pre.rows as Preset[], stats } : null };
 }
 
 async function panelOf(c: ChatRow, msgs: Msg[]): Promise<Panel> {
