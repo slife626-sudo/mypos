@@ -5,7 +5,7 @@ import { bdPhone, statusBn } from "./courier-shared";
 import { courierReady } from "./courier";
 import { channelsReady, pageToken, pageOff } from "./channels";
 import { profileName } from "./messenger";
-import { ATT_BN, type Att, type ChatRow, type Feed, type Filter, type Msg, type Panel, type Preset, type Stats } from "./chat-shared";
+import { ATT_BN, type Att, type ChatRow, type Feed, type Filter, type Msg, type Note, type Panel, type Preset, type Stats } from "./chat-shared";
 
 let ready = false;
 /** sql/messenger.sql চালানো হয়েছে কি না */
@@ -120,7 +120,7 @@ export async function feed(uid: number, o: { f: Filter; q: string; id: number; v
   const where = tl && o.label ? sql`(${base}) and ${o.label}::int = any(c.labels)` : base;
   const extra = (await channelsReady()) ? sql`, (select h.name from chat_channels h where h.channel = c.channel and h.page_id = c.page_id) as page` : sql`, null::text as page`;
   const pageCol = tl ? sql`${extra}, c.labels` : sql`${extra}, '{}'::int[] as labels`;
-  const [list, cnt, chat, msgs, pre, st] = await Promise.all([
+  const [list, cnt, chat, msgs, pre, st, nt] = await Promise.all([
     db.execute(sql`select ${COLS}${pageCol} ${JOIN} where ${where} order by c.last_at desc nulls last limit 80`),
     db.execute(sql`select count(*) filter (where ${WAIT})::int as w, count(*) filter (where c.status = 'open' and c.assigned_to = ${uid})::int as m from chats c`),
     o.id ? db.execute(sql`select ${COLS}${pageCol} ${JOIN} where c.id = ${o.id}`) : null,
@@ -134,13 +134,16 @@ export async function feed(uid: number, o: { f: Filter; q: string; id: number; v
           select (select count(*)::int from chats c, d where c.last_in_at >= d.t) as today,
             (select count(*)::int from chat_orders o, d where o.created_at >= d.t) as n, (select coalesce(sum(o.total), 0)::float from chat_orders o, d where o.created_at >= d.t) as total`)
       : null,
+    // ড্রাফট তৈরির খবর নিজে থেকে লেখা হয়, সেটা মেসেজের মাঝেই থাকে
+    o.id ? db.execute(sql`select m.id, m.body, coalesce(nullif(u.full_name, ''), u.username) as by, m.at from chat_messages m left join users u on u.id = m.sent_by
+          where m.chat_id = ${o.id} and m.dir = 'note' and m.body not like 'অর্ডারের ড্রাফট D-%' order by m.at desc, m.id desc limit 30`) : null,
   ]);
   const c = chat?.rows[0] ? row(chat.rows[0] as Record<string, unknown>) : null;
   const ms = ((msgs?.rows ?? []) as Record<string, unknown>[]).map((x) => ({ ...x, id: Number(x.id), at: iso(x.at) })) as Msg[];
   const n = cnt.rows[0] as { w: number; m: number };
   const x = st?.rows[0] as { today: number; n: number; total: number } | undefined;
   const stats: Stats | null = x ? { today: x.today, orders: o.full ? { n: x.n, total: x.total } : null } : null;
-  return { v, list: (list.rows as Record<string, unknown>[]).map(row), waiting: n.w, mine: n.m, chat: c, msgs: ms, panel: c && o.full ? await panelOf(c, ms) : null, tools: stats && pre ? { presets: pre.rows as Preset[], stats } : null };
+  return { v, list: (list.rows as Record<string, unknown>[]).map(row), waiting: n.w, mine: n.m, chat: c, msgs: ms, notes: ((nt?.rows ?? []) as Record<string, unknown>[]).map((x) => ({ ...x, id: Number(x.id), at: iso(x.at) })) as Note[], panel: c && o.full ? await panelOf(c, ms) : null, tools: stats && pre ? { presets: pre.rows as Preset[], stats } : null };
 }
 
 async function panelOf(c: ChatRow, msgs: Msg[]): Promise<Panel> {

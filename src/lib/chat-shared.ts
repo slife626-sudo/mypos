@@ -2,7 +2,11 @@
 export const WINDOW_MS = 24 * 3600 * 1000;
 export const MAX_TEXT = 2000;
 export type Filter = "wait" | "mine" | "all" | "done";
-export type Att = { t: string; u: string | null; n?: string };
+/** t = "card" হলে বইয়ের কার্ড: n নাম, s দাম ও লেখক, i প্রচ্ছদ, u ওয়েবসাইটের লিংক */
+export type Att = { t: string; u: string | null; n?: string; s?: string; i?: string | null };
+/** পাঠানোর আগে দেখানো বইয়ের কার্ড। url না থাকলে বইটা ওয়েবসাইটে নেই */
+export type BookCard = { id: number; title: string; sub: string; image: string | null; wide: string | null; url: string | null };
+export type Note = { id: number; body: string; by: string | null; at: string };
 export type ChatRow = { id: number; channel: string; name: string | null; customer_id: number | null; customer: string | null; assigned_to: number | null; assignee: string | null; status: "open" | "done"; unread: number; last_text: string | null; last_dir: string | null; last_at: string | null; last_in_at: string | null; /** কোন পেইজের */ page: string | null; labels: number[] };
 /** তৈরি উত্তর বা লেবেল */
 export type Preset = { id: number; kind: "reply" | "label"; body: string };
@@ -17,8 +21,8 @@ export type Panel = {
   guess: { id: number; name: string; phone: string } | null;
   phone: string | null;
 };
-export type Feed = { same: true } | { v: string; list: ChatRow[]; waiting: number; mine: number; chat: ChatRow | null; msgs: Msg[]; panel: Panel | null; /** messenger-3.sql না চালানো হলে null */ tools: { presets: Preset[]; stats: Stats } | null };
+export type Feed = { same: true } | { v: string; list: ChatRow[]; waiting: number; mine: number; chat: ChatRow | null; msgs: Msg[]; notes: Note[]; panel: Panel | null; /** messenger-3.sql না চালানো হলে null */ tools: { presets: Preset[]; stats: Stats } | null };
 export const chatName = (c: Pick<ChatRow, "id" | "name" | "customer">) => c.customer || c.name || `কাস্টমার #${c.id}`;
-export const ATT_BN: Record<string, string> = { image: "ছবি", audio: "ভয়েস", video: "ভিডিও", file: "ফাইল", sticker: "স্টিকার" };
+export const ATT_BN: Record<string, string> = { image: "ছবি", audio: "ভয়েস", video: "ভিডিও", file: "ফাইল", sticker: "স্টিকার", card: "বইয়ের কার্ড" };
 /** কাস্টমারের বাকি, ঠিকানা ও কেনাকাটা: শুধু বিক্রির অনুমতি থাকলে। শুধু চ্যাটের লগইনে দেখায় না */
 export const seesCustomers = (u: { perms: Set<string> }) => u.perms.has("sales.view") || u.perms.has("sales.create");

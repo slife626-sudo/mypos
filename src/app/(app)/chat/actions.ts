@@ -7,9 +7,10 @@ import { likeEscape } from "@/lib/crud";
 import { asBatch } from "@/lib/doc-actions";
 import { toolsReady } from "@/lib/chat";
 import { unreadChanged } from "@/lib/chat-unread";
-import { MAX_TEXT, seesCustomers, WINDOW_MS } from "@/lib/chat-shared";
+import { bookCards } from "@/lib/chat-cards";
+import { type Att, type BookCard, MAX_TEXT, seesCustomers, WINDOW_MS } from "@/lib/chat-shared";
 import { markExpired, pageToken } from "@/lib/channels";
-import { sendText } from "@/lib/messenger";
+import { sendCards, sendText } from "@/lib/messenger";
 import { EMPTY_SHIP } from "@/lib/shipping";
 import { TIERS, TIER_KEYS } from "@/lib/tiers";
 import { saveSaleDraft } from "../sales/actions";
@@ -31,10 +32,33 @@ export async function sendChat(id: number, raw: string): Promise<R> {
   const text = String(raw ?? "").trim();
   if (!text) return { ok: false, error: "কিছু লিখুন" };
   if (text.length > MAX_TEXT) return { ok: false, error: `একবারে ${MAX_TEXT} অক্ষরের বেশি পাঠানো যায় না` };
+  return deliver(user.id, c, { body: text, atts: [], brief: text }, (tk) => sendText(tk, c.page_id, c.ext_id, text));
+}
+
+/** বাছা বইয়ের কার্ডগুলো পাঠানোর আগে কেমন দেখাবে */
+export async function previewCards(id: number, itemIds: number[]): Promise<BookCard[]> {
+  await requirePerm("sales.create");
+  const { c } = await load(id);
+  return c ? bookCards(Array.isArray(itemIds) ? itemIds : [], c.customer_id) : [];
+}
+
+/** বইয়ের কার্ড পাঠানো। দাম ও লিংক সার্ভারে নতুন করে বসে */
+export async function sendBooks(id: number, itemIds: number[]): Promise<R> {
+  await requirePerm("sales.create");
+  const { user, c } = await load(id);
+  if (!c) return none;
+  const cards = await bookCards(Array.isArray(itemIds) ? itemIds : [], c.customer_id);
+  if (!cards.length) return { ok: false, error: "বইটা এখন আর তালিকায় নেই" };
+  const atts: Att[] = cards.map((x) => ({ t: "card", u: x.url, n: x.title, s: x.sub, i: x.image }));
+  return deliver(user.id, c, { body: null, atts, brief: `📖 ${cards.map((x) => x.title).join(", ")}` }, (tk) => sendCards(tk, c.page_id, c.ext_id, cards));
+}
+
+async function deliver(uid: number, c: Chat, m0: { body: string | null; atts: Att[]; brief: string }, go: (token: string | null) => ReturnType<typeof sendText>): Promise<R> {
+  const id = c.id;
   if (c.channel !== "messenger") return { ok: false, error: "এই মাধ্যমে পাঠানো এখনো চালু হয়নি" };
   if (!c.last_in_at || Date.now() - new Date(c.last_in_at).getTime() > WINDOW_MS) return { ok: false, error: "কাস্টমারের শেষ মেসেজের পর ২৪ ঘণ্টা পার হয়েছে। তিনি আবার লিখলে উত্তর দেওয়া যাবে।" };
-  const m = (await db.execute(sql`insert into chat_messages (chat_id, dir, body, status, sent_by) values (${id}, 'out', ${text}, 'sending', ${user.id}) returning id`)).rows[0] as { id: number };
-  const r = await sendText(await pageToken(c.page_id), c.page_id, c.ext_id, text);
+  const m = (await db.execute(sql`insert into chat_messages (chat_id, dir, body, atts, status, sent_by) values (${id}, 'out', ${m0.body}, ${JSON.stringify(m0.atts)}::jsonb, 'sending', ${uid}) returning id`)).rows[0] as { id: number };
+  const r = await go(await pageToken(c.page_id));
   if (!r.ok) {
     if (r.expired) await markExpired(c.page_id, r.error);
     const error = r.unsure ? `${r.error}। গেছে কি না নিশ্চিত নয়, Facebook-এ দেখে তারপর আবার পাঠান।` : r.error;
@@ -44,12 +68,12 @@ export async function sendChat(id: number, raw: string): Promise<R> {
     ]));
     return { ok: false, error };
   }
-  const brief = text.replace(/\s+/g, " ").slice(0, 200);
+  const brief = m0.brief.replace(/\s+/g, " ").slice(0, 200);
   await db.batch(asBatch([
     // Facebook-এর নিজের কপি (echo) আগে এসে গেলে সেটা সরিয়ে আমাদেরটা রাখি, যাতে কে পাঠিয়েছে থাকে
     db.execute(sql`delete from chat_messages where ext_id = ${r.mid} and id <> ${m.id}`),
     db.execute(sql`update chat_messages set status = 'sent', ext_id = ${r.mid} where id = ${m.id}`),
-    db.execute(sql`update chats set last_text = ${brief}, last_dir = 'out', last_at = greatest(last_at, now()), unread = 0, assigned_to = coalesce(assigned_to, ${user.id}), updated_at = clock_timestamp() where id = ${id}`),
+    db.execute(sql`update chats set last_text = ${brief}, last_dir = 'out', last_at = greatest(last_at, now()), unread = 0, assigned_to = coalesce(assigned_to, ${uid}), updated_at = clock_timestamp() where id = ${id}`),
   ]));
   unreadChanged();
   return { ok: true };

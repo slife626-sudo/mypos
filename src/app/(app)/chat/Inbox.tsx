@@ -2,10 +2,9 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ATT_BN, MAX_TEXT, WINDOW_MS, chatName, type ChatRow, type Feed, type Filter, type Msg, type Panel, type Preset } from "@/lib/chat-shared";
-import { TIERS } from "@/lib/tiers";
+import { type BookCard, ATT_BN, MAX_TEXT, WINDOW_MS, chatName, type ChatRow, type Feed, type Filter, type Msg, type Note, type Panel, type Preset } from "@/lib/chat-shared";
 import type { ItemHit } from "@/lib/item-hit";
-import { chatDraft, deleteChat, findCustomers, labelChat, noteChat, seenChat, sendChat, setChat } from "./actions";
+import { chatDraft, deleteChat, findCustomers, labelChat, noteChat, previewCards, seenChat, sendBooks, sendChat, setChat } from "./actions";
 import { checkChats } from "@/components/ChatBell";
 import { Presets } from "./Presets";
 
@@ -164,7 +163,7 @@ export function Inbox({ uid, first, warehouses, canDraft, lang, canDelete, canEd
           </ul>
         </aside>
         {chat ? (
-          <Thread key={chat.id} uid={uid} chat={chat} msgs={d!.msgs} panel={d!.panel} presets={tools?.presets ?? []} warehouses={warehouses} canDraft={canDraft} canDelete={canDelete} back={() => setId(0)} reload={() => load(true)} />
+          <Thread key={chat.id} uid={uid} chat={chat} msgs={d!.msgs} notes={d!.notes} panel={d!.panel} presets={tools?.presets ?? []} warehouses={warehouses} canDraft={canDraft} canDelete={canDelete} back={() => setId(0)} reload={() => load(true)} />
         ) : (
           <div className="hidden flex-col items-center justify-center gap-3 bg-[#eef2f7] p-8 text-center text-gray-600 lg:col-span-2 lg:flex"><span className="grid h-16 w-16 place-items-center rounded-full bg-white text-brand"><Ico n="chat" s={30} /></span>{id && !d ? L("আনা হচ্ছে…", "Loading…") : L("বাঁ দিক থেকে একটা চ্যাট খুলুন", "Open a chat from the list on the left")}</div>
         )}
@@ -201,9 +200,9 @@ function Card({ label, value, icon, sub, warn, onClick }: { label: string; value
   return onClick ? <button type="button" onClick={onClick} className={`${cls} hover:border-brand`}>{body}</button> : <div className={cls}>{body}</div>;
 }
 
-function Thread({ uid, chat, msgs, panel, presets, warehouses, canDraft, canDelete, back, reload }: { uid: number; chat: ChatRow; msgs: Msg[]; panel: Panel | null; presets: Preset[]; warehouses: Wh[]; canDraft: boolean; canDelete: boolean; back: () => void; reload: () => Promise<void> }) {
+function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, canDelete, back, reload }: { uid: number; chat: ChatRow; msgs: Msg[]; notes: Note[]; panel: Panel | null; presets: Preset[]; warehouses: Wh[]; canDraft: boolean; canDelete: boolean; back: () => void; reload: () => Promise<void> }) {
   const [text, setText] = useState("");
-  const [note, setNote] = useState(false);
+  const [cards, setCards] = useState<BookCard[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const box = useRef<HTMLDivElement>(null);
@@ -232,18 +231,30 @@ function Thread({ uid, chat, msgs, panel, presets, warehouses, canDraft, canDele
   };
   const submit = async () => {
     const t = text.trim();
-    if (!t || busy) return;
-    if (await run(() => (note ? noteChat(chat.id, t) : sendChat(chat.id, t)))) {
+    if (busy || closed || (!t && !cards.length)) return;
+    if (t) {
+      if (!(await run(() => sendChat(chat.id, t)))) return;
       setText("");
-      setNote(false);
     }
+    if (cards.length && (await run(() => sendBooks(chat.id, cards.map((c) => c.id))))) setCards([]);
   };
   /** লেখা উত্তরের ঘরে বসে, নিজে থেকে যায় না */
   const put = (t: string) => {
-    setNote(false);
     setText((x) => (x.trim() ? `${x.trimEnd()}\n${t}` : t).slice(0, MAX_TEXT));
     input.current?.focus();
   };
+  const pick = async (itemId: number) => {
+    if (cards.some((c) => c.id === itemId)) return setCards((x) => x.filter((c) => c.id !== itemId));
+    if (cards.length >= 10) return setErr(L("একবারে সর্বোচ্চ ১০টা বই পাঠানো যায়", "You can send up to 10 books at once"));
+    setErr("");
+    try {
+      const [c] = await previewCards(chat.id, [itemId]);
+      if (c) setCards((x) => (x.some((y) => y.id === c.id) ? x : [...x, c]));
+    } catch {
+      setErr(L("বইয়ের কার্ড আনা যায়নি, আবার চাপুন।", "Could not load the book card, please try again."));
+    }
+  };
+  const touch = window.matchMedia("(pointer: coarse)").matches;
   const labels = presets.filter((p) => p.kind === "label");
   const replies = presets.filter((p) => p.kind === "reply");
   let day = "";
@@ -301,32 +312,74 @@ function Thread({ uid, chat, msgs, panel, presets, warehouses, canDraft, canDele
         </div>
         <div className="space-y-2 border-t border-gray-200 p-3">
           {err && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{err}</p>}
-          {!closed && !note && replies.length > 0 && (
+          {!closed && replies.length > 0 && (
             <div className="flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label={L("তৈরি উত্তর", "Saved replies")}>
               {replies.map((r) => <button key={r.id} type="button" title={r.body} onClick={() => put(r.body)} className="min-h-9 max-w-60 shrink-0 truncate rounded-full border border-gray-300 px-3 text-sm hover:bg-gray-100">{r.body}</button>)}
             </div>
           )}
-          <textarea ref={input} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void submit(); } }} rows={text.includes("\n") ? 6 : 2} maxLength={MAX_TEXT} disabled={closed && !note} aria-label={note ? L("নোট", "Note") : L("উত্তর", "Reply")} placeholder={note ? L("শুধু আপনারা দেখবেন, কাস্টমার দেখবেন না", "Only your team sees this, not the customer") : closed ? L("কাস্টমার আবার লিখলে উত্তর দেওয়া যাবে", "You can reply once the customer writes again") : L("উত্তর লিখুন (Ctrl+Enter চাপলে যাবে)", "Write a reply (Ctrl+Enter to send)")} className={`input resize-y ${note ? "bg-amber-50" : ""}`} />
-          <div className="flex items-center justify-between gap-2">
-            <label className="flex min-h-10 items-center gap-2 text-sm"><input type="checkbox" checked={note} onChange={(e) => setNote(e.target.checked)} /> {L("নিজেদের নোট", "Internal note")}</label>
-            <button type="button" onClick={submit} disabled={busy || !text.trim() || (closed && !note)} className="btn-primary min-h-10 px-5 disabled:opacity-50">{busy ? L("হচ্ছে…", "Working…") : note ? L("নোট রাখুন", "Save note") : <>{L("পাঠান", "Send")} <Ico n="send" s={17} /></>}</button>
+          {cards.length > 0 && (
+            <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label={L("পাঠানোর বই", "Books to send")}>
+              {cards.map((c) => (
+                <div key={c.id} className="flex w-72 shrink-0 gap-2 rounded-xl border border-gray-200 bg-gray-50 p-2 text-sm">
+                  <Cover src={c.image} cls="h-16 w-12" />
+                  <div className="min-w-0 flex-1"><b className="block truncate">{c.title}</b><span className="block truncate text-gray-700">{c.sub}</span>{!c.url && <span className="text-xs text-amber-800">{L("ওয়েবসাইটে নেই, লিংক যাবে না", "Not on the website, no link")}</span>}</div>
+                  <button type="button" onClick={() => setCards((x) => x.filter((y) => y.id !== c.id))} className="h-8 w-8 shrink-0 text-gray-600 hover:text-red-700" aria-label={`${L("বাদ দিন", "Remove")}: ${c.title}`}>✕</button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex items-end gap-2">
+            <textarea
+              ref={input}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                // কম্পিউটারে Enter-এ যায়, Shift+Enter-এ নতুন লাইন। মোবাইলে Enter মানে নতুন লাইনই
+                if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || (touch && !e.ctrlKey && !e.metaKey)) return;
+                e.preventDefault();
+                void submit();
+              }}
+              rows={text.includes("\n") ? 6 : 2}
+              maxLength={MAX_TEXT}
+              disabled={closed}
+              aria-label={L("উত্তর", "Reply")}
+              placeholder={closed ? L("কাস্টমার আবার লিখলে উত্তর দেওয়া যাবে", "You can reply once the customer writes again") : touch ? L("উত্তর লিখুন", "Write a reply") : L("উত্তর লিখুন। Enter চাপলে যাবে, Shift+Enter-এ নতুন লাইন", "Write a reply. Enter to send, Shift+Enter for a new line")}
+              className="input flex-1 resize-y"
+            />
+            <button type="button" onClick={submit} disabled={busy || closed || (!text.trim() && !cards.length)} className="btn-primary min-h-11 px-4 disabled:opacity-50">{busy ? L("হচ্ছে…", "Working…") : <>{L("পাঠান", "Send")} <Ico n="send" s={17} /></>}</button>
           </div>
         </div>
       </section>
-      {/* শুধু চ্যাটের লগইনে কাস্টমারের তথ্য নেই, তাই ঘরটাও নেই */}
-      <aside className={panel || canDraft ? "flex min-h-0 flex-col gap-4 overflow-y-auto border-gray-200 p-4 max-lg:border-t lg:w-[310px] lg:border-l" : "hidden"}>
+      <aside className="flex min-h-0 flex-col gap-4 overflow-y-auto border-gray-200 p-4 max-lg:border-t lg:w-[320px] lg:border-l">
         {panel && <Customer chat={chat} panel={panel} run={run} busy={busy} />}
-        {canDraft && <Order chat={chat} panel={panel} warehouses={warehouses} canQuote={!closed} onQuote={put} onDone={(reply) => { setNote(false); setText(reply); void reload(); }} />}
+        <Notes notes={notes} busy={busy} save={(t) => run(() => noteChat(chat.id, t))} />
+        {canDraft && <Order chat={chat} panel={panel} warehouses={warehouses} canSend={!closed} picked={cards.map((c) => c.id)} onPick={pick} onDone={(reply) => { setText(reply); void reload(); }} />}
       </aside>
     </>
   );
 }
 
 function Bubble({ m }: { m: Msg }) {
-  if (m.dir === "note") return <div className="max-w-[85%] self-center rounded-lg bg-amber-50 px-3 py-1.5 text-center text-sm whitespace-pre-wrap text-amber-950">{m.body}<div className="text-xs text-amber-800">{L("নোট", "Note")}, {m.by ?? ""} {clock(m.at)}</div></div>;
+  if (m.dir === "note") return <div className="max-w-[85%] self-center rounded-lg bg-amber-50 px-3 py-1.5 text-center text-sm whitespace-pre-wrap text-amber-950">{m.body}<div className="text-xs text-amber-800">{L("নোট, কাস্টমার দেখেন না", "Note, not visible to the customer")}, {m.by ?? ""} {clock(m.at)}</div></div>;
   const out = m.dir === "out";
   const bad = m.status === "failed" || m.status === "check";
   const dark = out && !bad;
+  if (m.atts[0]?.t === "card")
+    return (
+      <div className="max-w-full self-end">
+        <div className="flex max-w-full gap-2 overflow-x-auto">
+          {m.atts.map((a, i) => (
+            <div key={i} className={`w-60 shrink-0 overflow-hidden rounded-2xl bg-white shadow-sm ${bad ? "border border-red-300" : ""}`}>
+              <div className="flex justify-center bg-gray-200 py-2"><Cover src={a.i ?? null} cls="h-32 w-24" /></div>
+              <div className="p-3 text-[15px]"><b className="line-clamp-2">{a.n}</b><div className="text-sm text-gray-700">{a.s}</div></div>
+              {a.u && <a href={a.u} target="_blank" rel="noreferrer" className="block border-t border-gray-200 py-2.5 text-center text-sm font-semibold text-brand hover:bg-gray-50">{L("বইটি দেখুন", "View book")}</a>}
+            </div>
+          ))}
+        </div>
+        <div className="mt-1 text-right text-xs text-gray-600">{m.by ?? ""} {clock(m.at)}{m.status === "sending" && L(", যাচ্ছে…", ", sending…")}</div>
+        {bad && <div className="text-right text-xs font-semibold text-red-700">{m.status === "failed" ? L("যায়নি: ", "Not sent: ") : ""}{m.error}</div>}
+      </div>
+    );
   return (
     <div className={`max-w-[82%] rounded-2xl px-3 py-2 text-[15px] ${bad ? "self-end border border-red-300 bg-red-50" : out ? "self-end rounded-br-md bg-brand text-white" : "self-start rounded-bl-md bg-white shadow-sm"}`}>
       {m.atts.map((a, i) =>
@@ -347,6 +400,34 @@ function Bubble({ m }: { m: Msg }) {
       <div className={`text-right text-xs ${dark ? "text-white" : "text-gray-500"}`}>{out && (m.by ?? L("Facebook থেকে", "via Facebook"))} {clock(m.at)}{m.status === "sending" && L(", যাচ্ছে…", ", sending…")}</div>
       {bad && <div className="text-xs font-semibold text-red-700">{m.status === "failed" ? L("যায়নি: ", "Not sent: ") : ""}{m.error}</div>}
     </div>
+  );
+}
+
+function Cover({ src, cls }: { src: string | null; cls: string }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return src ? <img src={src} alt="" className={`${cls} shrink-0 rounded bg-white object-contain`} /> : <span aria-hidden className={`${cls} grid shrink-0 place-items-center rounded bg-emerald-700 text-2xl text-white`}>📖</span>;
+}
+
+/** নিজেদের নোট: উত্তরের ঘর থেকে আলাদা, যাতে ভুলে কাস্টমারের কাছে না যায় */
+function Notes({ notes, busy, save }: { notes: Note[]; busy: boolean; save: (t: string) => Promise<boolean> }) {
+  const [v, setV] = useState("");
+  const [all, setAll] = useState(false);
+  return (
+    <form
+      className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (v.trim() && (await save(v.trim()))) setV("");
+      }}
+    >
+      <h2 className="font-semibold">{L("নিজেদের নোট", "Internal notes")}</h2>
+      {(all ? notes : notes.slice(0, 3)).map((n) => <div key={n.id} className="border-l-2 border-amber-400 pl-2"><div className="break-words whitespace-pre-wrap">{n.body}</div><div className="text-xs text-amber-900">{n.by ?? ""}, {dayOf(n.at)} {clock(n.at)}</div></div>)}
+      {notes.length > 3 && <button type="button" onClick={() => setAll(!all)} className="min-h-8 text-xs font-semibold underline">{all ? L("কম দেখান", "Show less") : L(`আরও ${bn(notes.length - 3)}টা`, `${notes.length - 3} more`)}</button>}
+      <div className="flex gap-2">
+        <input value={v} onChange={(e) => setV(e.target.value)} maxLength={2000} className="input min-w-0 flex-1" placeholder={L("কাস্টমার দেখবেন না", "The customer never sees this")} aria-label={L("নতুন নোট", "New note")} />
+        <button disabled={busy || !v.trim()} className="btn-outline min-h-10 shrink-0 bg-white disabled:opacity-50">{L("রাখুন", "Save")}</button>
+      </div>
+    </form>
   );
 }
 
@@ -395,24 +476,7 @@ function Customer({ chat, panel, run, busy }: { chat: ChatRow; panel: Panel | nu
 }
 
 type Line = { itemId: number; barcode: string | null; name: string; price: number; stock: number | null; qty: number };
-/** কাস্টমারকে বলার মতো এক লাইন: দাম ও আছে কি না। কত কপি আছে সেটা লেখা হয় না */
-function quote(h: ItemHit, tier: string | null | undefined): string {
-  const t = (n: number) => `৳${Math.round(n).toLocaleString("en-IN")}`;
-  const name = h.nameBn || h.name;
-  const out = h.stock !== null && Number(h.stock) <= 0;
-  const vs = (h.variants ?? []).filter((v) => v.status !== "CLOSED" && Number(v.price) > 0);
-  let price = `দাম ${t(Number(h.salePrice))}`;
-  if (new Set(vs.map((v) => Number(v.price))).size > 1) price = `দাম ${vs.map((v) => `${v.description?.trim() ? v.description.trim() + " " : ""}${t(Number(v.price))}`).join(", ")}`;
-  else {
-    const d = TIERS.find((x) => x.key === tier);
-    const pct = d ? Number(h.tiers?.[d.key] ?? d.def) : 0;
-    // ড্রাফটের মতোই পয়সা বাদ, যাতে বলা দাম আর বিলের দাম এক থাকে
-    if (pct > 0) price += `, আপনার জন্য ${t(Math.floor(Math.round(Number(h.salePrice) * (100 - pct)) / 100))}`;
-  }
-  return `${name}: ${price}।${h.stock === null ? "" : out ? " এখন স্টকে নেই।" : " স্টকে আছে।"}`;
-}
-
-function Order({ chat, panel, warehouses, canQuote, onQuote, onDone }: { chat: ChatRow; panel: Panel | null; warehouses: Wh[]; canQuote: boolean; onQuote: (t: string) => void; onDone: (reply: string) => void }) {
+function Order({ chat, panel, warehouses, canSend, picked, onPick, onDone }: { chat: ChatRow; panel: Panel | null; warehouses: Wh[]; canSend: boolean; picked: number[]; onPick: (itemId: number) => Promise<void>; onDone: (reply: string) => void }) {
   const [wh, setWh] = useState(warehouses[0]?.id ?? 0);
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<ItemHit[]>([]);
@@ -455,10 +519,10 @@ function Order({ chat, panel, warehouses, canQuote, onQuote, onDone }: { chat: C
   };
   return (
     <div className="space-y-2 border-t border-gray-200 pt-4 text-sm">
-      <div className="flex items-center justify-between gap-2"><h2 className="text-base font-semibold">{L("অর্ডার নিন", "Take an order")}</h2>{warehouses.length > 1 && <select value={wh} onChange={(e) => { setWh(Number(e.target.value)); setLines((ls) => ls.map((l) => ({ ...l, stock: null }))); }} className="input w-auto max-w-40" aria-label={L("কোন গুদামের স্টক", "Stock from warehouse")}>{warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select>}</div>
+      <div className="flex items-center justify-between gap-2"><h2 className="text-base font-semibold">{L("বই পাঠান বা অর্ডার নিন", "Send books or take an order")}</h2>{warehouses.length > 1 && <select value={wh} onChange={(e) => { setWh(Number(e.target.value)); setLines((ls) => ls.map((l) => ({ ...l, stock: null }))); }} className="input w-auto max-w-40" aria-label={L("কোন গুদামের স্টক", "Stock from warehouse")}>{warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select>}</div>
       {made > 0 && <p className="rounded-lg bg-green-50 p-3 text-green-900">{L(`ড্রাফট D-${made} তৈরি। উত্তরের ঘরে লেখা বসানো আছে, দেখে পাঠান।`, `Draft D-${made} created. A reply is ready in the box, check and send it.`)} <Link href={`/sales/new?draft=${made}`} className="font-semibold underline">{L("ড্রাফট খুলে বিক্রি করুন", "Open draft")}</Link></p>}
       <input value={q} onChange={(e) => setQ(e.target.value)} className="input" placeholder={L("বইয়ের নাম, কোড বা বারকোড", "Book name, code or barcode")} aria-label={L("বই খুঁজুন", "Find book")} />
-      {hits.length > 0 && <div className="max-h-64 overflow-y-auto rounded-lg border border-gray-200">{hits.map((h) => <div key={`${h.id}:${h.barcode}`} className="border-b border-gray-100 last:border-0"><button type="button" onClick={() => add(h)} className="flex w-full justify-between gap-2 px-3 py-2 text-left hover:bg-gray-50"><span>{h.nameBn || h.name}<span className="block text-xs text-gray-600">{h.publisher}</span></span><span className="shrink-0 text-right">{tk(Number(h.salePrice))}<span className={`block text-xs ${h.stock !== null && Number(h.stock) <= 0 ? "font-semibold text-red-700" : "text-gray-600"}`}>{h.stock === null ? "" : `${L("স্টক", "Stock")} ${bn(Number(h.stock))}`}</span></span></button><div className="flex gap-2 px-3 pb-2"><button type="button" onClick={() => add(h)} className="btn-outline min-h-9 text-sm">{L("+ অর্ডারে", "+ Add to order")}</button>{canQuote && <button type="button" onClick={() => { onQuote(quote(h, c?.tier)); setQ(""); }} className="btn-outline min-h-9 text-sm">{L("দাম উত্তরে দিন", "Put price in reply")}</button>}</div></div>)}</div>}
+      {hits.length > 0 && <div className="max-h-64 overflow-y-auto rounded-lg border border-gray-200">{hits.map((h) => <div key={`${h.id}:${h.barcode}`} className="border-b border-gray-100 last:border-0"><button type="button" onClick={() => add(h)} className="flex w-full justify-between gap-2 px-3 py-2 text-left hover:bg-gray-50"><span>{h.nameBn || h.name}<span className="block text-xs text-gray-600">{h.publisher}</span></span><span className="shrink-0 text-right">{tk(Number(h.salePrice))}<span className={`block text-xs ${h.stock !== null && Number(h.stock) <= 0 ? "font-semibold text-red-700" : "text-gray-600"}`}>{h.stock === null ? "" : `${L("স্টক", "Stock")} ${bn(Number(h.stock))}`}</span></span></button><div className="flex gap-2 px-3 pb-2"><button type="button" onClick={() => add(h)} className="btn-outline min-h-9 text-sm">{L("+ অর্ডারে", "+ Add to order")}</button>{canSend && <button type="button" aria-pressed={picked.includes(h.id)} onClick={() => void onPick(h.id)} className={`${picked.includes(h.id) ? "btn-primary" : "btn-outline"} min-h-9 text-sm`}>{picked.includes(h.id) ? L("✓ কার্ড নেওয়া", "✓ Card added") : L("কার্ড পাঠান", "Send card")}</button>}</div></div>)}</div>}
       {lines.map((l, i) => (
         <div key={`${l.itemId}:${l.barcode}`} className="flex items-center gap-2 border-t border-gray-100 pt-2">
           <div className="min-w-0 flex-1">{l.name}<div className="text-xs text-gray-600">{tk(l.price)}{l.stock !== null && l.qty > l.stock && <b className="text-red-700">{L(", স্টকে", ", in stock")} {bn(l.stock)}</b>}</div></div>

@@ -55,13 +55,32 @@ export function signatureOk(raw: Buffer, header: string | null): boolean {
 
 type Out = { ok: true; mid: string } | { ok: false; unsure: boolean; expired?: boolean; error: string };
 
-export async function sendText(token: string | null, pageId: string, psid: string, text: string): Promise<Out> {
+export type OutCard = { title: string; sub: string; wide: string | null; url: string | null };
+/** বইয়ের কার্ড: একটা হলে একটাই, একাধিক হলে পাশে সরিয়ে দেখা যায় (সর্বোচ্চ ১০টা) */
+export const sendCards = (token: string | null, pageId: string, psid: string, cards: OutCard[]) =>
+  send(token, pageId, psid, {
+    attachment: {
+      type: "template",
+      payload: {
+        template_type: "generic",
+        elements: cards.slice(0, 10).map((c) => ({
+          title: c.title,
+          subtitle: c.sub,
+          ...(c.wide ? { image_url: c.wide } : {}),
+          ...(c.url ? { default_action: { type: "web_url", url: c.url }, buttons: [{ type: "web_url", url: c.url, title: "বইটি দেখুন" }] } : {}),
+        })),
+      },
+    },
+  });
+export const sendText = (token: string | null, pageId: string, psid: string, text: string) => send(token, pageId, psid, { text });
+
+async function send(token: string | null, pageId: string, psid: string, message: object): Promise<Out> {
   if (!token) return { ok: false, unsure: false, error: "এই পেইজ যুক্ত নেই। চ্যানেলের পাতা থেকে যুক্ত করুন।" };
   try {
     const r = await fetch(`${BASE()}/${encodeURIComponent(pageId)}/messages${process.env.META_APP_SECRET ? `?appsecret_proof=${proof(token)}` : ""}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ recipient: { id: psid }, messaging_type: "RESPONSE", message: { text } }),
+      body: JSON.stringify({ recipient: { id: psid }, messaging_type: "RESPONSE", message }),
       signal: AbortSignal.timeout(20_000),
       cache: "no-store",
     });
