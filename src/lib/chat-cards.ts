@@ -39,7 +39,8 @@ export async function bookCards(ids: number[], customerId: number | null): Promi
     const price = w ? (w.variants.length === 1 ? w.variants[0].price : w.price) : x.price;
     const mrp = w ? (w.variants.length === 1 ? w.variants[0].mrp : w.mrp) : x.price;
     let sub = many && w ? `${t(Math.min(...w.variants.map((v) => v.price)))} থেকে` : many || !(price > 0) ? "" : price < mrp ? `${t(price)} (মূল্য ${t(mrp)})` : t(price);
-    const pct = tier ? Number(x.tiers?.[tier.key] ?? tier.def) : 0;
+    // ওয়েবসাইটে থাকলে সবার জন্য একই দাম; না থাকলে তবেই কাস্টমারের কমিশন
+    const pct = tier && !w ? Number(x.tiers?.[tier.key] ?? tier.def) : 0;
     const mine = Math.floor(Math.round(mrp * (100 - pct)) / 100);
     if (sub && !many && pct > 0 && mine < price) sub = `মূল্য ${t(mrp)}, আপনার জন্য ${t(mine)}`;
     const state = w?.upcoming ? "শীঘ্রই আসছে" : w?.preorder && !w.inStock ? "প্রি-অর্ডার" : w && !w.inStock ? "এখন স্টকে নেই" : "";

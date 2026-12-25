@@ -147,8 +147,9 @@ export async function chatDraft(id: number, o: { lines: { itemId: number; barcod
   const vars = vr.rows as { id: number; item_id: number; barcode: string; price: number | null; tiers: Record<string, number> | null }[];
   const tier = String((kr?.rows[0] as { price_tier: string | null } | undefined)?.price_tier ?? "");
   const key = TIER_KEYS.includes(tier) ? tier : "";
-  // আলাদা কমিশনের কাস্টমার না হলে ওয়েবসাইটের দামই, কার্ড ও লিংকে যা দেখেছেন
-  const web = new Map(key ? [] : await Promise.all(ids.map(async (x) => [x, await getProduct(x)] as const)));
+  // সবার জন্য ওয়েবসাইটের দাম, কার্ড ও লিংকে যা দেখেছেন। কাউকে কম দিতে হলে বিক্রির পাতায় হাতে।
+  // বইটা ওয়েবসাইটে না থাকলে তবেই কাস্টমারের কমিশন
+  const web = new Map(await Promise.all(ids.map(async (x) => [x, await getProduct(x)] as const)));
   let total = 0;
   const lines = [];
   for (const l of ls) {
@@ -157,13 +158,14 @@ export async function chatDraft(id: number, o: { lines: { itemId: number; barcod
     const v = l.barcode ? vars.find((x) => Number(x.item_id) === l.itemId && x.barcode === l.barcode) : undefined;
     const price = Number(v?.price) || Number(it.price) || 0;
     const tiers = v?.tiers && Object.keys(v.tiers).length ? v.tiers : it.tiers;
-    const pct = key ? Number(tiers?.[key] ?? TIERS.find((x) => x.key === key)?.def ?? 0) : 0;
     const w = web.get(l.itemId);
+    const lk = w ? "" : key;
+    const pct = lk ? Number(tiers?.[key] ?? TIERS.find((x) => x.key === key)?.def ?? 0) : 0;
     const site = Number((v && w?.variants.find((x) => x.id === Number(v.id))?.price) ?? w?.price ?? price);
     const rate = site > 0 && site < price ? site : null;
     const disc = rate !== null ? l.qty * (price - rate) : Math.round(l.qty * price * pct) / 100;
     total += l.qty * price - disc;
-    lines.push({ itemId: l.itemId, sku: it.sku, name: it.name, unit: it.unit || "pcs", qty: String(l.qty), price: String(price), discount: disc.toFixed(2).replace(/\.00$/, ""), stock: null, base: price, tiers: tiers ?? null, tier: key, discAuto: Boolean(key), barcode: l.barcode, mrp: price, bn: it.bn, ...(rate !== null ? { rate: rate.toFixed(2), pct: String(Math.round((1 - rate / price) * 1e6) / 1e4) } : {}) });
+    lines.push({ itemId: l.itemId, sku: it.sku, name: it.name, unit: it.unit || "pcs", qty: String(l.qty), price: String(price), discount: disc.toFixed(2).replace(/\.00$/, ""), stock: null, base: price, tiers: tiers ?? null, tier: lk, discAuto: Boolean(lk), barcode: l.barcode, mrp: price, bn: it.bn, ...(rate !== null ? { rate: rate.toFixed(2), pct: String(Math.round((1 - rate / price) * 1e6) / 1e4) } : {}) });
   }
   // ভাংতি পয়সা কমিয়ে পূর্ণ টাকা (বিক্রির পাতার নিয়মে)
   total = Math.floor(Math.round(total * 100) / 100);
@@ -171,7 +173,7 @@ export async function chatDraft(id: number, o: { lines: { itemId: number; barcod
   const r = await saveSaleDraft({
     draftId: null,
     data: {
-      partyId: c.customer_id, priceTier: key, discount: "0", serviceCharge: "0", paid: "0", paymentMethod: "cash", source: "messenger", total,
+      partyId: c.customer_id, priceTier: lines.some((l) => l.tier) ? key : "", discount: "0", serviceCharge: "0", paid: "0", paymentMethod: "cash", source: "messenger", total,
       note: `💬 Messenger চ্যাট #${id}${c.name ? ` (${c.name})` : ""}`,
       contact: [name, phone, address].filter(Boolean).join(", ").slice(0, 200),
       ship: { ...EMPTY_SHIP, on: Boolean(address), courier: Boolean(address), name: address ? name : "", phone: address ? phone : "", address },
