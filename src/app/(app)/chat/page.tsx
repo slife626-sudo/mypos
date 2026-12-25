@@ -1,7 +1,8 @@
 import Link from "next/link";
+import { after } from "next/server";
 import { requirePerm } from "@/lib/auth";
 import { channelsReady, listChannels } from "@/lib/channels";
-import { chatReady } from "@/lib/chat";
+import { chatReady, fillMissing } from "@/lib/chat";
 import { seesCustomers } from "@/lib/chat-shared";
 import { allowedWarehouses } from "@/lib/docs";
 import { getLang } from "@/lib/i18n";
@@ -13,6 +14,7 @@ export const metadata = { title: "চ্যাট ইনবক্স" };
 export default async function ChatPage({ searchParams }: { searchParams: Promise<{ id?: string }> }) {
   const user = await requirePerm("chat.use");
   const [ready, whs, sp, chReady, ch] = await Promise.all([chatReady(), allowedWarehouses(user, { noFair: true }), searchParams, channelsReady(), listChannels()]);
+  if (ready) after(() => fillMissing().catch(() => {}));
   const lang = await getLang();
   const L = (b: string, e: string) => (lang === "en" ? e : b);
   const on = ch.filter((c) => c.status === "on");

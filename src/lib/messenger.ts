@@ -104,8 +104,14 @@ function errBn(e?: { code?: number; error_subcode?: number; message?: string }):
 }
 
 /** কাস্টমারের নাম (না পেলে null; মেসেজ আটকায় না) */
-export async function profileName(token: string | null, psid: string): Promise<string | null> {
+export async function profileName(token: string | null, pageId: string, psid: string): Promise<string | null> {
   if (!token) return null;
   const r = await graph<{ first_name?: string; last_name?: string }>("GET", encodeURIComponent(psid), token, { fields: "first_name,last_name" });
-  return r.ok ? [r.data.first_name, r.data.last_name].filter(Boolean).join(" ").slice(0, 150) || null : null;
+  const name = r.ok ? [r.data.first_name, r.data.last_name].filter(Boolean).join(" ").trim() : "";
+  if (name) return name.slice(0, 150);
+  // অ্যাপে রোল নেই এমন মানুষের প্রোফাইল Meta দেয় না; পেইজের নিজের কথোপকথনের তালিকায় নামটা থাকে
+  const c = await graph<{ data?: { participants?: { data?: { id?: string; name?: string }[] } }[] }>("GET", `${encodeURIComponent(pageId)}/conversations`, token, { platform: "messenger", user_id: psid, fields: "participants" });
+  if (!c.ok) return null;
+  const me = (c.data.data ?? []).flatMap((x) => x.participants?.data ?? []).find((x) => String(x.id) === psid);
+  return me?.name?.trim().slice(0, 150) || null;
 }

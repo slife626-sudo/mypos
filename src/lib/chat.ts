@@ -90,9 +90,14 @@ export async function ingestAll(body: unknown): Promise<Need[]> {
   return [...need.values()];
 }
 
+/** আগে নাম পাওয়া যায়নি এমন চ্যাট: ইনবক্স খুললে আবার চেষ্টা, একবারে ১৫টা */
+export async function fillMissing() {
+  const r = await db.execute(sql`select id, page_id as page, ext_id as psid from chats where name is null and channel = 'messenger' and last_at > now() - interval '30 days' order by last_at desc limit 15`);
+  await fillNames((r.rows as Need[]).map((x) => ({ ...x, id: Number(x.id) })));
+}
 export async function fillNames(xs: Need[]) {
   for (const x of xs) {
-    const name = await profileName(await pageToken(x.page), x.psid);
+    const name = await profileName(await pageToken(x.page), x.page, x.psid);
     if (name) await db.execute(sql`update chats set name = ${name}, updated_at = clock_timestamp() where id = ${x.id} and name is null`);
   }
 }
