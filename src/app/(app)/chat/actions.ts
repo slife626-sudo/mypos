@@ -6,6 +6,7 @@ import { requirePerm } from "@/lib/auth";
 import { likeEscape } from "@/lib/crud";
 import { asBatch } from "@/lib/doc-actions";
 import { toolsReady } from "@/lib/chat";
+import { unreadChanged } from "@/lib/chat-unread";
 import { MAX_TEXT, seesCustomers, WINDOW_MS } from "@/lib/chat-shared";
 import { markExpired, pageToken } from "@/lib/channels";
 import { sendText } from "@/lib/messenger";
@@ -50,13 +51,15 @@ export async function sendChat(id: number, raw: string): Promise<R> {
     db.execute(sql`update chat_messages set status = 'sent', ext_id = ${r.mid} where id = ${m.id}`),
     db.execute(sql`update chats set last_text = ${brief}, last_dir = 'out', last_at = greatest(last_at, now()), unread = 0, assigned_to = coalesce(assigned_to, ${user.id}), updated_at = clock_timestamp() where id = ${id}`),
   ]));
+  unreadChanged();
   return { ok: true };
 }
 
 /** চ্যাট খোলা হয়েছে: না-পড়ার সংখ্যা শূন্য */
 export async function seenChat(id: number) {
   await requirePerm("chat.use");
-  await db.execute(sql`update chats set unread = 0, updated_at = clock_timestamp() where id = ${Number(id) || 0} and unread > 0`);
+  const r = await db.execute(sql`update chats set unread = 0, updated_at = clock_timestamp() where id = ${Number(id) || 0} and unread > 0 returning id`);
+  if (r.rows.length) unreadChanged();
 }
 
 export async function noteChat(id: number, raw: string): Promise<R> {
@@ -85,6 +88,7 @@ export async function setChat(id: number, o: { mine?: boolean; done?: boolean; c
     set.push(sql`customer_id = ${k}`);
   }
   await db.execute(sql`update chats set ${sql.join(set, sql`, `)} where id = ${id}`);
+  if (o.done) unreadChanged();
   return { ok: true };
 }
 
@@ -197,5 +201,6 @@ export async function deleteChat(id: number): Promise<R> {
   const user = await requirePerm("chat.use");
   if (!user.isSuperadmin) return { ok: false, error: "শুধু সুপার অ্যাডমিন মুছতে পারেন" };
   const r = await db.execute(sql`delete from chats where id = ${Number(id) || 0} returning id`);
+  unreadChanged();
   return r.rows.length ? { ok: true } : none;
 }

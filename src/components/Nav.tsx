@@ -4,6 +4,7 @@ import { MENU } from "@/lib/permissions";
 import { tr, type Lang } from "@/lib/i18n-core";
 import type { CurrentUser } from "@/lib/auth";
 import { logoutAction } from "@/app/actions";
+import { ChatBell } from "./ChatBell";
 import { LangSwitch } from "./LangSwitch";
 import { MobileShell, type MobileTab } from "./MobileShell";
 import { NavMenu, type NavGroup } from "./NavMenu";
@@ -30,7 +31,7 @@ export function Nav({ user, lang, logoutLabel, dashLabel }: { user: CurrentUser;
 
   return (
     <>
-    <MobileShell groups={groups} tabs={tabs} userName={user.fullName} lang={lang} logoutLabel={logoutLabel} shopHref="/shop" />
+    <MobileShell groups={groups} tabs={tabs} userName={user.fullName} lang={lang} logoutLabel={logoutLabel} shopHref="/shop" chat={p.has("chat.use")} />
     <nav className="hidden bg-gray-900 text-gray-100 md:block">
       <div className="flex flex-wrap items-center gap-1 px-4 py-2">
         <Link href="/dashboard" className="mr-4 font-bold text-white">
@@ -41,6 +42,7 @@ export function Nav({ user, lang, logoutLabel, dashLabel }: { user: CurrentUser;
         </Link>
         <NavMenu groups={groups} />
         <div className="ml-auto flex items-center gap-3 text-sm">
+          {p.has("chat.use") && <ChatBell lang={lang} />}
           <span className="text-gray-300">{user.fullName}</span>
           <Suspense>
             <LangSwitch lang={lang} />

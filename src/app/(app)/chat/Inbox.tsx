@@ -6,6 +6,7 @@ import { ATT_BN, MAX_TEXT, WINDOW_MS, chatName, type ChatRow, type Feed, type Fi
 import { TIERS } from "@/lib/tiers";
 import type { ItemHit } from "@/lib/item-hit";
 import { chatDraft, deleteChat, findCustomers, labelChat, noteChat, seenChat, sendChat, setChat } from "./actions";
+import { checkChats } from "@/components/ChatBell";
 import { Presets } from "./Presets";
 
 type Data = Exclude<Feed, { same: true }>;
@@ -100,7 +101,7 @@ export function Inbox({ uid, first, warehouses, canDraft, lang, canDelete, canEd
   const chat = d?.chat && d.chat.id === id ? d.chat : null;
   const unread = chat?.unread ?? 0;
   useEffect(() => {
-    if (id && unread > 0 && !document.hidden) void seenChat(id);
+    if (id && unread > 0 && !document.hidden) void seenChat(id).then(checkChats, () => {});
   }, [id, unread]);
 
   return (
@@ -196,6 +197,7 @@ function Thread({ uid, chat, msgs, panel, presets, warehouses, canDraft, canDele
       return false;
     } finally {
       await reload();
+      checkChats();
       setBusy(false);
     }
   };

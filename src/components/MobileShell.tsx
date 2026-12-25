@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { logoutAction } from "@/app/actions";
+import { ChatBell } from "./ChatBell";
 import { LangSwitch } from "./LangSwitch";
 import type { NavGroup } from "./NavMenu";
 
@@ -41,6 +42,7 @@ export function MobileShell({
   lang,
   logoutLabel,
   shopHref,
+  chat,
 }: {
   groups: NavGroup[];
   tabs: MobileTab[];
@@ -48,6 +50,7 @@ export function MobileShell({
   lang: "bn" | "en";
   logoutLabel: string;
   shopHref: string;
+  chat: boolean;
 }) {
   const path = usePathname() || "/";
   const [open, setOpen] = useState(false);
@@ -84,11 +87,12 @@ export function MobileShell({
   return (
     <>
       {/* উপরের বার */}
-      <header className="sticky top-0 z-40 flex items-center gap-3 bg-gray-900 px-4 py-2.5 text-white shadow md:hidden print:hidden">
+      <header className="sticky top-0 z-40 flex items-center gap-1 bg-gray-900 px-4 py-2.5 text-white shadow md:hidden print:hidden">
         <Link href="/dashboard" className="text-[17px] font-bold tracking-wide">
           MY ERP
         </Link>
-        <button type="button" onClick={() => setOpen(true)} className="ml-auto flex items-center gap-2 rounded-full py-0.5 pl-3 pr-0.5 text-sm text-gray-300 active:bg-gray-800">
+        <span className="ml-auto">{chat && <ChatBell lang={lang} />}</span>
+        <button type="button" onClick={() => setOpen(true)} className="flex items-center gap-2 rounded-full py-0.5 pl-3 pr-0.5 text-sm text-gray-300 active:bg-gray-800">
           <span className="max-w-[40vw] truncate">{userName}</span>
           <span className="grid h-8 w-8 place-items-center rounded-full bg-blue-600 text-xs font-bold text-white">{initials || "U"}</span>
         </button>
