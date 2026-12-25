@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { chatReady, feed } from "@/lib/chat";
+import { seesCustomers } from "@/lib/chat-shared";
 import type { Filter } from "@/lib/chat-shared";
 
 export const dynamic = "force-dynamic";
@@ -13,6 +14,6 @@ export async function GET(req: NextRequest) {
   if (!(await chatReady())) return NextResponse.json({ error: "not ready" }, { status: 503 });
   const p = req.nextUrl.searchParams;
   const f = (["wait", "mine", "all", "done"] as const).find((x) => x === p.get("f")) ?? ("wait" as Filter);
-  const out = await feed(user.id, { f, q: (p.get("q") ?? "").trim().slice(0, 80), id: Number(p.get("id")) || 0, v: p.get("v") ?? "" });
+  const out = await feed(user.id, { f, q: (p.get("q") ?? "").trim().slice(0, 80), id: Number(p.get("id")) || 0, v: p.get("v") ?? "", full: seesCustomers(user) });
   return NextResponse.json(out, { headers: { "Cache-Control": "no-store" } });
 }

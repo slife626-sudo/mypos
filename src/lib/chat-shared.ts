@@ -16,3 +16,5 @@ export type Panel = {
 export type Feed = { same: true } | { v: string; list: ChatRow[]; waiting: number; mine: number; chat: ChatRow | null; msgs: Msg[]; panel: Panel | null };
 export const chatName = (c: Pick<ChatRow, "id" | "name" | "customer">) => c.customer || c.name || `কাস্টমার #${c.id}`;
 export const ATT_BN: Record<string, string> = { image: "ছবি", audio: "ভয়েস", video: "ভিডিও", file: "ফাইল", sticker: "স্টিকার" };
+/** কাস্টমারের বাকি, ঠিকানা ও কেনাকাটা: শুধু বিক্রির অনুমতি থাকলে। শুধু চ্যাটের লগইনে দেখায় না */
+export const seesCustomers = (u: { perms: Set<string> }) => u.perms.has("sales.view") || u.perms.has("sales.create");

@@ -96,7 +96,7 @@ const WAIT = sql`c.status = 'open' and c.last_dir = 'in'`;
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 const row = (x: Record<string, unknown>) => ({ ...x, id: Number(x.id), last_at: iso(x.last_at), last_in_at: iso(x.last_in_at) }) as ChatRow;
 
-export async function feed(uid: number, o: { f: Filter; q: string; id: number; v: string }): Promise<Feed> {
+export async function feed(uid: number, o: { f: Filter; q: string; id: number; v: string; full: boolean }): Promise<Feed> {
   // আগে শুধু "কিছু বদলেছে কি না": না বদলালে আর কিছু পড়তে হয় না
   const s = (await db.execute(sql`select coalesce(max(updated_at)::text, '') as v, count(*)::int as n from chats`)).rows[0] as { v: string; n: number };
   const v = `${s.v}/${s.n}`;
@@ -120,7 +120,7 @@ export async function feed(uid: number, o: { f: Filter; q: string; id: number; v
   const c = chat?.rows[0] ? row(chat.rows[0] as Record<string, unknown>) : null;
   const ms = ((msgs?.rows ?? []) as Record<string, unknown>[]).map((x) => ({ ...x, id: Number(x.id), at: iso(x.at) })) as Msg[];
   const n = cnt.rows[0] as { w: number; m: number };
-  return { v, list: (list.rows as Record<string, unknown>[]).map(row), waiting: n.w, mine: n.m, chat: c, msgs: ms, panel: c ? await panelOf(c, ms) : null };
+  return { v, list: (list.rows as Record<string, unknown>[]).map(row), waiting: n.w, mine: n.m, chat: c, msgs: ms, panel: c && o.full ? await panelOf(c, ms) : null };
 }
 
 async function panelOf(c: ChatRow, msgs: Msg[]): Promise<Panel> {

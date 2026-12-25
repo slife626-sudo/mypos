@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { requirePerm } from "@/lib/auth";
 import { likeEscape } from "@/lib/crud";
 import { asBatch } from "@/lib/doc-actions";
-import { MAX_TEXT, WINDOW_MS } from "@/lib/chat-shared";
+import { MAX_TEXT, seesCustomers, WINDOW_MS } from "@/lib/chat-shared";
 import { markExpired, pageToken } from "@/lib/channels";
 import { sendText } from "@/lib/messenger";
 import { EMPTY_SHIP } from "@/lib/shipping";
@@ -78,7 +78,7 @@ export async function setChat(id: number, o: { mine?: boolean; done?: boolean; c
   const set = [sql`updated_at = clock_timestamp()`];
   if (typeof o.mine === "boolean") set.push(sql`assigned_to = ${o.mine ? user.id : null}`);
   if (typeof o.done === "boolean") set.push(o.done ? sql`status = 'done', unread = 0` : sql`status = 'open'`);
-  if (o.customerId !== undefined) {
+  if (o.customerId !== undefined && seesCustomers(user)) {
     const k = Number(o.customerId) || null;
     if (k && !(await db.execute(sql`select 1 from customers where id = ${k}`)).rows.length) return { ok: false, error: "কাস্টমার পাওয়া যায়নি" };
     set.push(sql`customer_id = ${k}`);
@@ -88,7 +88,7 @@ export async function setChat(id: number, o: { mine?: boolean; done?: boolean; c
 }
 
 export async function findCustomers(q: string): Promise<{ id: number; name: string; phone: string | null; address: string | null }[]> {
-  await requirePerm("chat.use");
+  if (!seesCustomers(await requirePerm("chat.use"))) return [];
   const t = String(q ?? "").trim().slice(0, 80);
   if (!t) return [];
   const digits = t.replace(/[০-৯]/g, (c) => String(c.charCodeAt(0) - 2534)).replace(/\D/g, "").replace(/^88(?=01)/, "");
@@ -147,4 +147,12 @@ export async function chatDraft(id: number, o: { lines: { itemId: number; barcod
   await addNote(id, `অর্ডারের ড্রাফট D-${r.id} তৈরি: ${lines.length}টা বই, ৳${total.toLocaleString("en-IN")}`, user.id);
   const reply = ["আপনার অর্ডার:", ...lines.map((l) => `• ${l.bn}: ${l.qty} কপি`), `মোট ৳${total.toLocaleString("en-IN")} (ডেলিভারি খরচ ছাড়া)`, ...(address ? [`ঠিকানা: ${[name, phone, address].filter(Boolean).join(", ")}`] : ["আপনার নাম, মোবাইল নম্বর ও পুরো ঠিকানা দিন।"]), "সব ঠিক আছে কি না জানাবেন।"].join("\n");
   return { ok: true, draftId: r.id, reply: reply.slice(0, MAX_TEXT) };
+}
+
+/** কেউ নিজের তথ্য মুছতে বললে: চ্যাট, সব মেসেজ ও নোট স্থায়ীভাবে মুছে যায়। বিক্রির হিসাব থাকে */
+export async function deleteChat(id: number): Promise<R> {
+  const user = await requirePerm("chat.use");
+  if (!user.isSuperadmin) return { ok: false, error: "শুধু সুপার অ্যাডমিন মুছতে পারেন" };
+  const r = await db.execute(sql`delete from chats where id = ${Number(id) || 0} returning id`);
+  return r.rows.length ? { ok: true } : none;
 }
