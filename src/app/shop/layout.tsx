@@ -1,14 +1,15 @@
 import type { CSSProperties } from "react";
 import type { Metadata, Viewport } from "next";
-import { Noto_Naskh_Arabic, Noto_Serif_Bengali } from "next/font/google";
 import { catIndex, erpUrl, getSite, shopBase } from "@/lib/shop";
 import { Footer, Header } from "./_c/Header";
 import { MobileNav } from "./_c/MobileNav";
-import "./shop.css";
-
-const serif = Noto_Serif_Bengali({ subsets: ["bengali", "latin"], weight: ["400", "600", "700"], variable: "--font-shop", display: "swap" });
+import "@fontsource/noto-serif-bengali/400.css";
+import "@fontsource/noto-serif-bengali/600.css";
+import "@fontsource/noto-serif-bengali/700.css";
 // বিবরণে "আরবি" ফন্ট দেওয়া লেখার জন্য
-const naskh = Noto_Naskh_Arabic({ subsets: ["arabic"], weight: ["400", "700"], variable: "--font-ar", display: "swap" });
+import "@fontsource/noto-naskh-arabic/400.css";
+import "@fontsource/noto-naskh-arabic/700.css";
+import "./shop.css";
 
 export async function generateMetadata(): Promise<Metadata> {
   const site = await getSite();
@@ -35,7 +36,7 @@ export default async function ShopLayout({ children }: { children: React.ReactNo
   const [site, base, idx, erp] = await Promise.all([getSite(), shopBase(), catIndex(), erpUrl()]);
   const menu = idx.cats.filter((c) => c.inMenu);
   return (
-    <div className={`shop ${serif.variable} ${naskh.variable}`} style={{ "--pr": site.primaryColor, "--ac": site.accentColor } as CSSProperties}>
+    <div className="shop f-shop" style={{ "--pr": site.primaryColor, "--ac": site.accentColor } as CSSProperties}>
       <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" precedence="default" />
       <Header site={site} base={base} menu={menu} />
       <main>{children}</main>

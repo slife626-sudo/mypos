@@ -15,6 +15,14 @@
     "db:seed": "tsx --env-file=.env.local src/db/seed.ts"
   },
   "dependencies": {
+    "@fontsource/anek-bangla": "5.3.1",
+    "@fontsource/baloo-da-2": "5.3.1",
+    "@fontsource/galada": "5.3.1",
+    "@fontsource/hind-siliguri": "5.3.1",
+    "@fontsource/noto-naskh-arabic": "5.3.1",
+    "@fontsource/noto-sans-bengali": "5.3.1",
+    "@fontsource/noto-serif-bengali": "5.3.1",
+    "@fontsource/tiro-bangla": "5.3.1",
     "@neondatabase/serverless": "^1.0.0",
     "@vercel/blob": "^1.1.1",
     "bcryptjs": "^3.0.2",

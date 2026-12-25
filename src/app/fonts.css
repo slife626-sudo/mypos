@@ -1,0 +1,19 @@
+/* ফন্টের নাম। ফাইলগুলো @fontsource প্যাকেজ থেকে সাইটের সাথেই যায়:
+   build-এর সময় Google থেকে আনলে মাঝে মাঝে build ভেঙে যেত (vercel/next.js#99114) */
+:root {
+  --font-bengali: "Noto Sans Bengali";
+}
+.f-shop {
+  --font-shop: "Noto Serif Bengali";
+  --font-ar: "Noto Naskh Arabic";
+}
+.f-lp {
+  --lf-serif: "Noto Serif Bengali";
+  --lf-sans: "Noto Sans Bengali";
+  --lf-hind: "Hind Siliguri";
+  --lf-anek: "Anek Bangla";
+  --lf-baloo: "Baloo Da 2";
+  --lf-tiro: "Tiro Bangla";
+  --lf-galada: "Galada";
+  --lf-ar: "Noto Naskh Arabic";
+}

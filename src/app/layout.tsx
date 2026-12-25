@@ -1,14 +1,11 @@
 import type { Metadata } from "next";
-import { Noto_Sans_Bengali } from "next/font/google";
 import { getLang } from "@/lib/i18n";
+import "@fontsource/noto-sans-bengali/400.css";
+import "@fontsource/noto-sans-bengali/500.css";
+import "@fontsource/noto-sans-bengali/600.css";
+import "@fontsource/noto-sans-bengali/700.css";
+import "./fonts.css";
 import "./globals.css";
-
-const bengali = Noto_Sans_Bengali({
-  subsets: ["bengali", "latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-bengali",
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   title: { default: "MY ERP", template: "%s | MY ERP" },
@@ -18,7 +15,7 @@ export const metadata: Metadata = {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const lang = await getLang();
   return (
-    <html lang={lang} className={bengali.variable}>
+    <html lang={lang}>
       <body className="min-h-screen bg-[#f3f4f8] font-sans text-gray-900 antialiased">{children}</body>
     </html>
   );
