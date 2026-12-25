@@ -10,6 +10,7 @@ import { unreadChanged } from "@/lib/chat-unread";
 import { bookCards } from "@/lib/chat-cards";
 import { type Att, type BookCard, MAX_TEXT, seesCustomers, WINDOW_MS } from "@/lib/chat-shared";
 import { markExpired, pageToken } from "@/lib/channels";
+import { getProduct } from "@/lib/shop";
 import { sendCards, sendText } from "@/lib/messenger";
 import { EMPTY_SHIP } from "@/lib/shipping";
 import { TIERS, TIER_KEYS } from "@/lib/tiers";
@@ -138,14 +139,16 @@ export async function chatDraft(id: number, o: { lines: { itemId: number; barcod
   const ids = [...new Set(ls.map((l) => l.itemId))];
   const [ir, vr, kr] = await Promise.all([
     db.execute(sql`select i.id, i.sku, i.barcode, i.name, coalesce(nullif(i.name_bn, ''), i.name) as bn, i.unit, i.sale_price::float as price, i.price_tiers as tiers from items i where i.active and i.id in (${sql.join(ids.map((x) => sql`${x}`), sql`, `)})`),
-    db.execute(sql`select item_id, barcode, price::float as price, tiers from item_variants where status <> 'CLOSED' and item_id in (${sql.join(ids.map((x) => sql`${x}`), sql`, `)})`),
+    db.execute(sql`select id, item_id, barcode, price::float as price, tiers from item_variants where status <> 'CLOSED' and item_id in (${sql.join(ids.map((x) => sql`${x}`), sql`, `)})`),
     c.customer_id ? db.execute(sql`select price_tier from customers where id = ${c.customer_id}`) : null,
   ]);
   type It = { id: number; sku: string; barcode: string | null; name: string; bn: string; unit: string | null; price: number; tiers: Record<string, number> | null };
   const items = new Map((ir.rows as It[]).map((x) => [Number(x.id), x]));
-  const vars = vr.rows as { item_id: number; barcode: string; price: number | null; tiers: Record<string, number> | null }[];
+  const vars = vr.rows as { id: number; item_id: number; barcode: string; price: number | null; tiers: Record<string, number> | null }[];
   const tier = String((kr?.rows[0] as { price_tier: string | null } | undefined)?.price_tier ?? "");
   const key = TIER_KEYS.includes(tier) ? tier : "";
+  // আলাদা কমিশনের কাস্টমার না হলে ওয়েবসাইটের দামই, কার্ড ও লিংকে যা দেখেছেন
+  const web = new Map(key ? [] : await Promise.all(ids.map(async (x) => [x, await getProduct(x)] as const)));
   let total = 0;
   const lines = [];
   for (const l of ls) {
@@ -155,9 +158,12 @@ export async function chatDraft(id: number, o: { lines: { itemId: number; barcod
     const price = Number(v?.price) || Number(it.price) || 0;
     const tiers = v?.tiers && Object.keys(v.tiers).length ? v.tiers : it.tiers;
     const pct = key ? Number(tiers?.[key] ?? TIERS.find((x) => x.key === key)?.def ?? 0) : 0;
-    const disc = Math.round(l.qty * price * pct) / 100;
+    const w = web.get(l.itemId);
+    const site = Number((v && w?.variants.find((x) => x.id === Number(v.id))?.price) ?? w?.price ?? price);
+    const rate = site > 0 && site < price ? site : null;
+    const disc = rate !== null ? l.qty * (price - rate) : Math.round(l.qty * price * pct) / 100;
     total += l.qty * price - disc;
-    lines.push({ itemId: l.itemId, sku: it.sku, name: it.name, unit: it.unit || "pcs", qty: String(l.qty), price: String(price), discount: disc.toFixed(2).replace(/\.00$/, ""), stock: null, base: price, tiers: tiers ?? null, tier: key, discAuto: Boolean(key), barcode: l.barcode, mrp: price, bn: it.bn });
+    lines.push({ itemId: l.itemId, sku: it.sku, name: it.name, unit: it.unit || "pcs", qty: String(l.qty), price: String(price), discount: disc.toFixed(2).replace(/\.00$/, ""), stock: null, base: price, tiers: tiers ?? null, tier: key, discAuto: Boolean(key), barcode: l.barcode, mrp: price, bn: it.bn, ...(rate !== null ? { rate: rate.toFixed(2), pct: String(Math.round((1 - rate / price) * 1e6) / 1e4) } : {}) });
   }
   // ভাংতি পয়সা কমিয়ে পূর্ণ টাকা (বিক্রির পাতার নিয়মে)
   total = Math.floor(Math.round(total * 100) / 100);

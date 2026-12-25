@@ -535,6 +535,7 @@ function Order({ chat, panel, warehouses, canSend, picked, onPick, onDone }: { c
           <input value={name} onChange={(e) => setTo({ ...to, name: e.target.value })} className="input" placeholder={L("প্রাপকের নাম", "Recipient name")} aria-label={L("প্রাপকের নাম", "Recipient name")} />
           <input value={phone} onChange={(e) => setTo({ ...to, phone: e.target.value })} className="input" placeholder={L("মোবাইল", "Phone")} aria-label={L("মোবাইল", "Phone")} inputMode="tel" />
           <textarea value={address} onChange={(e) => setTo({ ...to, address: e.target.value })} className="input" rows={2} placeholder={L("ঠিকানা (দিলে কুরিয়ারে যাবে ধরা হবে)", "Address (order will go by courier)")} aria-label={L("ঠিকানা", "Address")} />
+          {!c?.tier && <p className="text-xs text-gray-600">{L("ওয়েবসাইটে ছাড় থাকলে সেই দাম ড্রাফটে নিজে বসবে।", "The website's sale price is applied in the draft.")}</p>}
           {c?.tier && <p className="text-xs text-gray-600">{L("এই কাস্টমারের দামের ক্যাটাগরির ছাড় ড্রাফটে নিজে বসবে।", "This customer's price tier is applied in the draft.")}</p>}
           <button type="button" onClick={make} disabled={busy || lines.some((l) => !(l.qty > 0))} className="btn-primary min-h-11 w-full justify-center disabled:opacity-50">{busy ? L("হচ্ছে…", "Working…") : L("ড্রাফট অর্ডার বানান", "Create draft order")}</button>
         </>
