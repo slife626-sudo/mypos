@@ -23,11 +23,15 @@ export type ReportSP = {
   user_id?: string;
   /** p = শুধু পণ্য, s = শুধু সার্ভিস, 0 = ক্যাটাগরি ছাড়া পণ্য, সংখ্যা = ওই ক্যাটাগরির পণ্য (ভেতরেরগুলোসহ) */
   cat?: string;
+  /** পাতা নম্বর */
+  p?: string;
   /** ফেরত কোন তারিখ ধরে: "sale" = বিক্রি/ক্রয়ের তারিখে (ওই সময়ে কিনে কত রেখেছেন), না হলে ফেরতের তারিখে */
   ret?: string;
 };
 type Mode = "item" | "cat" | "party" | "publisher" | "user" | "day" | "detail";
 type Kind = "sale" | "purchase";
+/** এক পাতায় কত সারি (যোগফল সব সময় সবগুলোর) */
+const PAGE = 500;
 
 /**
  * বিক্রয় / ক্রয় রিপোর্ট (একই কাঠামো)। ফেরত বাদ দিয়ে নিট।
@@ -49,6 +53,7 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
   const pubId = /^(p\d{1,9}|b:.+|0|s)$/.test(sp.pub_id ?? "") ? sp.pub_id!.slice(0, 220) : "";
   const userId = /^\d{1,9}$/.test(sp.user_id ?? "") ? Number(sp.user_id) : null;
   const cat = /^(p|s|\d{1,9})$/.test(sp.cat ?? "") ? sp.cat! : "";
+  const page = Math.min(100000, Math.max(1, /^\d{1,6}$/.test(sp.p ?? "") ? Number(sp.p) : 1));
   const partyId = sp.party_id === "0" ? 0 : Number(sp.party_id) || null;
   // কী দেখাবে: নিট (ফেরতের তারিখে বাদ) / শুধু বিক্রি / শুধু ফেরত / এই সময়ে কিনে কত রইল (ফেরত বিক্রির তারিখে)
   const show: "" | "sale" | "only" | "ret" = sp.ret === "sale" || sp.ret === "only" || sp.ret === "ret" ? sp.ret : "";
@@ -127,7 +132,7 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
              pt.name as party, pt.phone, u.username, u.full_name
       from x join items i on i.id = x.item_id left join ${PT} pt on pt.id = x.party_id left join publications pb on pb.id = i.publication_id
       left join users u on u.id = x.uid left join cats k on k.id = i.category_id
-    ), z as (select * from y where ${sql.join([...conds, ...docConds], sql` and `)})`;
+    ), z as (select doc_date, rd, doc_id, legacy_no, ret, party_id, party, phone, uid, username, full_name, item_id, name, sku, svc, glabel, gk, root, qty, amount, cost from y where ${sql.join([...conds, ...docConds], sql` and `)})`;
   // পণ্য আর সার্ভিস আলাদা; বিলের সংখ্যায় শুধু ফেরত হওয়া আগের বিল ধরা হয় না
   const agg = sql`coalesce(sum(qty) filter (where not svc), 0)::float as qty, coalesce(sum(qty) filter (where svc), 0)::float as sqty,
       coalesce(sum(amount), 0)::float as amount, coalesce(sum(amount) filter (where svc), 0)::float as samount,
@@ -136,24 +141,33 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
       count(distinct item_id) filter (where cost = 0 and amount <> 0 and not svc)::int as nc_p, count(distinct item_id) filter (where cost = 0 and amount <> 0 and svc)::int as nc_s,
       ${show === "ret" ? sql`count(distinct doc_id)` : sql`count(distinct doc_id) filter (where not ret)`}::int as n`;
 
-  let q;
-  if (mode === "item") q = sql`${base} select item_id::text as key, sku as code, name as label, glabel as sub, svc, ${agg} from z group by item_id, sku, name, glabel, svc order by amount desc, name`;
+  // sel = কী কী সারি, ord = কোন ক্রমে; হিসাব পুরোটাই ডাটাবেসে, পাতায় আসে শুধু এক পাতার সারি
+  let sel;
+  let ord = sql`amount desc, label`;
+  if (mode === "item") sel = sql`select item_id::text as key, sku as code, name as label, glabel as sub, svc, ${agg} from z group by item_id, sku, name, glabel, svc`;
   else if (mode === "cat")
-    q = sql`${base}, w as (select z.*, case when svc then null else root end as main from z) select case when svc then 's' else coalesce(main, 0)::text end as key, '' as code,
+    sel = sql`select case when svc then 's' else coalesce(main, 0)::text end as key, '' as code,
         case when svc then ${SVC}::text else coalesce((select coalesce(nullif(c.name_bn, ''), c.name) from item_categories c where c.id = main), ${NOCAT}::text) end as label, null as sub, svc, ${agg}
-      from w group by svc, main order by amount desc`;
+      from (select z.*, case when svc then null else root end as main from z) w group by svc, main`;
   else if (mode === "publisher")
-    q = sql`${base} select gk as key, '' as code, case gk when '0' then ${NOPUB}::text when 's' then ${SVC}::text else min(glabel) end as label, case when gk like 'b:%' then ${bn ? "ব্র্যান্ড" : "brand"}::text end as sub, gk = 's' as svc, ${agg}
-      from z group by gk order by amount desc, label`;
+    sel = sql`select gk as key, '' as code, case gk when '0' then ${NOPUB}::text when 's' then ${SVC}::text else min(glabel) end as label, case when gk like 'b:%' then ${bn ? "ব্র্যান্ড" : "brand"}::text end as sub, gk = 's' as svc, ${agg}
+      from z group by gk`;
   else if (mode === "party")
-    q = sql`${base} select coalesce(party_id, 0)::text as key, coalesce(phone, '') as code, coalesce(party, ${walk}::text) as label, null as sub, false as svc, ${agg} from z group by party_id, phone, party order by amount desc, label`;
+    sel = sql`select coalesce(party_id, 0)::text as key, coalesce(phone, '') as code, coalesce(party, ${walk}::text) as label, null as sub, false as svc, ${agg} from z group by party_id, phone, party`;
   else if (mode === "user")
-    q = sql`${base} select coalesce(uid, 0)::text as key, coalesce(username, '') as code, coalesce(nullif(full_name, ''), username, '—') as label, null as sub, false as svc, ${agg} from z group by uid, username, full_name order by amount desc, label`;
-  else if (mode === "day") q = sql`${base} select doc_date::text as key, '' as code, doc_date::text as label, null as sub, false as svc, ${agg} from z group by doc_date order by doc_date`;
-  else
-    q = sql`${base} select doc_date::text as d, rd::text as rd, doc_id, legacy_no, ret, coalesce(party, ${walk}::text) as party, party_id as pid, item_id as iid, name as item, svc,
+    sel = sql`select coalesce(uid, 0)::text as key, coalesce(username, '') as code, coalesce(nullif(full_name, ''), username, '—') as label, null as sub, false as svc, ${agg} from z group by uid, username, full_name`;
+  else if (mode === "day") {
+    ord = sql`key`;
+    sel = sql`select doc_date::text as key, '' as code, doc_date::text as label, null as sub, false as svc, ${agg} from z group by doc_date`;
+  } else {
+    ord = sql`d, doc_id, ret, rd, item, pub`;
+    sel = sql`select doc_date::text as d, rd::text as rd, doc_id, legacy_no, ret, coalesce(party, ${walk}::text) as party, party_id as pid, item_id as iid, name as item, svc,
                   glabel as pub, coalesce(nullif(full_name, ''), username) as uname, sum(qty)::float as qty, sum(amount)::float as amount, sum(cost)::float as cost
-           from z group by doc_date, rd, doc_id, legacy_no, ret, party, party_id, item_id, name, svc, glabel, full_name, username order by doc_date, doc_id, ret, rd, item limit 2000`;
+           from z group by doc_date, rd, doc_id, legacy_no, ret, party, party_id, item_id, name, svc, glabel, full_name, username`;
+  }
+  const q = sql`${base}, g as (${sel}), t as (select ${agg}, coalesce(sum(cost) filter (where svc and sku = 'PRINT-JOB'), 0)::float as pcost from z),
+    pg as (select g.*, row_number() over (order by ${ord})::int as rn, count(*) over ()::int as cnt from g order by rn limit ${PAGE} offset ${(page - 1) * PAGE})
+    select row_to_json(t)::text as tot, pg.* from t left join pg on true order by pg.rn`;
 
   // বিলের ডেলিভারি/সার্ভিস চার্জ (ফেরত দেওয়া চার্জ বাদ) — কোনো একটা আইটেমের নয়, তাই আইটেম/প্রকাশনী/ক্যাটাগরি বাছলে দেখানো হয় না
   const lineFilter = !!(itemId || itemQ || pubId || pubQ || cat);
@@ -175,9 +189,8 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
     group by 1, 2`;
 
   // বাছা বই/পার্টির নাম (সাজেস্টের ঘরে দেখানোর জন্য)
-  const [res, tot, chg, led, catRows, pubName, userName, itemName, partyName] = await Promise.all([
+  const [res, chg, led, catRows, pubName, userName, itemName, partyName] = await Promise.all([
     db.execute(q),
-    db.execute(sql`${base} select ${agg}, coalesce(sum(cost) filter (where svc and sku = 'PRINT-JOB'), 0)::float as pcost from z`),
     lineFilter ? null : db.execute(chargeQ),
     canCheck ? db.execute(ledgerQ) : null,
     db.execute(sql`with recursive ${cats} select c.id, coalesce(nullif(c.name_bn, ''), c.name) as name, array_length(k.path, 1) as depth
@@ -190,8 +203,11 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
   type A = { qty: number; sqty: number; amount: number; samount: number; cost: number; scost: number; nocost: number; nc_p: number; nc_s: number; n: number };
   type G = A & { key: string; code: string; label: string; sub: string | null; svc: boolean };
   type Dt = { d: string; rd: string | null; doc_id: number; legacy_no: string | null; ret: boolean; party: string; pid: number | null; iid: number; item: string; pub: string | null; uname: string | null; svc: boolean };
-  const rows = res.rows as (G & Dt)[];
-  const T = tot.rows[0] as A & { pcost: number };
+  const all = res.rows as (G & Dt & { tot: string; rn: number | null; cnt: number })[];
+  const rows = all.filter((r) => r.rn !== null);
+  const T = JSON.parse(all[0].tot) as A & { pcost: number };
+  const count = Number(rows[0]?.cnt ?? 0);
+  const pages = Math.max(1, Math.ceil(count / PAGE));
   const charge = chg ? Number((chg.rows[0] as { v: number }).v) : 0;
   const hasSvc = Math.abs(T.sqty) > 0.0005 || Math.abs(T.samount) > 0.004;
   const hasProd = Math.abs(T.qty) > 0.0005 || Math.abs(T.amount - T.samount) > 0.004;
@@ -229,7 +245,7 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
   const base_ = S ? "/reports/sales" : "/reports/purchases";
   const href = (o: Partial<ReportSP>) => {
     const p = new URLSearchParams();
-    for (const [k, v] of Object.entries({ ...sp, from, to, ...o })) if (v !== undefined && v !== "") p.set(k, String(v));
+    for (const [k, v] of Object.entries({ ...sp, from, to, p: "", ...o })) if (v !== undefined && v !== "") p.set(k, String(v));
     return `${base_}?${p}`;
   };
   const filterNote = [
@@ -410,9 +426,6 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
               ))}
             </tbody>
             {foot(5, true, false, false)}
-            {rows.length >= 2000 && (
-              <caption className="caption-bottom p-2 text-left text-xs text-amber-700">{bn ? "প্রথম ২০০০ সারি দেখানো হয়েছে, নিচের যোগফল কিন্তু সবগুলোর। সব সারি দেখতে তারিখ বা ফিল্টার ছোট করুন।" : "First 2000 rows shown; totals cover all."}</caption>
-            )}
           </table>
         ) : (
           <table className="data-table">
@@ -445,7 +458,7 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
                   </td>
                 </tr>
               )}
-              {rows.map((r, i) => {
+              {rows.map((r) => {
                 const profit = Number(r.amount) - Number(r.cost);
                 const pct = Number(r.amount) ? (profit / Number(r.amount)) * 100 : 0;
                 const drill: Partial<ReportSP> =
@@ -462,7 +475,7 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
                         : { mode: "detail", from: String(r.key), to: String(r.key) };
                 return (
                   <tr key={String(r.key)}>
-                    <td className="text-gray-400">{i + 1}</td>
+                    <td className="text-gray-400">{r.rn}</td>
                     {mode === "item" && <td className="font-mono text-xs text-gray-500">{r.code}</td>}
                     {mode === "party" && <td className="text-xs text-gray-500">{r.code}</td>}
                     {mode === "user" && <td className="font-mono text-xs text-gray-500">{r.code}</td>}
@@ -520,6 +533,24 @@ export async function DocReport({ kind, sp, lang }: { kind: Kind; sp: ReportSP; 
           </table>
         )}
       </div>
+      {(pages > 1 || page > 1) && (
+        <div className="flex flex-wrap items-center justify-center gap-3 text-sm">
+          {page > 1 && (
+            <Link href={href({ p: String(Math.min(page - 1, pages)) })} className="btn-outline no-print">
+              ← {bn ? "আগের পাতা" : "Previous"}
+            </Link>
+          )}
+          <span className="text-gray-600">
+            {rows.length ? (bn ? `${rows[0].rn}–${rows[rows.length - 1].rn} নম্বর, মোট ${count}টি সারি (ওপরের যোগফল সবগুলোর)` : `${rows[0].rn}–${rows[rows.length - 1].rn} of ${count} rows (totals cover all)`) : bn ? "এই পাতায় কিছু নেই" : "Nothing on this page"}
+          </span>
+          {page < pages && (
+            <Link href={href({ p: String(page + 1) })} className="btn-outline no-print">
+              {bn ? "পরের পাতা" : "Next"} →
+            </Link>
+          )}
+        </div>
+      )}
+
       {check.length > 0 && (
         <details className={`no-print rounded-lg border px-3 py-2 text-sm ${bad.length ? "border-red-200 bg-red-50" : "border-emerald-200 bg-emerald-50"}`}>
           <summary className={`cursor-pointer font-medium ${bad.length ? "text-red-800" : "text-emerald-800"}`}>
