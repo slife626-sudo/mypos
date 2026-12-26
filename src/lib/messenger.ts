@@ -72,21 +72,24 @@ export const sendCards = (token: string | null, pageId: string, psid: string, ca
       },
     },
   });
-export const sendText = (token: string | null, pageId: string, psid: string, text: string) => send(token, pageId, psid, { text });
+/** late: শেষ মেসেজের ২৪ ঘণ্টা পরে, ৭ দিনের মধ্যে, মানুষের হাতে লেখা উত্তর (HUMAN_AGENT) */
+export const sendText = (token: string | null, pageId: string, psid: string, text: string, late = false) => send(token, pageId, psid, { text }, late);
+export const sendFile = (token: string | null, pageId: string, psid: string, type: "image" | "file", url: string, late = false) => send(token, pageId, psid, { attachment: { type, payload: { url, is_reusable: false } } }, late);
 
-async function send(token: string | null, pageId: string, psid: string, message: object): Promise<Out> {
+async function send(token: string | null, pageId: string, psid: string, message: object, late = false): Promise<Out> {
   if (!token) return { ok: false, unsure: false, error: "এই পেইজ যুক্ত নেই। চ্যানেলের পাতা থেকে যুক্ত করুন।" };
   try {
     const r = await fetch(`${BASE()}/${encodeURIComponent(pageId)}/messages${process.env.META_APP_SECRET ? `?appsecret_proof=${proof(token)}` : ""}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ recipient: { id: psid }, messaging_type: "RESPONSE", message }),
+      body: JSON.stringify({ recipient: { id: psid }, ...(late ? { messaging_type: "MESSAGE_TAG", tag: "HUMAN_AGENT" } : { messaging_type: "RESPONSE" }), message }),
       signal: AbortSignal.timeout(20_000),
       cache: "no-store",
     });
     const j = (await r.json().catch(() => null)) as { message_id?: string; error?: { code?: number; error_subcode?: number; message?: string } } | null;
     if (r.ok && j?.message_id) return { ok: true, mid: j.message_id };
     if (r.ok || r.status >= 500) return { ok: false, unsure: true, error: "Facebook ঠিকমতো সাড়া দেয়নি" };
+    if (late && j?.error?.code !== 190) return { ok: false, unsure: false, error: `২৪ ঘণ্টা পরের উত্তর Facebook নেয়নি। এর জন্য Meta-তে "Human Agent" অনুমোদন লাগতে পারে।${j?.error?.message ? ` (${j.error.message.slice(0, 140)})` : ""}` };
     return { ok: false, unsure: false, expired: j?.error?.code === 190, error: errBn(j?.error) ?? `Facebook সাড়া দিয়েছে ${r.status}` };
   } catch {
     return { ok: false, unsure: true, error: "Facebook সময়মতো সাড়া দেয়নি" };

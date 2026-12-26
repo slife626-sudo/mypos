@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { type BookCard, ATT_BN, MAX_TEXT, WINDOW_MS, chatName, type ChatRow, type Feed, type Filter, type Msg, type Note, type Panel, type Preset } from "@/lib/chat-shared";
+import { type BookCard, ATT_BN, MAX_TEXT, WINDOW_MS, chatName, type ChatRow, type Feed, type Filter, type Msg, type Note, type Panel, type Preset, URGENT_MS, windowOf } from "@/lib/chat-shared";
+import { upload } from "@vercel/blob/client";
+import { shrinkImage } from "@/lib/shrink";
 import type { ItemHit } from "@/lib/item-hit";
-import { chatDraft, deleteChat, findCustomers, labelChat, noteChat, previewCards, seenChat, sendBooks, sendChat, setChat } from "./actions";
+import { chatDraft, deleteChat, findCustomers, labelChat, noteChat, previewCards, remindChat, seenChat, sendAttach, sendBooks, sendChat, setChat } from "./actions";
 import { checkChats } from "@/components/ChatBell";
 import { Presets } from "./Presets";
 
@@ -22,7 +24,7 @@ const TZ = "Asia/Dhaka";
 const dayOf = (s: string) => new Date(s).toLocaleDateString(loc(), { timeZone: TZ, day: "numeric", month: "long" });
 const clock = (s: string) => new Date(s).toLocaleTimeString(loc(), { timeZone: TZ, hour: "numeric", minute: "2-digit" });
 const short = (s: string | null) => (!s ? "" : dayOf(s) === dayOf(new Date().toISOString()) ? clock(s) : dayOf(s));
-const FILTERS: [Filter, string, string][] = [["wait", "উত্তর বাকি", "Unanswered"], ["mine", "আমার", "Mine"], ["all", "সব", "All"], ["done", "শেষ", "Done"]];
+const FILTERS: [Filter, string, string][] = [["wait", "উত্তর বাকি", "Unanswered"], ["mine", "আমার", "Mine"], ["all", "সব", "All"], ["remind", "মনে করান", "Reminders"], ["done", "শেষ", "Done"]];
 /** এত সময় কেউ কিছু না করলে নতুন মেসেজ খোঁজা থামে (ডাটাবেস অকারণে জেগে থাকে না) */
 const IDLE = 20 * 60_000;
 
@@ -109,7 +111,7 @@ export function Inbox({ uid, first, warehouses, canDraft, lang, canDelete, canEd
       <div className={`mb-3 flex flex-wrap items-stretch gap-2 ${id ? "max-lg:hidden" : ""}`}>
         {tools && (
           <>
-          <Card label={L("উত্তর বাকি", "Unanswered")} value={bn(waiting)} icon="wait" warn={waiting > 0} onClick={() => { setQ(""); setLb(0); setF("wait"); }} />
+          <Card label={L("উত্তর বাকি", "Unanswered")} value={bn(waiting)} icon="wait" sub={d?.urgent ? L(`${bn(d.urgent)}টার সময় শেষের পথে`, `${d.urgent} expiring soon`) : ""} warn={waiting > 0} onClick={() => { setQ(""); setLb(0); setF("wait"); }} />
           <Card label={L("আজকের চ্যাট", "Chats today")} value={bn(tools.stats.today)} icon="chat" />
           {tools.stats.orders && <Card label={L("চ্যাট থেকে আজকের অর্ডার", "Orders from chat today")} value={bn(tools.stats.orders.n)} icon="cart" sub={tools.stats.orders.n > 0 ? tk(tools.stats.orders.total) : ""} />}
           </>
@@ -124,10 +126,11 @@ export function Inbox({ uid, first, warehouses, canDraft, lang, canDelete, canEd
           <div className="space-y-2 border-b border-gray-200 p-3">
             <input value={q} onChange={(e) => setQ(e.target.value)} className="input" placeholder={L("নাম, মোবাইল বা মেসেজ খুঁজুন", "Search name, phone or message")} aria-label={L("চ্যাট খুঁজুন", "Search chats")} />
             <div className="flex flex-wrap gap-1" role="tablist">
-              {FILTERS.map(([k, b, e]) => (
+              {FILTERS.filter(([k]) => k !== "remind" || (d && d.remind !== null)).map(([k, b, e]) => (
                 <button key={k} type="button" role="tab" aria-selected={!q && f === k} onClick={() => { setQ(""); setF(k); }} className={`min-h-9 rounded-full px-3 text-sm ${!q && f === k ? "bg-brand font-semibold text-white" : "bg-gray-100 text-gray-800 hover:bg-gray-200"}`}>
                   {L(b, e)}
                   {k === "wait" && waiting > 0 && ` ${bn(waiting)}`}
+                  {k === "remind" && (d?.remind ?? 0) > 0 && ` ${bn(d!.remind!)}`}
                   {k === "mine" && (d?.mine ?? 0) > 0 && ` ${bn(d!.mine)}`}
                 </button>
               ))}
@@ -153,6 +156,17 @@ export function Inbox({ uid, first, warehouses, canDraft, lang, canDelete, canEd
                     <span className="truncate">{c.last_dir === "out" && L("আপনারা: ", "You: ")}{c.last_text}</span>
                     {c.unread > 0 && <span className="shrink-0 rounded-full bg-red-600 px-1.5 text-xs font-semibold text-white">{bn(c.unread)}</span>}
                   </span>
+                  {(() => {
+                    const w = leftOf(c);
+                    const due = c.remind_at && new Date(c.remind_at).getTime() <= Date.now();
+                    return (
+                      <>
+                        {due && <span className="mt-0.5 block truncate text-xs font-semibold text-violet-800">⏰ {c.remind_note || L("আজ মনে করানোর কথা", "Reminder due")}</span>}
+                        {!due && f === "remind" && c.remind_at && <span className="mt-0.5 block truncate text-xs text-violet-800">⏰ {dayOf(c.remind_at)}{c.remind_note && `: ${c.remind_note}`}</span>}
+                        {c.status === "open" && c.last_dir === "in" && w > 0 && w < URGENT_MS && <span className="mt-0.5 inline-block rounded bg-red-100 px-1.5 text-xs font-semibold text-red-800">⏳ {L(`উত্তরের সময় আর ${span(w)}`, `${span(w)} left to reply`)}</span>}
+                      </>
+                    );
+                  })()}
                   {(c.page || c.assignee) && <span className="block truncate text-xs text-gray-500">{[c.page, c.assignee && `${L("দেখছেন", "Assigned to")} ${c.assignee}`].filter(Boolean).join(", ")}</span>}
                   {c.labels.length > 0 && <span className="mt-1 flex flex-wrap gap-1">{labels.filter((l) => c.labels.includes(l.id)).map((l) => <span key={l.id} className={`max-w-full truncate rounded-full px-2 text-xs font-medium ${hue(l.id)}`}>{l.body}</span>)}</span>}
                   </span>
@@ -163,7 +177,7 @@ export function Inbox({ uid, first, warehouses, canDraft, lang, canDelete, canEd
           </ul>
         </aside>
         {chat ? (
-          <Thread key={chat.id} uid={uid} chat={chat} msgs={d!.msgs} notes={d!.notes} panel={d!.panel} presets={tools?.presets ?? []} warehouses={warehouses} canDraft={canDraft} canDelete={canDelete} back={() => setId(0)} reload={() => load(true)} />
+          <Thread key={chat.id} uid={uid} chat={chat} msgs={d!.msgs} notes={d!.notes} panel={d!.panel} presets={tools?.presets ?? []} warehouses={warehouses} canDraft={canDraft} canDelete={canDelete} canRemind={d!.remind !== null} back={() => setId(0)} reload={() => load(true)} />
         ) : (
           <div className="hidden flex-col items-center justify-center gap-3 bg-[#eef2f7] p-8 text-center text-gray-600 lg:col-span-2 lg:flex"><span className="grid h-16 w-16 place-items-center rounded-full bg-white text-brand"><Ico n="chat" s={30} /></span>{id && !d ? L("আনা হচ্ছে…", "Loading…") : L("বাঁ দিক থেকে একটা চ্যাট খুলুন", "Open a chat from the list on the left")}</div>
         )}
@@ -172,6 +186,8 @@ export function Inbox({ uid, first, warehouses, canDraft, lang, canDelete, canEd
   );
 }
 
+const leftOf = (c: ChatRow) => (c.last_in_at ? WINDOW_MS - (Date.now() - new Date(c.last_in_at).getTime()) : 0);
+const span = (ms: number) => (ms > 3600_000 ? `${bn(Math.floor(ms / 3600_000))} ${L("ঘণ্টা", "h")}` : `${bn(Math.max(1, Math.floor(ms / 60_000)))} ${L("মিনিট", "min")}`);
 /** আইডি ধরে রং: একই মানুষ বা লেবেল সব সময় একই রঙে */
 const HUES = ["bg-emerald-100 text-emerald-900", "bg-violet-100 text-violet-900", "bg-amber-100 text-amber-900", "bg-rose-100 text-rose-900", "bg-sky-100 text-sky-900", "bg-lime-100 text-lime-900"];
 const SOLID = ["bg-emerald-700", "bg-violet-700", "bg-amber-700", "bg-rose-700", "bg-sky-700", "bg-teal-700", "bg-indigo-700"];
@@ -180,6 +196,7 @@ const ICO = {
   wait: "M12 7v5l3 2M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18",
   chat: "M4 5h16v11H11l-5 4v-4H4zM8 9.5h8M8 12.5h5",
   cart: "M3 4h2l2.4 11h10.2L20 7H6M9 20h.01M17 20h.01",
+  clip: "M20 11.5l-8.3 8.3a5 5 0 0 1-7.1-7.1l8.8-8.8a3.3 3.3 0 0 1 4.7 4.7l-8.8 8.8a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8",
   send: "M21 3 10 14M21 3l-7 18-4-7-7-4z",
 };
 const Ico = ({ n, s = 20 }: { n: keyof typeof ICO; s?: number }) => <svg viewBox="0 0 24 24" width={s} height={s} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={ICO[n]} /></svg>;
@@ -201,7 +218,7 @@ function Card({ label, value, icon, sub, warn, onClick }: { label: string; value
   return onClick ? <button type="button" onClick={onClick} className={`${cls} hover:border-brand`}>{body}</button> : <div className={cls}>{body}</div>;
 }
 
-function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, canDelete, back, reload }: { uid: number; chat: ChatRow; msgs: Msg[]; notes: Note[]; panel: Panel | null; presets: Preset[]; warehouses: Wh[]; canDraft: boolean; canDelete: boolean; back: () => void; reload: () => Promise<void> }) {
+function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, canDelete, canRemind, back, reload }: { uid: number; chat: ChatRow; msgs: Msg[]; notes: Note[]; panel: Panel | null; presets: Preset[]; warehouses: Wh[]; canDraft: boolean; canDelete: boolean; canRemind: boolean; back: () => void; reload: () => Promise<void> }) {
   const [text, setText] = useState("");
   const [cards, setCards] = useState<BookCard[]>([]);
   const [busy, setBusy] = useState(false);
@@ -212,8 +229,33 @@ function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, 
   useEffect(() => {
     box.current?.scrollTo({ top: box.current.scrollHeight });
   }, [lastId]);
-  const left = chat.last_in_at ? WINDOW_MS - (Date.now() - new Date(chat.last_in_at).getTime()) : 0;
-  const closed = left <= 0;
+  const left = leftOf(chat);
+  const win = windowOf(chat.channel, chat.last_in_at);
+  const closed = win === "closed", late = win === "late";
+  const [files, setFiles] = useState<Up[]>([]);
+  const pickFile = useRef<HTMLInputElement>(null);
+  const addFiles = (fs: File[]) => {
+    const ok = fs.filter((x) => x.type.startsWith("image/") || x.type === "application/pdf");
+    if (ok.length < fs.length) setErr(L("শুধু ছবি আর PDF পাঠানো যায়", "Only images and PDF files can be sent"));
+    for (const x of ok.slice(0, 10 - files.length)) {
+      const key = crypto.randomUUID(), pdf = x.type === "application/pdf";
+      setFiles((l) => [...l, { key, name: x.name || "photo.jpg", type: pdf ? "file" : "image", src: pdf ? null : URL.createObjectURL(x) }]);
+      void (async () => {
+        try {
+          if (pdf && x.size > 20 * 1024 * 1024) throw new Error("big");
+          const b = pdf ? x : await shrinkImage(x);
+          if (!b) throw new Error("image");
+          const base = (x.name || "photo").replace(/\.\w+$/, "").replace(/[^\w-]+/g, "_").slice(-40) || "file";
+          const u = await upload(`chats/${base}.${pdf ? "pdf" : "jpg"}`, b, { access: "public", handleUploadUrl: "/api/blob/upload", contentType: pdf ? "application/pdf" : "image/jpeg" });
+          setFiles((l) => l.map((y) => (y.key === key ? { ...y, url: u.url } : y)));
+        } catch (e) {
+          setFiles((l) => l.filter((y) => y.key !== key));
+          setErr((e as Error).message === "big" ? L("PDF ২০ MB-এর বেশি হলে পাঠানো যায় না", "PDF files over 20 MB cannot be sent") : L(`"${x.name}" তোলা যায়নি, আবার চেষ্টা করুন`, `Could not upload "${x.name}", please try again`));
+        }
+      })();
+    }
+  };
+  const uploading = files.some((x) => !x.url);
   const run = async (fn: () => Promise<{ ok: true } | { ok: false; error: string }>) => {
     setBusy(true);
     setErr("");
@@ -232,10 +274,14 @@ function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, 
   };
   const submit = async () => {
     const t = text.trim();
-    if (busy || closed || (!t && !cards.length)) return;
+    if (busy || closed || uploading || (!t && !cards.length && !files.length)) return;
     if (t) {
       if (!(await run(() => sendChat(chat.id, t)))) return;
       setText("");
+    }
+    for (const x of files) {
+      if (!(await run(() => sendAttach(chat.id, { url: x.url!, name: x.name, type: x.type })))) return;
+      setFiles((l) => l.filter((y) => y.key !== x.key));
     }
     if (cards.length && (await run(() => sendBooks(chat.id, cards.map((c) => c.id))))) setCards([]);
   };
@@ -267,7 +313,7 @@ function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, 
           <Avatar c={chat} />
           <div className="mr-auto min-w-0 flex-1 basis-40">
             <h2 className="truncate text-lg font-bold">{nameOf(chat)}</h2>
-            <p className={`text-xs ${closed ? "text-red-700" : "text-gray-600"}`}>{chat.phone && <span className="font-semibold">+{chat.phone}, </span>}{chat.page ?? (chat.channel === "whatsapp" ? "WhatsApp" : "Messenger")}{closed ? L(", উত্তর দেওয়ার ২৪ ঘণ্টা পার", ", 24-hour reply window has closed") : (() => { const t = left > 3600_000 ? `${bn(Math.floor(left / 3600_000))} ${L("ঘণ্টা", "h")}` : `${bn(Math.max(1, Math.floor(left / 60_000)))} ${L("মিনিট", "min")}`; return L(`, উত্তর দেওয়ার সময় আর ${t}`, `, ${t} left to reply`); })()}</p>
+            <p className={`text-xs ${closed || late || left < URGENT_MS ? "font-semibold text-red-700" : "text-gray-600"}`}>{chat.phone && <span className="font-semibold">+{chat.phone}, </span>}{chat.page ?? (chat.channel === "whatsapp" ? "WhatsApp" : "Messenger")}{closed ? L(", উত্তর দেওয়ার সময় পার", ", reply window has closed") : late ? L(", ২৪ ঘণ্টা পার: শুধু লেখা বা ছবি", ", over 24 hours: text or photos only") : L(`, উত্তর দেওয়ার সময় আর ${span(left)}`, `, ${span(left)} left to reply`)}</p>
           </div>
           <button type="button" disabled={busy} onClick={() => run(() => setChat(chat.id, { mine: chat.assigned_to !== uid }))} className="btn-outline min-h-10">{chat.assigned_to === uid ? L("ছেড়ে দিন", "Unassign") : L("আমি দেখছি", "Assign to me")}</button>
           <button type="button" disabled={busy} onClick={() => run(() => setChat(chat.id, { done: chat.status === "open" }))} className="btn-outline min-h-10">{chat.status === "open" ? L("✓ শেষ", "✓ Done") : L("আবার খুলুন", "Reopen")}</button>
@@ -329,8 +375,26 @@ function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, 
               ))}
             </div>
           )}
+          {files.length > 0 && (
+            <div className="flex gap-2 overflow-x-auto pt-1.5 pr-1.5 pb-1" role="group" aria-label={L("পাঠানোর ফাইল", "Files to send")}>
+              {files.map((x) => (
+                <div key={x.key} className="relative shrink-0 rounded-xl border border-gray-200 bg-gray-50 p-1.5">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  {x.src ? <img src={x.src} alt={x.name} className={`h-20 w-20 rounded-lg object-cover ${x.url ? "" : "opacity-50"}`} /> : <span className="grid h-20 w-32 place-items-center px-2 text-center text-xs break-all">📄 {x.name.slice(0, 40)}</span>}
+                  {!x.url && <span className="absolute inset-0 grid place-items-center text-xs font-semibold">{L("উঠছে…", "Uploading…")}</span>}
+                  <button type="button" onClick={() => setFiles((l) => l.filter((y) => y.key !== x.key))} className="absolute -right-1 -top-1 h-7 w-7 rounded-full bg-gray-900 text-sm text-white" aria-label={`${L("বাদ দিন", "Remove")}: ${x.name}`}>✕</button>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="flex items-end gap-2">
+            <input ref={pickFile} type="file" accept="image/*,application/pdf" multiple hidden onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
+            <button type="button" disabled={closed} onClick={() => pickFile.current?.click()} className="btn-outline min-h-11 px-3 disabled:opacity-50" aria-label={L("ছবি বা PDF দিন", "Attach a photo or PDF")} title={L("ছবি বা PDF দিন", "Attach a photo or PDF")}><Ico n="clip" /></button>
             <textarea
+              onPaste={(e) => {
+                const fs = [...e.clipboardData.files];
+                if (fs.length) { e.preventDefault(); addFiles(fs); }
+              }}
               ref={input}
               value={text}
               onChange={(e) => setText(e.target.value)}
@@ -347,14 +411,15 @@ function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, 
               placeholder={closed ? L("কাস্টমার আবার লিখলে উত্তর দেওয়া যাবে", "You can reply once the customer writes again") : touch ? L("উত্তর লিখুন", "Write a reply") : L("উত্তর লিখুন। Enter চাপলে যাবে, Shift+Enter-এ নতুন লাইন", "Write a reply. Enter to send, Shift+Enter for a new line")}
               className="input flex-1 resize-y"
             />
-            <button type="button" onClick={submit} disabled={busy || closed || (!text.trim() && !cards.length)} className="btn-primary min-h-11 px-4 disabled:opacity-50">{busy ? L("হচ্ছে…", "Working…") : <>{L("পাঠান", "Send")} <Ico n="send" s={17} /></>}</button>
+            <button type="button" onClick={submit} disabled={busy || closed || uploading || (!text.trim() && !cards.length && !files.length)} className="btn-primary min-h-11 px-4 disabled:opacity-50">{busy ? L("হচ্ছে…", "Working…") : <>{L("পাঠান", "Send")} <Ico n="send" s={17} /></>}</button>
           </div>
         </div>
       </section>
       <aside className="flex min-h-0 flex-col gap-4 overflow-y-auto border-gray-200 p-4 max-lg:border-t lg:w-[320px] lg:border-l">
-        {panel && <Customer chat={chat} panel={panel} run={run} busy={busy} />}
+        {panel && <Customer chat={chat} panel={panel} run={run} busy={busy} say={closed ? null : put} />}
+        {canRemind && <Remind chat={chat} busy={busy} save={(o) => run(() => remindChat(chat.id, o))} />}
         <Notes notes={notes} busy={busy} save={(t) => run(() => noteChat(chat.id, t))} />
-        {canDraft && <Order chat={chat} panel={panel} warehouses={warehouses} canSend={!closed} picked={cards.map((c) => c.id)} onPick={pick} onDone={(reply) => { setText(reply); void reload(); }} />}
+        {canDraft && <Order chat={chat} panel={panel} warehouses={warehouses} canSend={win === "open"} picked={cards.map((c) => c.id)} onPick={pick} onDone={(reply) => { setText(reply); void reload(); }} />}
       </aside>
     </>
   );
@@ -389,7 +454,7 @@ function Bubble({ m, wa }: { m: Msg; wa: boolean }) {
         a.u && (a.t === "image" || a.t === "sticker") ? (
           <a key={i} href={a.u} target="_blank" rel="noreferrer">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={a.u} alt={L("কাস্টমারের ছবি", "Image from customer")} referrerPolicy="no-referrer" className={`mb-1 rounded-lg ${a.t === "sticker" ? "h-20" : "max-h-64"}`} />
+            <img src={a.u} alt={out ? L("পাঠানো ছবি", "Sent image") : L("কাস্টমারের ছবি", "Image from customer")} referrerPolicy="no-referrer" className={`mb-1 rounded-lg ${a.t === "sticker" ? "h-20" : "max-h-64"}`} />
           </a>
         ) : a.u && a.t === "audio" ? (
           <audio key={i} controls preload="none" src={a.u} className="mb-1 max-w-full" />
@@ -409,6 +474,36 @@ function Bubble({ m, wa }: { m: Msg; wa: boolean }) {
 function Cover({ src, cls }: { src: string | null; cls: string }) {
   // eslint-disable-next-line @next/next/no-img-element
   return src ? <img src={src} alt="" className={`${cls} shrink-0 rounded bg-white object-contain`} /> : <span aria-hidden className={`${cls} grid shrink-0 place-items-center rounded bg-emerald-700 text-2xl text-white`}>📖</span>;
+}
+
+type Up = { key: string; name: string; type: "image" | "file"; src: string | null; url?: string };
+
+/** পরে মনে করানো: ওই দিন সকাল ১০টায় চ্যাটটা "উত্তর বাকি"-তে উপরে আসে */
+function Remind({ chat, busy, save }: { chat: ChatRow; busy: boolean; save: (o: { day: string; note: string } | null) => Promise<boolean> }) {
+  const plus = (n: number) => new Date(Date.now() + n * 86400_000).toLocaleDateString("en-CA", { timeZone: TZ });
+  const [day, setDay] = useState("");
+  const [note, setNote] = useState("");
+  const due = chat.remind_at && new Date(chat.remind_at).getTime() <= Date.now();
+  if (chat.remind_at)
+    return (
+      <div className={`flex items-start justify-between gap-2 rounded-xl border p-3 text-sm ${due ? "border-violet-400 bg-violet-100 text-violet-950" : "border-violet-200 bg-violet-50 text-violet-950"}`}>
+        <div className="min-w-0"><b>⏰ {due ? L("আজ যোগাযোগের কথা", "Reminder due") : L(`মনে করাবে ${dayOf(chat.remind_at)}`, `Reminder on ${dayOf(chat.remind_at)}`)}</b>{chat.remind_note && <div className="break-words">{chat.remind_note}</div>}</div>
+        <button type="button" disabled={busy} onClick={() => save(null)} className="btn-outline min-h-9 shrink-0 bg-white text-sm">{due ? L("✓ হয়েছে", "✓ Done") : L("বাদ দিন", "Remove")}</button>
+      </div>
+    );
+  return (
+    <details className="rounded-xl border border-gray-200 p-3 text-sm">
+      <summary className="cursor-pointer font-semibold">⏰ {L("পরে মনে করান", "Remind me later")}</summary>
+      <form className="mt-2 space-y-2" onSubmit={async (e) => { e.preventDefault(); if (day && (await save({ day, note }))) { setDay(""); setNote(""); } }}>
+        <div className="flex flex-wrap gap-1">
+          {([[1, "কাল", "Tomorrow"], [3, "৩ দিন পর", "In 3 days"], [7, "৭ দিন পর", "In 7 days"]] as const).map(([n, b, e]) => <button key={n} type="button" onClick={() => setDay(plus(n))} aria-pressed={day === plus(n)} className={`min-h-8 rounded-full border px-2.5 text-xs ${day === plus(n) ? "border-brand bg-brand text-white" : "border-gray-300 hover:bg-gray-100"}`}>{L(b, e)}</button>)}
+        </div>
+        <input type="date" value={day} min={plus(1)} max={plus(365)} onChange={(e) => setDay(e.target.value)} className="input" aria-label={L("কোন দিন", "Date")} />
+        <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} className="input" placeholder={L("কী মনে করাবে (ইচ্ছা হলে)", "What about (optional)")} aria-label={L("কী মনে করাবে", "Reminder note")} />
+        <button disabled={busy || !day} className="btn-primary min-h-10 disabled:opacity-50">{L("ঠিক আছে", "Set reminder")}</button>
+      </form>
+    </details>
+  );
 }
 
 /** নিজেদের নোট: উত্তরের ঘর থেকে আলাদা, যাতে ভুলে কাস্টমারের কাছে না যায় */
@@ -434,7 +529,7 @@ function Notes({ notes, busy, save }: { notes: Note[]; busy: boolean; save: (t: 
   );
 }
 
-function Customer({ chat, panel, run, busy }: { chat: ChatRow; panel: Panel | null; run: (fn: () => Promise<{ ok: true } | { ok: false; error: string }>) => Promise<boolean>; busy: boolean }) {
+function Customer({ chat, panel, run, busy, say }: { say: ((t: string) => void) | null; chat: ChatRow; panel: Panel | null; run: (fn: () => Promise<{ ok: true } | { ok: false; error: string }>) => Promise<boolean>; busy: boolean }) {
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<{ id: number; name: string; phone: string | null; address: string | null }[]>([]);
   useEffect(() => {
@@ -464,6 +559,12 @@ function Customer({ chat, panel, run, busy }: { chat: ChatRow; panel: Panel | nu
         <p className="text-xs text-gray-600">{L("একবার বেছে দিলে পরের বার নিজে থেকেই চিনবে। নতুন হলে", "Link once and it is remembered. If new,")} <Link href="/contacts/new" className="text-brand hover:underline">{L("কাস্টমার যোগ করুন", "add the customer")}</Link>{L(", অথবা না বেছেও অর্ডার নেওয়া যায়।", ", or take the order without linking.")}</p>
       </div>
     );
+  const bill = (x: Panel["sales"][number]) => (
+        <div key={x.id} className="border-t border-gray-100 py-1.5">
+          <Link href={`/sales/${x.id}`} className="block hover:bg-gray-50"><span className="flex justify-between"><span>{x.no}, {dayOf(x.date + "T12:00:00+06:00")}</span><b className="tabular-nums">{tk(x.total)}</b></span>{x.parcel && <span className="text-gray-600">{L("কুরিয়ার", "Courier")}: {x.parcel}</span>}</Link>
+          {say && <button type="button" onClick={() => say(x.say)} className="mt-1 min-h-8 rounded-lg border border-gray-300 px-2.5 text-xs hover:bg-gray-50">{L("অর্ডারের খবর উত্তরে দিন", "Put status in reply")}</button>}
+        </div>
+  );
   return (
     <div className="space-y-2 text-sm">
       <div className="flex items-start justify-between gap-2">
@@ -473,7 +574,8 @@ function Customer({ chat, panel, run, busy }: { chat: ChatRow; panel: Panel | nu
       <div className={`rounded-lg px-3 py-2 ${c.balance > 0.004 ? "bg-red-50 text-red-800" : "bg-green-50 text-green-900"}`}>{c.balance > 0.004 ? L("এখন বাকি", "Balance due") : c.balance < -0.004 ? L("অগ্রিম জমা", "Advance paid") : L("কোনো বাকি নেই", "No balance due")}{Math.abs(c.balance) > 0.004 && <b className="block text-2xl tabular-nums">{tk(Math.abs(c.balance))}</b>}</div>
       {panel!.drafts.map((x) => <Link key={x.id} href={`/sales/new?draft=${x.id}`} className="flex justify-between rounded-lg bg-amber-50 px-3 py-2 hover:bg-amber-100"><span>{L("ড্রাফট", "Draft")} D-{x.id}, {bn(x.items)}{L("টা বই", " books")}</span><b>{tk(x.total)}</b></Link>)}
       {panel!.sales.length > 0 && <h3 className="pt-1 font-semibold">{L("শেষ কেনাকাটা", "Recent purchases")}</h3>}
-      {panel!.sales.map((x) => <Link key={x.id} href={`/sales/${x.id}`} className="block border-t border-gray-100 py-1.5 hover:bg-gray-50"><span className="flex justify-between"><span>{x.no}, {dayOf(x.date + "T12:00:00+06:00")}</span><b className="tabular-nums">{tk(x.total)}</b></span>{x.parcel && <span className="text-gray-600">{L("কুরিয়ার", "Courier")}: {x.parcel}</span>}</Link>)}
+      {panel!.sales.slice(0, 2).map(bill)}
+      {panel!.sales.length > 2 && <details><summary className="cursor-pointer py-1 text-xs text-brand">{L(`আগের আরও ${bn(panel!.sales.length - 2)}টা`, `${panel!.sales.length - 2} earlier`)}</summary>{panel!.sales.slice(2).map(bill)}</details>}
     </div>
   );
 }

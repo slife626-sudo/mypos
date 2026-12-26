@@ -1,18 +1,19 @@
 "use server";
 
 import { sql } from "drizzle-orm";
+import { del } from "@vercel/blob";
 import { db } from "@/db";
 import { requirePerm } from "@/lib/auth";
 import { likeEscape } from "@/lib/crud";
 import { asBatch } from "@/lib/doc-actions";
-import { toolsReady } from "@/lib/chat";
+import { plusReady, toolsReady } from "@/lib/chat";
 import { unreadChanged } from "@/lib/chat-unread";
 import { bookCards } from "@/lib/chat-cards";
-import { type Att, type BookCard, MAX_TEXT, seesCustomers, WINDOW_MS } from "@/lib/chat-shared";
+import { type Att, type BookCard, MAX_TEXT, seesCustomers, windowOf } from "@/lib/chat-shared";
 import { markExpired, pageToken } from "@/lib/channels";
 import { getProduct } from "@/lib/shop";
-import { sendCards, sendText } from "@/lib/messenger";
-import { canCarousel, waCard, waCarousel, waText } from "@/lib/whatsapp";
+import { sendCards, sendFile, sendText } from "@/lib/messenger";
+import { canCarousel, waCard, waCarousel, waFile, waText } from "@/lib/whatsapp";
 import { EMPTY_SHIP } from "@/lib/shipping";
 import { TIERS, TIER_KEYS } from "@/lib/tiers";
 import { saveSaleDraft } from "../sales/actions";
@@ -26,6 +27,8 @@ async function load(id: number) {
   return { user, c };
 }
 const waTo = (c: Chat) => ({ phone: c.phone ?? null, id: c.ext_id });
+const inAt = (c: Chat) => (c.last_in_at ? new Date(c.last_in_at).toISOString() : null);
+const late = (c: Chat) => windowOf(c.channel, inAt(c)) === "late";
 const none = { ok: false as const, error: "চ্যাটটা পাওয়া যায়নি" };
 
 /** উত্তর পাঠানো। ব্যর্থ হলে নিজে থেকে আবার চেষ্টা হয় না */
@@ -35,7 +38,37 @@ export async function sendChat(id: number, raw: string): Promise<R> {
   const text = String(raw ?? "").trim();
   if (!text) return { ok: false, error: "কিছু লিখুন" };
   if (text.length > MAX_TEXT) return { ok: false, error: `একবারে ${MAX_TEXT} অক্ষরের বেশি পাঠানো যায় না` };
-  return deliver(user.id, c, { body: text, atts: [], brief: text }, (tk) => (c.channel === "whatsapp" ? waText(tk, c.page_id, waTo(c), text) : sendText(tk, c.page_id, c.ext_id, text)));
+  return deliver(user.id, c, { body: text, atts: [], brief: text }, (tk) => (c.channel === "whatsapp" ? waText(tk, c.page_id, waTo(c), text) : sendText(tk, c.page_id, c.ext_id, text, late(c))));
+}
+
+/** ছবি বা PDF। ফাইলটা আগে ব্রাউজার থেকে Vercel Blob-এ ওঠে (api/blob/upload, chats/…) */
+export async function sendAttach(id: number, o: { url: string; name: string; type: "image" | "file" }): Promise<R> {
+  const { user, c } = await load(id);
+  if (!c) return none;
+  const url = String(o?.url ?? "");
+  // শুধু আমাদের নিজের জায়গায় তোলা চ্যাটের ফাইল, বাইরের কোনো ঠিকানা নয়
+  if (!/^https:\/\/[\w-]+\.public\.blob\.vercel-storage\.com\/chats\/[\w.\-]+$/.test(url)) return { ok: false, error: "ফাইলটা ঠিকমতো ওঠেনি, আবার চেষ্টা করুন" };
+  const type = /\.pdf$/i.test(url) ? "file" : "image";
+  const name = String(o.name ?? "").replace(/[\r\n]/g, " ").trim().slice(0, 120) || (type === "file" ? "file.pdf" : "ছবি");
+  return deliver(user.id, c, { body: null, atts: [{ t: type, u: url, n: name }], brief: type === "file" ? `[ফাইল] ${name}` : "[ছবি]" },
+    (tk) => (c.channel === "whatsapp" ? waFile(tk, c.page_id, waTo(c), type, url, name) : sendFile(tk, c.page_id, c.ext_id, type, url, late(c))));
+}
+
+/** পরে মনে করানো: day = ঢাকার তারিখ (YYYY-MM-DD), সকাল ১০টায়। null দিলে মুছে যায় */
+export async function remindChat(id: number, o: { day: string; note: string } | null): Promise<R> {
+  const { c } = await load(id);
+  if (!c) return none;
+  if (!(await plusReady())) return { ok: false, error: "আগে Neon-এ messenger-5.sql চালাতে হবে" };
+  if (!o) {
+    await db.execute(sql`update chats set remind_at = null, remind_note = null, updated_at = clock_timestamp() where id = ${id}`);
+    return { ok: true };
+  }
+  const t = /^\d{4}-\d{2}-\d{2}$/.test(String(o.day)) ? new Date(`${o.day}T10:00:00+06:00`) : null;
+  if (!t || Number.isNaN(t.getTime())) return { ok: false, error: "তারিখ ঠিক নেই" };
+  if (t.getTime() < Date.now()) return { ok: false, error: "আগামীকাল বা তার পরের তারিখ দিন" };
+  if (t.getTime() > Date.now() + 366 * 86400_000) return { ok: false, error: "এক বছরের মধ্যের তারিখ দিন" };
+  await db.execute(sql`update chats set remind_at = ${t.toISOString()}::timestamptz, remind_note = ${String(o.note ?? "").trim().slice(0, 200) || null}, updated_at = clock_timestamp() where id = ${id}`);
+  return { ok: true };
 }
 
 /** বাছা বইয়ের কার্ডগুলো পাঠানোর আগে কেমন দেখাবে */
@@ -50,6 +83,7 @@ export async function sendBooks(id: number, itemIds: number[]): Promise<R> {
   await requirePerm("sales.create");
   const { user, c } = await load(id);
   if (!c) return none;
+  if (windowOf(c.channel, inAt(c)) !== "open") return { ok: false, error: "২৪ ঘণ্টা পর বইয়ের কার্ড পাঠানো যায় না, শুধু লেখা বা ছবি দিয়ে উত্তর দিন।" };
   const cards = await bookCards(Array.isArray(itemIds) ? itemIds : [], c.customer_id);
   if (!cards.length) return { ok: false, error: "বইটা এখন আর তালিকায় নেই" };
   const pack = (xs: BookCard[]) => ({ body: null, atts: xs.map((x): Att => ({ t: "card", u: x.url, n: x.title, s: x.sub, i: x.image })), brief: `📖 ${xs.map((x) => x.title).join(", ")}` });
@@ -68,7 +102,7 @@ export async function sendBooks(id: number, itemIds: number[]): Promise<R> {
 async function deliver(uid: number, c: Chat, m0: { body: string | null; atts: Att[]; brief: string }, go: (token: string | null) => ReturnType<typeof sendText>): Promise<R> {
   const id = c.id;
   if (c.channel !== "messenger" && c.channel !== "whatsapp") return { ok: false, error: "এই মাধ্যমে পাঠানো এখনো চালু হয়নি" };
-  if (!c.last_in_at || Date.now() - new Date(c.last_in_at).getTime() > WINDOW_MS) return { ok: false, error: "কাস্টমারের শেষ মেসেজের পর ২৪ ঘণ্টা পার হয়েছে। তিনি আবার লিখলে উত্তর দেওয়া যাবে।" };
+  if (windowOf(c.channel, inAt(c)) === "closed") return { ok: false, error: "কাস্টমারের শেষ মেসেজের পর উত্তর দেওয়ার সময় পার হয়েছে। তিনি আবার লিখলে উত্তর দেওয়া যাবে।" };
   const m = (await db.execute(sql`insert into chat_messages (chat_id, dir, body, atts, status, sent_by) values (${id}, 'out', ${m0.body}, ${JSON.stringify(m0.atts)}::jsonb, 'sending', ${uid}) returning id`)).rows[0] as { id: number };
   const r = await go(await pageToken(c.page_id, c.channel));
   if (!r.ok) {
@@ -193,6 +227,7 @@ export async function chatDraft(id: number, o: { lines: { itemId: number; barcod
   });
   if (!r.ok) return r;
   if (await toolsReady()) await db.execute(sql`insert into chat_orders (draft_id, chat_id, total) values (${r.id}, ${id}, ${total}) on conflict (draft_id) do nothing`);
+  if (await plusReady()) await db.execute(sql`update chat_orders set created_by = ${user.id} where draft_id = ${r.id}`);
   await addNote(id, `অর্ডারের ড্রাফট D-${r.id} তৈরি: ${lines.length}টা বই, ৳${total.toLocaleString("en-IN")}`, user.id);
   const reply = ["আপনার অর্ডার:", ...lines.map((l) => `• ${l.bn}: ${l.qty} কপি`), `মোট ৳${total.toLocaleString("en-IN")} (ডেলিভারি খরচ ছাড়া)`, ...(address ? [`ঠিকানা: ${[name, phone, address].filter(Boolean).join(", ")}`] : ["আপনার নাম, মোবাইল নম্বর ও পুরো ঠিকানা দিন।"]), "সব ঠিক আছে কি না জানাবেন।"].join("\n");
   return { ok: true, draftId: r.id, reply: reply.slice(0, MAX_TEXT) };
@@ -243,7 +278,12 @@ export async function deletePreset(id: number): Promise<R> {
 export async function deleteChat(id: number): Promise<R> {
   const user = await requirePerm("chat.use");
   if (!user.isSuperadmin) return { ok: false, error: "শুধু সুপার অ্যাডমিন মুছতে পারেন" };
-  const r = await db.execute(sql`delete from chats where id = ${Number(id) || 0} returning id`);
+  const n = Number(id) || 0;
+  // আমাদের তোলা ছবি ও ফাইলও মুছি
+  const fs = await db.execute(sql`select a->>'u' as u from chat_messages m, jsonb_array_elements(m.atts) a where m.chat_id = ${n} and m.dir = 'out' and a->>'t' in ('image', 'file')`);
+  const r = await db.execute(sql`delete from chats where id = ${n} returning id`);
+  const urls = (fs.rows as { u: string | null }[]).map((x) => x.u ?? "").filter((u) => /\.public\.blob\.vercel-storage\.com\/chats\//.test(u));
+  if (r.rows.length && urls.length) await del(urls).catch(() => {});
   unreadChanged();
   return r.rows.length ? { ok: true } : none;
 }

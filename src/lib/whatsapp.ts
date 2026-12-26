@@ -14,6 +14,9 @@ const dest = (t: WaTo) => (t.phone ? { to: t.phone } : { recipient: t.id });
 
 export const waText = (token: string | null, phoneId: string, to: WaTo, text: string) => send(token, phoneId, { ...dest(to), type: "text", text: { body: text, preview_url: true } });
 
+export const waFile = (token: string | null, phoneId: string, to: WaTo, type: "image" | "file", link: string, name: string) =>
+  send(token, phoneId, { ...dest(to), ...(type === "image" ? { type: "image", image: { link } } : { type: "document", document: { link, filename: name } }) });
+
 const BTN = "বইটি দেখুন";
 /** একটা বই: ছবি, নাম, দাম ও বোতাম। ওয়েবসাইটে না থাকলে ছবি আর লেখা */
 export function waCard(token: string | null, phoneId: string, to: WaTo, c: OutCard) {

@@ -1,11 +1,11 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { docNo } from "./docs";
-import { bdPhone, statusBn } from "./courier-shared";
+import { bdPhone, statusBn, statusGroup, trackUrl } from "./courier-shared";
 import { courierReady } from "./courier";
 import { channelOff, channelsReady, pageToken, waReady } from "./channels";
 import { profileName } from "./messenger";
-import { ATT_BN, type Att, type ChatRow, type Feed, type Filter, type Msg, type Note, type Panel, type Preset, type Stats } from "./chat-shared";
+import { ATT_BN, type Att, type ChatRow, type Feed, type Filter, type Msg, type Note, type Panel, type Preset, type Stats, URGENT_MS, WINDOW_MS } from "./chat-shared";
 
 let ready = false;
 /** sql/messenger.sql চালানো হয়েছে কি না */
@@ -13,6 +13,14 @@ export async function chatReady(): Promise<boolean> {
   if (ready) return true;
   const r = await db.execute(sql`select to_regclass('public.chat_messages') is not null as ok`);
   return (ready = Boolean((r.rows[0] as { ok: boolean }).ok));
+}
+
+let plus = false;
+/** sql/messenger-5.sql চালানো হয়েছে কি না (মনে করানো, রিপোর্ট) */
+export async function plusReady(): Promise<boolean> {
+  if (plus) return true;
+  const r = await db.execute(sql`select count(*)::int as n from information_schema.columns where table_schema = 'public' and ((table_name = 'chats' and column_name in ('remind_at', 'remind_note')) or (table_name = 'chat_orders' and column_name = 'created_by'))`);
+  return (plus = Number((r.rows[0] as { n: number }).n) === 3);
 }
 
 let tools = false;
@@ -117,7 +125,7 @@ const COLS = sql`c.id, c.channel, c.name, c.customer_id, k.name as customer, c.a
 const JOIN = sql`from chats c left join customers k on k.id = c.customer_id left join users u on u.id = c.assigned_to`;
 const WAIT = sql`c.status = 'open' and c.last_dir = 'in'`;
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
-const row = (x: Record<string, unknown>) => ({ ...x, id: Number(x.id), last_at: iso(x.last_at), last_in_at: iso(x.last_in_at) }) as ChatRow;
+const row = (x: Record<string, unknown>) => ({ ...x, id: Number(x.id), last_at: iso(x.last_at), last_in_at: iso(x.last_in_at), remind_at: iso(x.remind_at) }) as ChatRow;
 
 export async function feed(uid: number, o: { f: Filter; q: string; id: number; v: string; full: boolean; label: number }): Promise<Feed> {
   // আগে শুধু "কিছু বদলেছে কি না": না বদলালে আর কিছু পড়তে হয় না
@@ -126,17 +134,22 @@ export async function feed(uid: number, o: { f: Filter; q: string; id: number; v
   if (o.v && o.v === v) return { same: true };
   const like = `%${o.q.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
   const digits = o.q.replace(/[০-৯]/g, (c) => String(c.charCodeAt(0) - 2534)).replace(/\D/g, "");
-  const [tl, wa] = await Promise.all([toolsReady(), waReady()]);
+  const [tl, wa, pl] = await Promise.all([toolsReady(), waReady(), plusReady()]);
+  // মনে করানোর সময় হলে চ্যাটটা "উত্তর বাকি"-তে উপরে আসে, শেষ করা থাকলেও
+  const due = pl ? sql`coalesce(c.remind_at <= now(), false)` : sql`false`;
+  const wait = sql`((${WAIT}) or ${due})`;
+  const urgent = sql`(${WAIT} and c.last_in_at between now() - make_interval(secs => ${WINDOW_MS / 1000}) and now() - make_interval(secs => ${(WINDOW_MS - URGENT_MS) / 1000}))`;
   const base = o.q
     ? sql`(c.name ilike ${like} or k.name ilike ${like} ${digits.length >= 4 ? sql`or regexp_replace(coalesce(k.phone, ''), '\\D', '', 'g') like ${`%${digits}%`} ${wa ? sql`or c.phone like ${`%${digits}%`}` : sql``}` : sql``}
         or exists (select 1 from chat_messages m where m.chat_id = c.id and m.body ilike ${like}))`
-    : o.f === "wait" ? WAIT : o.f === "mine" ? sql`c.status = 'open' and c.assigned_to = ${uid}` : o.f === "done" ? sql`c.status = 'done'` : sql`true`;
+    : o.f === "wait" ? wait : o.f === "remind" ? (pl ? sql`c.remind_at is not null` : sql`false`) : o.f === "mine" ? sql`c.status = 'open' and c.assigned_to = ${uid}` : o.f === "done" ? sql`c.status = 'done'` : sql`true`;
   const where = tl && o.label ? sql`(${base}) and ${o.label}::int = any(c.labels)` : base;
   const extra = (await channelsReady()) ? sql`, (select h.name from chat_channels h where h.channel = c.channel and h.page_id = c.page_id) as page` : sql`, null::text as page`;
-  const pageCol = sql`${extra}, ${tl ? sql`c.labels` : sql`'{}'::int[] as labels`}, ${wa ? sql`c.phone` : sql`null::text as phone`}`;
+  const pageCol = sql`${extra}, ${tl ? sql`c.labels` : sql`'{}'::int[] as labels`}, ${wa ? sql`c.phone` : sql`null::text as phone`}, ${pl ? sql`c.remind_at, c.remind_note` : sql`null::timestamptz as remind_at, null::text as remind_note`}`;
+  const order = o.q ? sql`c.last_at desc nulls last` : o.f === "wait" ? sql`(${due} or ${urgent}) desc, case when ${urgent} then c.last_in_at end asc nulls last, c.last_at desc nulls last` : o.f === "remind" && pl ? sql`c.remind_at` : sql`c.last_at desc nulls last`;
   const [list, cnt, chat, msgs, pre, st, nt] = await Promise.all([
-    db.execute(sql`select ${COLS}${pageCol} ${JOIN} where ${where} order by c.last_at desc nulls last limit 80`),
-    db.execute(sql`select count(*) filter (where ${WAIT})::int as w, count(*) filter (where c.status = 'open' and c.assigned_to = ${uid})::int as m from chats c`),
+    db.execute(sql`select ${COLS}${pageCol} ${JOIN} where ${where} order by ${order} limit 80`),
+    db.execute(sql`select count(*) filter (where ${wait})::int as w, count(*) filter (where ${urgent})::int as u, ${pl ? sql`count(c.remind_at)::int` : sql`null::int`} as r, count(*) filter (where c.status = 'open' and c.assigned_to = ${uid})::int as m from chats c`),
     o.id ? db.execute(sql`select ${COLS}${pageCol} ${JOIN} where c.id = ${o.id}`) : null,
     o.id
       ? db.execute(sql`select * from (select m.id, m.dir, m.body, m.atts, m.status, m.error, coalesce(nullif(u.full_name, ''), u.username) as by, m.at from chat_messages m left join users u on u.id = m.sent_by
@@ -154,10 +167,19 @@ export async function feed(uid: number, o: { f: Filter; q: string; id: number; v
   ]);
   const c = chat?.rows[0] ? row(chat.rows[0] as Record<string, unknown>) : null;
   const ms = ((msgs?.rows ?? []) as Record<string, unknown>[]).map((x) => ({ ...x, id: Number(x.id), at: iso(x.at) })) as Msg[];
-  const n = cnt.rows[0] as { w: number; m: number };
+  const n = cnt.rows[0] as { w: number; m: number; u: number; r: number | null };
   const x = st?.rows[0] as { today: number; n: number; total: number } | undefined;
   const stats: Stats | null = x ? { today: x.today, orders: o.full ? { n: x.n, total: x.total } : null } : null;
-  return { v, list: (list.rows as Record<string, unknown>[]).map(row), waiting: n.w, mine: n.m, chat: c, msgs: ms, notes: ((nt?.rows ?? []) as Record<string, unknown>[]).map((x) => ({ ...x, id: Number(x.id), at: iso(x.at) })) as Note[], panel: c && o.full ? await panelOf(c, ms) : null, tools: stats && pre ? { presets: pre.rows as Preset[], stats } : null };
+  return { v, list: (list.rows as Record<string, unknown>[]).map(row), waiting: n.w, mine: n.m, urgent: n.u, remind: n.r, chat: c, msgs: ms, notes: ((nt?.rows ?? []) as Record<string, unknown>[]).map((x) => ({ ...x, id: Number(x.id), at: iso(x.at) })) as Note[], panel: c && o.full ? await panelOf(c, ms) : null, tools: stats && pre ? { presets: pre.rows as Preset[], stats } : null };
+}
+
+/** "আমার অর্ডার কোথায়?"-এর উত্তর। পাঠানোর আগে কর্মচারী দেখে নেন */
+function sayOrder(no: string, x: { date: string; total: number; parcel: string | null; code: string | null }): string {
+  const g = x.parcel ? statusGroup(x.parcel) : null;
+  const where = !g || g === "booking" || x.parcel === "failed" || x.parcel === "check" ? "কুরিয়ারে দেওয়ার পর আপনাকে জানানো হবে"
+    : g === "done" ? "কুরিয়ার পৌঁছে দিয়েছে বলে জানিয়েছে" : g === "moving" ? "কুরিয়ারে আছে, পথে" : g === "back" ? "কুরিয়ার থেকে ফেরত আসছে" : "কুরিয়ারে আটকে আছে, আমরা খোঁজ নিচ্ছি";
+  const day = new Date(`${x.date}T12:00:00+06:00`).toLocaleDateString("bn-BD", { timeZone: "Asia/Dhaka", day: "numeric", month: "long" });
+  return `আপনার অর্ডার ${no} (${day}, ৳${Number(x.total).toLocaleString("en-IN")}): ${where}।${x.code ? `\nকুরিয়ারের অবস্থা দেখুন: ${trackUrl(x.code)}` : ""}`;
 }
 
 async function panelOf(c: ChatRow, msgs: Msg[]): Promise<Panel> {
@@ -179,13 +201,13 @@ async function panelOf(c: ChatRow, msgs: Msg[]): Promise<Panel> {
     db.execute(sql`select k.id, k.name, k.phone, k.address, k.price_tier as tier,
       (select coalesce(sum(l.debit - l.credit), 0)::float from journal_lines l where l.party_type = 'customer' and l.party_id = k.id) as balance from customers k where k.id = ${c.customer_id}`),
     db.execute(sql`select s.id, s.legacy_no, s.doc_date::text as date, s.total::float as total,
-      ${parcels ? sql`(select p.status from courier_parcels p where p.sale_id = s.id order by p.id desc limit 1)` : sql`null::text`} as parcel
+      ${parcels ? sql`(select p.status from courier_parcels p where p.sale_id = s.id order by p.id desc limit 1) as parcel, (select p.tracking_code from courier_parcels p where p.sale_id = s.id order by p.id desc limit 1) as code` : sql`null::text as parcel, null::text as code`}
       from sales s where s.customer_id = ${c.customer_id} and s.status = 'posted' order by s.doc_date desc, s.id desc limit 4`),
     db.execute(sql`select id, total::float as total, item_count as items from sale_drafts where customer_id = ${c.customer_id} order by id desc limit 4`),
   ]);
   return {
     customer: (k.rows[0] as Panel["customer"]) ?? null,
-    sales: (s.rows as { id: number; legacy_no: string | null; date: string; total: number; parcel: string | null }[]).map((x) => ({ id: x.id, no: docNo("S", x.id, x.legacy_no), date: x.date, total: x.total, parcel: x.parcel ? statusBn(x.parcel) : null })),
+    sales: (s.rows as { id: number; legacy_no: string | null; date: string; total: number; parcel: string | null; code: string | null }[]).map((x) => ({ say: sayOrder(docNo("S", x.id, x.legacy_no), x), id: x.id, no: docNo("S", x.id, x.legacy_no), date: x.date, total: x.total, parcel: x.parcel ? statusBn(x.parcel) : null })),
     drafts: d.rows as Panel["drafts"],
     guess: null,
     phone,
