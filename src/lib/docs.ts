@@ -34,6 +34,15 @@ export async function allowedWarehouses(user: CurrentUser, opts?: { noFair?: boo
     .orderBy(asc(warehouses.name));
 }
 
+/** বন্ধ হয়ে যাওয়া শাখা/মেলা — রিপোর্টে ওগুলোর আগের বিক্রি ধরার জন্য (নতুন কাজে নয়); অনুমতি আগের মতোই */
+export async function closedWarehouses(user: CurrentUser): Promise<{ id: number; name: string }[]> {
+  return db
+    .select({ id: warehouses.id, name: warehouses.name })
+    .from(warehouses)
+    .where(sql`${warehouses.active} = false${user.isSuperadmin ? sql`` : sql` and exists (select 1 from user_warehouses uw where uw.warehouse_id = ${warehouses.id} and uw.user_id = ${user.id})`}`)
+    .orderBy(asc(warehouses.name));
+}
+
 export async function canUseWarehouse(user: CurrentUser, warehouseId: number): Promise<boolean> {
   return (await allowedWarehouses(user)).some((w) => w.id === warehouseId);
 }

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { backupState } from "@/lib/backup/state";
-import { allowedWarehouses, docNo } from "@/lib/docs";
+import { allowedWarehouses, closedWarehouses, docNo } from "@/lib/docs";
 import { bnNum, HOURS, loadDashboard, RANGES, type Range } from "@/lib/dashboard";
 import { getT } from "@/lib/i18n";
 import { DashControls } from "@/components/dash/DashControls";
@@ -134,7 +134,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       )}
     </>
   );
-  const whs = can("sales.view") ? await allowedWarehouses(user) : [];
+  const [whs, closedWh] = can("sales.view") ? await Promise.all([allowedWarehouses(user), closedWarehouses(user)]) : [[], []];
 
   if (!whs.length) {
     return (
@@ -157,9 +157,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const pick = whs.find((w) => String(w.id) === sp.wh);
   const wh = pick ? [pick.id] : whs.length === 1 ? [whs[0].id] : whs.map((w) => w.id);
   const branchVal = pick ? String(pick.id) : whs.length === 1 ? String(whs[0].id) : "all";
-  const branchName = pick?.name ?? (whs.length === 1 ? whs[0].name : "সব শাখা");
+  const branchName = pick?.name ?? (closedWh.length ? "সব শাখা (বন্ধ মেলাসহ)" : whs.length === 1 ? whs[0].name : "সব শাখা");
 
-  const D = await loadDashboard({ range, wh, allWh: whs, userId: user.id, finance: owner });
+  const D = await loadDashboard({ range, wh, closed: pick ? [] : closedWh.map((w) => w.id), allWh: whs, userId: user.id, finance: owner });
   const { P, cur, prev, mine, mineP } = D;
   const net = (k: typeof cur) => k.sales - k.returns;
   const avg = (k: typeof cur) => (k.n ? k.sales / k.n : 0);

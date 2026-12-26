@@ -4,7 +4,7 @@ import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { companies } from "@/db/schema";
 import { requirePerm } from "@/lib/auth";
-import { allowedWarehouses, fmtDate, todayDhaka } from "@/lib/docs";
+import { allowedWarehouses, closedWarehouses, fmtDate, todayDhaka } from "@/lib/docs";
 import { MONTHS_BN, bnNum, loadSummary, sumPeriod } from "@/lib/summary";
 import { PrintButton } from "@/components/PrintButton";
 import { CoLogo } from "@/components/print/CoLogo";
@@ -76,10 +76,11 @@ export default async function SummaryPage({ searchParams }: { searchParams: Prom
   const sp = await searchParams;
   const today = todayDhaka();
   const P = sumPeriod(sp, today);
-  const whs = await allowedWarehouses(user);
+  const [whs, closed] = await Promise.all([allowedWarehouses(user), closedWarehouses(user)]);
   const whId = Number(sp.wh) || 0;
-  const one = whs.find((w) => w.id === whId);
-  const wh = one ? [one.id] : whs.map((w) => w.id);
+  // বন্ধ হওয়া মেলা/শাখার আগের বিক্রিও "সব শাখা"-র হিসাবে ধরা হয়
+  const one = [...whs, ...closed].find((w) => w.id === whId);
+  const wh = one ? [one.id] : [...whs, ...closed].map((w) => w.id);
   const [S, [co]] = await Promise.all([
     wh.length ? loadSummary(P, wh, !one) : Promise.resolve(null),
     db.select().from(companies).where(eq(companies.active, true)).orderBy(asc(companies.id)).limit(1),
@@ -157,10 +158,10 @@ export default async function SummaryPage({ searchParams }: { searchParams: Prom
               <input type="date" name="to" defaultValue={P.to} className="input" />
             </>
           )}
-          {whs.length > 1 && (
+          {(whs.length > 1 || (one && !whs.includes(one))) && (
             <select name="wh" defaultValue={whId || ""} className="input min-w-44">
               <option value="">সব শাখা</option>
-              {whs.map((w) => (
+              {(one && !whs.includes(one) ? [...whs, one] : whs).map((w) => (
                 <option key={w.id} value={w.id}>
                   {w.name}
                 </option>
@@ -184,7 +185,7 @@ export default async function SummaryPage({ searchParams }: { searchParams: Prom
               <div className="hidden text-[16pt] font-bold print:block">{coName}</div>
               <div className="text-lg font-bold print:text-[12pt]">ব্যবসার সারসংক্ষেপ — {range}</div>
               <div className="text-xs text-gray-500">
-                {fmtDate(P.from, "bn")} থেকে {fmtDate(P.to, "bn")} · {one ? `শাখা: ${one.name}` : whs.length > 1 ? "সব শাখা" : whs[0]?.name} · তুলনা: {P.pLabel || `${fmtDate(P.pFrom, "bn")} — ${fmtDate(P.pTo, "bn")}`}
+                {fmtDate(P.from, "bn")} থেকে {fmtDate(P.to, "bn")} · {one ? `শাখা: ${one.name}` : whs.length + closed.length > 1 ? `সব শাখা${closed.length ? " (বন্ধ মেলাসহ)" : ""}` : whs[0]?.name} · তুলনা: {P.pLabel || `${fmtDate(P.pFrom, "bn")} — ${fmtDate(P.pTo, "bn")}`}
               </div>
             </div>
             {P.to === today && <span className="ml-auto rounded-full bg-amber-100 px-3 py-1 text-xs text-amber-800">চলমান — আজ পর্যন্ত</span>}

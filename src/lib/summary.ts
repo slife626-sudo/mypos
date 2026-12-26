@@ -229,7 +229,7 @@ async function branchTransfers(f: string, t: string, wh: number[]) {
 /** শাখা অনুযায়ী বিক্রয়/ক্রয়/লাভ */
 async function byBranch(f: string, t: string, wh: number[]) {
   const r = await db.execute(sql`
-    select w.id, w.name,
+    select w.id, w.name, w.active,
       coalesce((select sum(s.total) from sales s where s.warehouse_id = w.id and s.status = 'posted' and s.doc_date between ${f} and ${t}), 0)::float as sales,
       coalesce((select sum(r.total) from sale_returns r where r.warehouse_id = w.id and r.doc_date between ${f} and ${t}), 0)::float as sret,
       coalesce((select sum(p.total) from purchases p where p.warehouse_id = w.id and p.status = 'posted' and p.doc_date between ${f} and ${t}), 0)::float as purchase,
@@ -238,10 +238,13 @@ async function byBranch(f: string, t: string, wh: number[]) {
         - coalesce((select sum(rl.amount - sl.unit_cost * rl.qty) from sale_return_lines rl join sale_returns r on r.id = rl.return_id join sale_lines sl on sl.id = rl.sale_line_id
                 where r.warehouse_id = w.id and r.doc_date between ${f} and ${t}), 0))::float as gp,
       coalesce((select sum(m.qty * m.unit_cost) from stock_movements m where m.warehouse_id = w.id and m.doc_date <= ${t}), 0)::float as stock
-    from warehouses w where w.id in (${inList(wh)}) order by w.name`);
-  return (r.rows as { id: number; name: string; sales: number; sret: number; purchase: number; gp: number; stock: number }[]).map((x) => ({
+    from warehouses w where w.id in (${inList(wh)}) order by w.active desc, w.name`);
+  return (r.rows as { id: number; name: string; active: boolean; sales: number; sret: number; purchase: number; gp: number; stock: number }[])
+    // বন্ধ মেলা/শাখা শুধু তখনই, যখন এই সময়ে ওখানে কিছু হয়েছে
+    .filter((x) => x.active || [x.sales, x.sret, x.purchase, x.stock].some((v) => Math.abs(n(v)) > 0.004))
+    .map((x) => ({
     id: Number(x.id),
-    name: x.name,
+    name: x.active ? x.name : `${x.name} (বন্ধ)`,
     netSales: n(x.sales) - n(x.sret),
     purchase: n(x.purchase),
     gross: n(x.gp),

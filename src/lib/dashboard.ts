@@ -142,8 +142,10 @@ const hourLbl = (h: number) => `${h > 12 ? h - 12 : h}${h < 12 ? "am" : "pm"}`;
 
 export type DashData = Awaited<ReturnType<typeof loadDashboard>>;
 
-export async function loadDashboard(opts: { range: Range; wh: number[]; allWh: { id: number; name: string }[]; userId: number; finance: boolean }) {
-  const { range, wh, finance } = opts;
+export async function loadDashboard(opts: { range: Range; wh: number[]; /** বন্ধ মেলা/শাখা: বিক্রির হিসাবে ধরা হয়, স্টক সতর্কতায় নয় */ closed: number[]; allWh: { id: number; name: string }[]; userId: number; finance: boolean }) {
+  const { range, finance } = opts;
+  const open = opts.wh;
+  const wh = [...open, ...opts.closed];
   const now = nowDhaka();
   const P = period(range, now.date, now.time);
 
@@ -241,11 +243,11 @@ export async function loadDashboard(opts: { range: Range; wh: number[]; allWh: {
   const branches = brRes ? (brRes.rows as { name: string; v: number }[]).map((r) => [r.name, Number(r.v)] as [string, number]) : [];
 
   /* ── স্টক সতর্কতা ── */
-  const oneWh = wh.length === 1 ? wh[0] : null;
+  const oneWh = open.length === 1 ? open[0] : null;
   const lowRes = await db.execute(sql`
     select i.id, i.name, coalesce(s.qty, 0)::float as qty, coalesce(r.level, i.reorder_level) as lvl
     from items i
-    left join (select item_id, sum(qty) as qty from stock_movements where warehouse_id in (${inList(wh)}) group by item_id) s on s.item_id = i.id
+    left join (select item_id, sum(qty) as qty from stock_movements where warehouse_id in (${inList(open)}) group by item_id) s on s.item_id = i.id
     left join item_reorder_levels r on r.item_id = i.id and r.warehouse_id = ${oneWh}
     where i.active and not i.is_package and i.item_type = 'product'
       and coalesce(r.level, i.reorder_level) > 0 and coalesce(s.qty, 0) <= coalesce(r.level, i.reorder_level)
@@ -275,7 +277,7 @@ export async function loadDashboard(opts: { range: Range; wh: number[]; allWh: {
   const month = now.date.slice(0, 8) + "01";
   const [tg, mon] = await Promise.all([
     db.execute(sql`select amount::float as v from sales_targets where month = ${month} and warehouse_id is not distinct from ${oneWh}`),
-    kpi(month, now.date, wh, null),
+    kpi(month, now.date, oneWh ? open : wh, null),
   ]);
   const daysIn = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
   const target = {
