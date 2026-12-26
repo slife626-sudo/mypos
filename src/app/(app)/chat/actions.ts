@@ -18,7 +18,8 @@ import { EMPTY_SHIP } from "@/lib/shipping";
 import { TIERS, TIER_KEYS } from "@/lib/tiers";
 import { saveSaleDraft } from "../sales/actions";
 
-type R = { ok: true } | { ok: false; error: string };
+/** id: chat_messages-এ যে সারিটা হলো (পাঠানোর কাজে) */
+type R = { ok: true; id?: number } | { ok: false; error: string };
 type Chat = { id: number; channel: string; page_id: string; ext_id: string; name: string | null; customer_id: number | null; last_in_at: string | null; phone?: string | null };
 
 async function load(id: number) {
@@ -90,11 +91,13 @@ export async function sendBooks(id: number, itemIds: number[]): Promise<R> {
   if (c.channel === "whatsapp") {
     if (canCarousel(cards)) return deliver(user.id, c, pack(cards), (tk) => waCarousel(tk, c.page_id, waTo(c), cards));
     // ছবি বা লিংক ছাড়া বই থাকলে একটা একটা করে যায়
+    let last: number | undefined;
     for (const [i, x] of cards.entries()) {
       const r = await deliver(user.id, c, pack([x]), (tk) => waCard(tk, c.page_id, waTo(c), x));
       if (!r.ok) return i ? { ok: false, error: `প্রথম ${i}টা বই গেছে, "${x.title}" থেকে যায়নি: ${r.error}` } : r;
+      last = r.id;
     }
-    return { ok: true };
+    return { ok: true, id: last };
   }
   return deliver(user.id, c, pack(cards), (tk) => sendCards(tk, c.page_id, c.ext_id, cards));
 }
@@ -122,7 +125,7 @@ async function deliver(uid: number, c: Chat, m0: { body: string | null; atts: At
     db.execute(sql`update chats set last_text = ${brief}, last_dir = 'out', last_at = greatest(last_at, now()), unread = 0, assigned_to = coalesce(assigned_to, ${uid}), updated_at = clock_timestamp() where id = ${id}`),
   ]));
   unreadChanged();
-  return { ok: true };
+  return { ok: true, id: Number(m.id) };
 }
 
 /** চ্যাট খোলা হয়েছে: না-পড়ার সংখ্যা শূন্য */

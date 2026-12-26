@@ -12,6 +12,16 @@ import { Presets } from "./Presets";
 
 type Data = Exclude<Feed, { same: true }>;
 type Wh = { id: number; name: string };
+type Sent = { ok: true; id?: number } | { ok: false; error: string };
+/**
+ * পাঠানোর লাইন: এন্টার দিলেই মেসেজ পর্দায় ওঠে, পেছনে একটার পর একটা যায় (যে ক্রমে লেখা)।
+ * wait = লাইনে, sending = যাচ্ছে, done = গেছে (সার্ভারের সারিটা এলে এটা সরে), failed = যায়নি, held = আগেরটা যায়নি বলে থেমে আছে
+ */
+type Out = { key: string; chat: number; m: Msg; go: () => Promise<Sent>; state: "wait" | "sending" | "done" | "failed" | "held"; error?: string; after: number; sid?: number };
+type NewOut = { body: string | null; atts: Msg["atts"]; go: () => Promise<Sent> };
+/** সার্ভারের সারিটা কি এই মেসেজেরই? (পাঠানোর মাঝখানে তালিকা এলে দুবার যেন না দেখায়) */
+const sameMsg = (a: Msg, b: Msg) =>
+  a.dir === "out" && (b.body ? a.body?.trim() === b.body : b.atts[0]?.t === "card" ? a.atts[0]?.t === "card" && a.atts[0]?.n === b.atts[0].n : a.atts.length > 0 && !a.body && a.atts[0].t === b.atts[0]?.t && a.atts[0].n === b.atts[0]?.n);
 /** পাতার ভাষা: Inbox আঁকার শুরুতে একবার বসে, একজন ব্যবহারকারীর পুরো পাতায় একই থাকে */
 let en = false;
 const L = (b: string, e: string) => (en ? e : b);
@@ -62,6 +72,75 @@ export function Inbox({ uid, first, warehouses, canDraft, lang, canDelete, canEd
     },
     [f, q, id, lb],
   );
+
+  const [outs, setOuts] = useState<Out[]>([]);
+  // লাইনের আসল কপি; পর্দা (outs) এটা থেকেই আঁকা হয়, তাই অন্য চ্যাটে গেলেও পাঠানো চলতে থাকে
+  const queue = useRef<Out[]>([]);
+  const pumping = useRef(false);
+  const lastSid = useRef(new Map<number, number>());
+  const loadNow = useRef(load);
+  useEffect(() => {
+    loadNow.current = load;
+  }, [load]);
+  const put = (fn: (l: Out[]) => Out[]) => {
+    queue.current = fn(queue.current);
+    setOuts(queue.current);
+  };
+  const patch = (key: string, o: Partial<Out>) => put((l) => l.map((x) => (x.key === key ? { ...x, ...o } : x)));
+  const pump = async () => {
+    if (pumping.current) return;
+    pumping.current = true;
+    try {
+      for (let x = queue.current.find((y) => y.state === "wait"); x; x = queue.current.find((y) => y.state === "wait")) {
+        const { key, chat: cid } = x;
+        patch(key, { state: "sending", error: undefined, after: Math.max(x.after, lastSid.current.get(cid) ?? 0) });
+        let r: Sent;
+        try {
+          r = await x.go();
+        } catch {
+          r = { ok: false, error: L("সার্ভারের সাথে যোগাযোগ হয়নি। গেছে কি না নিশ্চিত নয়, আবার পাঠানোর আগে দেখে নিন।", "Could not reach the server. It may have been sent, please check before resending.") };
+        }
+        if (r.ok) {
+          if (r.id) lastSid.current.set(cid, r.id);
+          patch(key, { state: "done", sid: r.id });
+          await loadNow.current(true);
+          if (!r.id) put((l) => l.filter((y) => y.key !== key));
+        } else {
+          const error = r.error;
+          // একই চ্যাটের পরেরগুলো থামে, নইলে মাঝের কথা বাদ দিয়ে পরেরটা চলে যেত
+          put((l) => l.map((y) => (y.key === key ? { ...y, state: "failed", error } : y.chat === cid && y.state === "wait" ? { ...y, state: "held" } : y)));
+          await loadNow.current(true);
+        }
+        checkChats();
+      }
+    } finally {
+      pumping.current = false;
+    }
+  };
+  const send = (cid: number, xs: NewOut[], after: number) => {
+    const at = new Date().toISOString();
+    put((l) => [...l, ...xs.map((x): Out => ({ key: crypto.randomUUID(), chat: cid, go: x.go, state: "wait", after, m: { id: 0, dir: "out", body: x.body, atts: x.atts, status: "sending", error: null, by: L("আপনি", "You"), at } }))]);
+    void pump();
+  };
+  /** যেটা যায়নি সেটা আর তার পরে থেমে থাকাগুলো, একই ক্রমে */
+  const resend = (key: string) => {
+    const i = queue.current.findIndex((x) => x.key === key), c = queue.current[i]?.chat;
+    put((l) => l.map((x, n) => (x.key === key || (n > i && x.chat === c && x.state === "held") ? { ...x, state: "wait", error: undefined } : x)));
+    void pump();
+  };
+  const drop = (key: string) => put((l) => l.filter((x) => x.key !== key));
+  // সার্ভারের তালিকায় এসে গেলে আমাদের সাময়িক কপিটা আর লাগে না
+  useEffect(() => {
+    const ids = new Set(d?.msgs.map((m) => m.id));
+    if (queue.current.some((x) => x.sid && ids.has(x.sid))) put((l) => l.filter((x) => !(x.sid && ids.has(x.sid))));
+  }, [d]);
+  const unsent = outs.some((x) => x.state !== "done" && x.state !== "failed");
+  useEffect(() => {
+    if (!unsent) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsent]);
 
   useEffect(() => {
     const t = setTimeout(() => load(true), q ? 300 : 0);
@@ -177,7 +256,7 @@ export function Inbox({ uid, first, warehouses, canDraft, lang, canDelete, canEd
           </ul>
         </aside>
         {chat ? (
-          <Thread key={chat.id} uid={uid} chat={chat} msgs={d!.msgs} notes={d!.notes} panel={d!.panel} presets={tools?.presets ?? []} warehouses={warehouses} canDraft={canDraft} canDelete={canDelete} canRemind={d!.remind !== null} back={() => setId(0)} reload={() => load(true)} />
+          <Thread key={chat.id} uid={uid} chat={chat} msgs={d!.msgs} notes={d!.notes} panel={d!.panel} presets={tools?.presets ?? []} warehouses={warehouses} canDraft={canDraft} canDelete={canDelete} canRemind={d!.remind !== null} back={() => setId(0)} reload={() => load(true)} outs={outs.filter((x) => x.chat === chat.id)} send={(xs) => send(chat.id, xs, Math.max(0, ...d!.msgs.map((m) => m.id)))} resend={resend} drop={drop} />
         ) : (
           <div className="hidden flex-col items-center justify-center gap-3 bg-[#eef2f7] p-8 text-center text-gray-600 lg:col-span-2 lg:flex"><span className="grid h-16 w-16 place-items-center rounded-full bg-white text-brand"><Ico n="chat" s={30} /></span>{id && !d ? L("আনা হচ্ছে…", "Loading…") : L("বাঁ দিক থেকে একটা চ্যাট খুলুন", "Open a chat from the list on the left")}</div>
         )}
@@ -218,7 +297,7 @@ function Card({ label, value, icon, sub, warn, onClick }: { label: string; value
   return onClick ? <button type="button" onClick={onClick} className={`${cls} hover:border-brand`}>{body}</button> : <div className={cls}>{body}</div>;
 }
 
-function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, canDelete, canRemind, back, reload }: { uid: number; chat: ChatRow; msgs: Msg[]; notes: Note[]; panel: Panel | null; presets: Preset[]; warehouses: Wh[]; canDraft: boolean; canDelete: boolean; canRemind: boolean; back: () => void; reload: () => Promise<void> }) {
+function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, canDelete, canRemind, back, reload, outs, send, resend, drop }: { outs: Out[]; send: (xs: NewOut[]) => void; resend: (key: string) => void; drop: (key: string) => void; uid: number; chat: ChatRow; msgs: Msg[]; notes: Note[]; panel: Panel | null; presets: Preset[]; warehouses: Wh[]; canDraft: boolean; canDelete: boolean; canRemind: boolean; back: () => void; reload: () => Promise<void> }) {
   const [text, setText] = useState("");
   const [cards, setCards] = useState<BookCard[]>([]);
   const [busy, setBusy] = useState(false);
@@ -228,7 +307,9 @@ function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, 
   const lastId = msgs.at(-1)?.id;
   useEffect(() => {
     box.current?.scrollTo({ top: box.current.scrollHeight });
-  }, [lastId]);
+  }, [lastId, outs.length]);
+  const pend = outs.filter((x) => !(x.sid && msgs.some((m) => m.id === x.sid)));
+  const shown = msgs.filter((m) => !pend.some((x) => (x.state === "sending" || x.state === "failed") && m.id > x.after && sameMsg(m, x.m)));
   const left = leftOf(chat);
   const win = windowOf(chat.channel, chat.last_in_at);
   const closed = win === "closed", late = win === "late";
@@ -272,18 +353,21 @@ function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, 
       setBusy(false);
     }
   };
-  const submit = async () => {
+  const submit = () => {
     const t = text.trim();
-    if (busy || closed || uploading || (!t && !cards.length && !files.length)) return;
-    if (t) {
-      if (!(await run(() => sendChat(chat.id, t)))) return;
-      setText("");
+    if ( closed || uploading || (!t && !cards.length && !files.length)) return;
+    const xs: NewOut[] = [];
+    if (t) xs.push({ body: t, atts: [], go: () => sendChat(chat.id, t) });
+    for (const x of files) xs.push({ body: null, atts: [{ t: x.type, u: x.src ?? x.url!, n: x.name }], go: () => sendAttach(chat.id, { url: x.url!, name: x.name, type: x.type }) });
+    if (cards.length) {
+      const ids = cards.map((c) => c.id);
+      xs.push({ body: null, atts: cards.map((c) => ({ t: "card", u: c.url, n: c.title, s: c.sub, i: c.image })), go: () => sendBooks(chat.id, ids) });
     }
-    for (const x of files) {
-      if (!(await run(() => sendAttach(chat.id, { url: x.url!, name: x.name, type: x.type })))) return;
-      setFiles((l) => l.filter((y) => y.key !== x.key));
-    }
-    if (cards.length && (await run(() => sendBooks(chat.id, cards.map((c) => c.id))))) setCards([]);
+    setErr("");
+    send(xs);
+    setText("");
+    setFiles([]);
+    setCards([]);
   };
   /** লেখা উত্তরের ঘরে বসে, নিজে থেকে যায় না */
   const put = (t: string) => {
@@ -345,7 +429,7 @@ function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, 
           )}
         </header>
         <div ref={box} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto bg-[#eef2f7] p-4">
-          {msgs.map((m) => {
+          {shown.map((m) => {
             const dd = dayOf(m.at);
             const head = dd !== day;
             day = dd;
@@ -353,6 +437,20 @@ function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, 
               <div key={m.id} className="contents">
                 {head && <div className="self-center text-xs text-gray-500">{dd}</div>}
                 <Bubble wa={chat.channel === "whatsapp"} m={m} />
+              </div>
+            );
+          })}
+          {pend.map((x) => {
+            const bad = x.state === "failed" || x.state === "held";
+            return (
+              <div key={x.key} className="contents">
+                <Bubble wa={chat.channel === "whatsapp"} m={{ ...x.m, status: bad ? "failed" : x.state === "done" ? "sent" : "sending", error: x.state === "held" ? L("আগেরটা যায়নি বলে এটা থেমে আছে", "waiting because the previous one failed") : (x.error ?? null) }} />
+                {bad && (
+                  <div className="flex gap-3 self-end text-sm font-semibold">
+                    <button type="button" onClick={() => resend(x.key)} className="min-h-8 text-brand hover:underline">{L("আবার পাঠান", "Resend")}</button>
+                    <button type="button" onClick={() => drop(x.key)} className="min-h-8 text-gray-600 hover:underline">{L("সরান", "Remove")}</button>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -402,7 +500,7 @@ function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, 
                 // কম্পিউটারে Enter-এ যায়, Shift+Enter-এ নতুন লাইন। মোবাইলে Enter মানে নতুন লাইনই
                 if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || (touch && !e.ctrlKey && !e.metaKey)) return;
                 e.preventDefault();
-                void submit();
+                submit();
               }}
               rows={text.includes("\n") ? 6 : 2}
               maxLength={MAX_TEXT}
@@ -411,7 +509,7 @@ function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, 
               placeholder={closed ? L("কাস্টমার আবার লিখলে উত্তর দেওয়া যাবে", "You can reply once the customer writes again") : touch ? L("উত্তর লিখুন", "Write a reply") : L("উত্তর লিখুন। Enter চাপলে যাবে, Shift+Enter-এ নতুন লাইন", "Write a reply. Enter to send, Shift+Enter for a new line")}
               className="input flex-1 resize-y"
             />
-            <button type="button" onClick={submit} disabled={busy || closed || uploading || (!text.trim() && !cards.length && !files.length)} className="btn-primary min-h-11 px-4 disabled:opacity-50">{busy ? L("হচ্ছে…", "Working…") : <>{L("পাঠান", "Send")} <Ico n="send" s={17} /></>}</button>
+            <button type="button" onClick={submit} disabled={closed || uploading || (!text.trim() && !cards.length && !files.length)} className="btn-primary min-h-11 px-4 disabled:opacity-50"><>{L("পাঠান", "Send")} <Ico n="send" s={17} /></></button>
           </div>
         </div>
       </section>
