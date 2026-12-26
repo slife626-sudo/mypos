@@ -173,7 +173,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         { icon: I.cash, label: "মোট বিক্রি", value: tk(net(cur)), delta: pct(net(cur), net(prev)), spark, tone: "green" as Tone },
         { icon: I.rcpt, label: "ইনভয়েস", value: bnNum(cur.n) + "টি", delta: pct(cur.n, prev.n), tone: "blue" as Tone },
         { icon: I.avg, label: "গড় বিল", value: tk(avg(cur)), delta: pct(avg(cur), avg(prev)), tone: "indigo" as Tone },
-        { tone: "violet" as Tone, icon: I.profit, label: "মোট লাভ (গ্রস)", value: tk(gp(cur)), delta: pct(gp(cur), gp(prev)), sub: cur.sales ? `মার্জিন ${bnNum(((gp(cur) / cur.sales) * 100).toFixed(1))}%` : undefined },
+        { tone: "violet" as Tone, icon: I.profit, label: "মোট লাভ (গ্রস)", value: tk(gp(cur)), delta: pct(gp(cur), gp(prev)), sub: net(cur) > 0 ? `মার্জিন ${bnNum(((gp(cur) / net(cur)) * 100).toFixed(1))}%` : undefined },
         { icon: I.ret, label: "ফেরত", value: tk(cur.returns), delta: pct(cur.returns, prev.returns), invert: true, tone: "amber" as Tone },
         { tone: "rose" as Tone, icon: I.credit, label: "বাকিতে বিক্রি", value: tk(cur.credit), delta: pct(cur.credit, prev.credit), invert: true },
       ]

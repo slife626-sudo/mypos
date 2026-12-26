@@ -124,13 +124,17 @@ async function kpi(from: string, to: string, wh: number[], cap: string | null, c
              coalesce(sum((select sum(sl.qty * sl.unit_cost) from sale_lines sl where sl.sale_id = s.id)), 0)::float as cost
       from sales s where ${salesWhere(from, to, wh, cap, createdBy)}`),
     db.execute(sql`
-      select coalesce(sum(r.total), 0)::float as v from sale_returns r join sales s on s.id = r.sale_id
+      select coalesce(sum(r.total), 0)::float as v,
+             coalesce(sum((select sum(rl.qty * sl.unit_cost) from sale_return_lines rl join sale_lines sl on sl.id = rl.sale_line_id where rl.return_id = r.id)), 0)::float as cost
+      from sale_returns r join sales s on s.id = r.sale_id
       where r.doc_date between ${from} and ${to} and r.warehouse_id in (${inList(wh)})
         ${cap ? sql`and (r.created_at at time zone 'Asia/Dhaka')::time <= ${cap}::time` : sql``}
         ${createdBy ? sql`and r.created_by = ${createdBy}` : sql``}`),
   ]);
   const x = a.rows[0] as { n: number; sales: number; credit: number; cost: number };
-  return { n: Number(x.n), sales: Number(x.sales), credit: Number(x.credit), cost: Number(x.cost), returns: Number((r.rows[0] as { v: number }).v) };
+  // ফেরত আসা বইয়ের ক্রয়মূল্য খরচ থেকে বাদ (টাকা ফেরত গেছে, বইও ফিরেছে)
+  const y = r.rows[0] as { v: number; cost: number };
+  return { n: Number(x.n), sales: Number(x.sales), credit: Number(x.credit), cost: Number(x.cost) - Number(y.cost), returns: Number(y.v) };
 }
 
 export const HOURS = Array.from({ length: 14 }, (_, i) => i + 9); // সকাল ৯টা – রাত ১০টা
