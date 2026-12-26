@@ -2,15 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 
-type Hit = { id: number; label: string; sub: string | null };
+type Hit = { id: number | string; label: string; sub: string | null };
 
 /**
  * লিখতে লিখতে সাজেস্ট (বিক্রি/ক্রয়ের খোঁজার মতো)। একটা বাছলে idName ঘরে তার id যায় (হুবহু সেটাই),
  * না বাছলে লেখাটাই খোঁজা হয় (আংশিক মিল)। লেখা বদলালে বাছাই উঠে যায়।
  */
-export function SuggestInput({ kind, name, idName, defaultText, defaultId, placeholder, className = "" }: { kind: "item" | "customer" | "supplier" | "pub" | "user"; name: string; idName?: string; defaultText: string; defaultId?: number | null; placeholder: string; className?: string }) {
+export function SuggestInput({ kind, name, idName, defaultText, defaultId, placeholder, className = "" }: { kind: "item" | "customer" | "supplier" | "pub" | "user"; name: string; idName?: string; defaultText: string; defaultId?: number | string | null; placeholder: string; className?: string }) {
   const [text, setText] = useState(defaultText);
-  const [id, setId] = useState<number | null>(defaultId ?? null);
+  const [id, setId] = useState<number | string | null>(defaultId ?? null);
   const [hits, setHits] = useState<Hit[]>([]);
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);

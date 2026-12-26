@@ -74,7 +74,7 @@ async function docTotals(f: string, t: string, wh: number[]) {
       (select coalesce(sum(p.paid), 0) from purchases p where p.status = 'posted' and p.doc_date between ${f} and ${t} and ${inWh("p")})::float as p_paid,
       (select count(*) from purchase_returns r where r.doc_date between ${f} and ${t} and ${inWh("r")})::int as pr_n,
       (select coalesce(sum(r.total), 0) from purchase_returns r where r.doc_date between ${f} and ${t} and ${inWh("r")})::float as pr_total,
-      (select coalesce(sum(sl.line_total - sl.unit_cost * sl.qty), 0) from sale_lines sl join sales s on s.id = sl.sale_id
+      (select coalesce(sum(s.total - s.service_charge - coalesce((select sum(sl.unit_cost * sl.qty) from sale_lines sl where sl.sale_id = s.id), 0)), 0) from sales s
          where s.status = 'posted' and s.doc_date between ${f} and ${t} and ${inWh("s")})::float as gp_sale,
       (select coalesce(sum(rl.amount - sl.unit_cost * rl.qty), 0) from sale_return_lines rl join sale_returns r on r.id = rl.return_id join sale_lines sl on sl.id = rl.sale_line_id
          where r.doc_date between ${f} and ${t} and ${inWh("r")})::float as gp_ret,
@@ -233,8 +233,10 @@ async function byBranch(f: string, t: string, wh: number[]) {
       coalesce((select sum(s.total) from sales s where s.warehouse_id = w.id and s.status = 'posted' and s.doc_date between ${f} and ${t}), 0)::float as sales,
       coalesce((select sum(r.total) from sale_returns r where r.warehouse_id = w.id and r.doc_date between ${f} and ${t}), 0)::float as sret,
       coalesce((select sum(p.total) from purchases p where p.warehouse_id = w.id and p.status = 'posted' and p.doc_date between ${f} and ${t}), 0)::float as purchase,
-      coalesce((select sum(sl.line_total - sl.unit_cost * sl.qty) from sale_lines sl join sales s on s.id = sl.sale_id
-                where s.warehouse_id = w.id and s.status = 'posted' and s.doc_date between ${f} and ${t}), 0)::float as gp,
+      (coalesce((select sum(s.total - s.service_charge - coalesce((select sum(sl.unit_cost * sl.qty) from sale_lines sl where sl.sale_id = s.id), 0)) from sales s
+                where s.warehouse_id = w.id and s.status = 'posted' and s.doc_date between ${f} and ${t}), 0)
+        - coalesce((select sum(rl.amount - sl.unit_cost * rl.qty) from sale_return_lines rl join sale_returns r on r.id = rl.return_id join sale_lines sl on sl.id = rl.sale_line_id
+                where r.warehouse_id = w.id and r.doc_date between ${f} and ${t}), 0))::float as gp,
       coalesce((select sum(m.qty * m.unit_cost) from stock_movements m where m.warehouse_id = w.id and m.doc_date <= ${t}), 0)::float as stock
     from warehouses w where w.id in (${inList(wh)}) order by w.name`);
   return (r.rows as { id: number; name: string; sales: number; sret: number; purchase: number; gp: number; stock: number }[]).map((x) => ({
@@ -255,8 +257,10 @@ async function monthly(year: string, to: string, wh: number[]) {
       coalesce((select sum(s.total) from sales s where s.status = 'posted' and s.warehouse_id in (${inList(wh)}) and date_trunc('month', s.doc_date) = m.d), 0)::float
         - coalesce((select sum(x.total) from sale_returns x where x.warehouse_id in (${inList(wh)}) and date_trunc('month', x.doc_date) = m.d), 0)::float as sales,
       coalesce((select sum(p.total) from purchases p where p.status = 'posted' and p.warehouse_id in (${inList(wh)}) and date_trunc('month', p.doc_date) = m.d), 0)::float as purchase,
-      coalesce((select sum(sl.line_total - sl.unit_cost * sl.qty) from sale_lines sl join sales s on s.id = sl.sale_id
-                where s.status = 'posted' and s.warehouse_id in (${inList(wh)}) and date_trunc('month', s.doc_date) = m.d), 0)::float as gp,
+      (coalesce((select sum(s.total - s.service_charge - coalesce((select sum(sl.unit_cost * sl.qty) from sale_lines sl where sl.sale_id = s.id), 0)) from sales s
+                where s.status = 'posted' and s.warehouse_id in (${inList(wh)}) and date_trunc('month', s.doc_date) = m.d), 0)
+        - coalesce((select sum(rl.amount - sl.unit_cost * rl.qty) from sale_return_lines rl join sale_returns r on r.id = rl.return_id join sale_lines sl on sl.id = rl.sale_line_id
+                where r.warehouse_id in (${inList(wh)}) and date_trunc('month', r.doc_date) = m.d), 0))::float as gp,
       coalesce((select sum(l.debit - l.credit) from journal_lines l join journal_entries e on e.id = l.entry_id join accounts a on a.id = l.account_id
                 where a.type = 'expense' and coalesce(a.sys_key, '') not in ('cogs') and date_trunc('month', e.doc_date) = m.d), 0)::float as expense
     from m order by m.d`);
