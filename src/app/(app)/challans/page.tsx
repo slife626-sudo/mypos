@@ -279,14 +279,11 @@ export default async function ChallansPage({ searchParams }: { searchParams: Pro
                     {tot - pd > 0.004 && <div className="text-[11px] text-red-600">{bn ? "বাকি" : "Due"} {fmt(tot - pd)}</div>}
                   </td>
                   <td className="no-print text-center whitespace-nowrap">
-                    <a href={`/print/sale/${r.id}?size=a4`} target="_blank" rel="noreferrer" title={bn ? "ইনভয়েস (A4)" : "Invoice (A4)"} className={pbtn}>
-                      📄
+                    <a href={`/print/sale/${r.id}?size=pos`} target="_blank" rel="noreferrer" title={bn ? "প্রিন্ট (৮০ মিমি / A4 — পরের পেইজে বাছাই)" : "Print (80mm / A4 — choose next)"} className={pbtn}>
+                      🖨
                     </a>
                     <a href={`/print/sale/${r.id}?size=challan`} target="_blank" rel="noreferrer" title={bn ? "ডেলিভারি চালান" : "Delivery challan"} className={`${pbtn} ${shipOn ? "bg-teal-100" : ""}`}>
                       🚚
-                    </a>
-                    <a href={`/print/sale/${r.id}?size=pos`} target="_blank" rel="noreferrer" title={bn ? "রিসিট (৮০ মিমি)" : "Receipt (80mm)"} className={pbtn}>
-                      🧾
                     </a>
                     <WhatsAppButton
                       variant="icon"
@@ -334,8 +331,8 @@ export default async function ChallansPage({ searchParams }: { searchParams: Pro
       </div>
       <p className="no-print text-xs text-gray-500">
         {bn
-          ? "📄 ইনভয়েস (দামসহ) · 🚚 ডেলিভারি চালান (দাম ছাড়া, প্রেরক ও প্রাপকসহ) · 🧾 ৮০ মিমি রিসিট · সবুজ আইকন = WhatsApp · ✏️ = প্রাপক/প্রেরক বদলান (হিসাবে প্রভাব নেই)"
-          : "📄 Invoice · 🚚 Delivery challan · 🧾 80mm receipt · green = WhatsApp · ✏️ edit shipping (no accounting effect)"}
+          ? "🖨 প্রিন্ট (৮০ মিমি রিসিট বা A4 ইনভয়েস, পরের পাতায় বাছবেন) · 🚚 ডেলিভারি চালান (দাম ছাড়া, প্রেরক ও প্রাপকসহ) · সবুজ আইকন = WhatsApp · ✏️ = প্রাপক/প্রেরক বদলান (হিসাবে প্রভাব নেই)"
+          : "🖨 Print (80mm receipt or A4 invoice, choose on the next page) · 🚚 Delivery challan · green = WhatsApp · ✏️ edit shipping (no accounting effect)"}
       </p>
     </div>
   );
