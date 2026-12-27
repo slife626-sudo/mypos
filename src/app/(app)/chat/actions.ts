@@ -224,7 +224,8 @@ export async function chatDraft(id: number, o: { lines: { itemId: number; barcod
       partyId: c.customer_id, priceTier: lines.some((l) => l.tier) ? key : "", discount: "0", serviceCharge: "0", paid: "0", paymentMethod: "cash", source: "messenger", total,
       note: `💬 ${c.channel === "whatsapp" ? "WhatsApp" : "Messenger"} চ্যাট #${id}${c.name ? ` (${c.name})` : ""}`,
       contact: [name, phone, address].filter(Boolean).join(", ").slice(0, 200),
-      ship: { ...EMPTY_SHIP, on: Boolean(address), courier: Boolean(address), name: address ? name : "", phone: address ? phone : "", address },
+      // চ্যাটের অর্ডার অনলাইন অর্ডার, তাই ঠিকানা না লেখা থাকলেও কুরিয়ারে যাবে
+      ship: { ...EMPTY_SHIP, on: Boolean(address), courier: true, name: address ? name : "", phone: address ? phone : "", address },
       lines: lines.map(({ bn: _bn, ...l }) => l),
     },
   });
