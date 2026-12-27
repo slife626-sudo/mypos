@@ -1,0 +1,18 @@
+# প্যাকেজ ও বিল্ড
+node_modules/
+.next/
+out/
+build/
+*.tsbuildinfo
+next-env.d.ts
+
+# পাসওয়ার্ড ও গোপন কী (.env.example রাখা যাবে)
+.env
+.env.*
+!.env.example
+*.pem
+
+# Vercel, লগ, অন্যান্য
+.vercel/
+*.log
+.DS_Store
