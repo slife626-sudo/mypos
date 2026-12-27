@@ -283,6 +283,30 @@ async function packagePeople(id: number): Promise<PartPerson[]> {
   return r.rows as PartPerson[];
 }
 
+/** সংস্করণের ওয়েবসাইটের দাম: নিজের ছাড় থাকলে সেটা, না থাকলে বইয়ের; ক্যাম্পেইনের ছাড় বেশি হলে সেটা */
+const variantPrice = (mrp: number, own: number | null, itemDisc: number, campDisc: number) => {
+  const d = own === null ? itemDisc : Math.max(Number(own), campDisc);
+  return { d, price: Math.round(mrp - (mrp * d) / 100) };
+};
+
+/** শুধু ওয়েবসাইটের দাম, অনেক বইয়ের একবারে (getProduct-এর মতোই, ছবি/লেখক/স্টক ছাড়া)। ওয়েবসাইটে নেই এমন বই ফলে থাকে না */
+export async function webPrices(ids: number[]): Promise<Map<number, { price: number; variants: Map<number, number> }>> {
+  const list = [...new Set(ids)].filter((x) => Number.isInteger(x) && x > 0);
+  if (!list.length) return new Map();
+  const inIds = sql`(${sql.join(list.map((x) => sql`${x}`), sql`, `)})`;
+  const [r, v] = await Promise.all([
+    db.execute(sql`select i.id, i.sale_price::float as mrp, ${DISC}::float as disc, ${ONLINE_PRICE}::float as price, web_camp_disc(i.id)::float as camp
+      from items i where i.id in ${inIds} and i.active and i.is_ecommerce and ${NOT_ALL_CLOSED}`),
+    db.execute(sql`select v.id, v.item_id, v.price::float as mrp, case when (v.tiers ->> 'ecomm') ~ '^[0-9]+(\\.[0-9]+)?$' then least(90, (v.tiers ->> 'ecomm')::numeric) end::float as disc
+      from item_variants v where v.item_id in ${inIds} and v.status <> 'CLOSED'`),
+  ]);
+  const vs = v.rows as { id: number; item_id: number; mrp: number | null; disc: number | null }[];
+  return new Map((r.rows as { id: number; mrp: number; disc: number; price: number; camp: number }[]).map((x) => [Number(x.id), {
+    price: Number(x.price),
+    variants: new Map(vs.filter((y) => Number(y.item_id) === Number(x.id)).map((y) => [Number(y.id), variantPrice(Number(y.mrp) || Number(x.mrp), y.disc, Number(x.disc) || 0, Number(x.camp) || 0).price])),
+  }]));
+}
+
 export async function getProduct(id: number): Promise<Product | null> {
   if (!Number.isInteger(id) || id <= 0) return null;
   const r = await db.execute(sql`
@@ -323,10 +347,9 @@ export async function getProduct(id: number): Promise<Product | null> {
   const itemDisc = Number(x.discount) || 0;
   const campDisc = Number(x.camp_disc) || 0;
   const variants = (vr.rows as V[]).map((v) => {
-    // সংস্করণের নিজের ছাড় থাকলে সেটা, না থাকলে বইয়ের; ক্যাম্পেইনের ছাড় বেশি হলে সেটা
-    const d = v.disc === null ? itemDisc : Math.max(Number(v.disc), campDisc);
     const mrp = Number(v.mrp) || Number(x.mrp);
-    return { id: Number(v.id), label: v.label, mrp, discount: Math.round(d), price: Math.round(mrp - (mrp * d) / 100), status: v.status,
+    const { d, price } = variantPrice(mrp, v.disc, itemDisc, campDisc);
+    return { id: Number(v.id), label: v.label, mrp, discount: Math.round(d), price, status: v.status,
       // অর্ডার করা যাবে: প্রি-অর্ডার, অথবা স্টক আছে আর STOCK-OUT নয়
       inStock: v.status === "PRE-ORDER" || (v.status !== "STOCK-OUT" && Boolean(v.in_stock)),
       launch: v.launch };

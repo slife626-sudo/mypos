@@ -6,7 +6,7 @@ import { type BookCard, ATT_BN, MAX_TEXT, WINDOW_MS, chatName, type ChatRow, typ
 import { upload } from "@vercel/blob/client";
 import { shrinkImage } from "@/lib/shrink";
 import type { ItemHit } from "@/lib/item-hit";
-import { chatDraft, deleteChat, findCustomers, labelChat, noteChat, previewCards, remindChat, seenChat, sendAttach, sendBooks, sendChat, setChat } from "./actions";
+import { chatDraft, chatPrices, deleteChat, findCustomers, labelChat, noteChat, previewCards, remindChat, seenChat, sendAttach, sendBooks, sendChat, setChat } from "./actions";
 import { checkChats } from "@/components/ChatBell";
 import { Presets } from "./Presets";
 
@@ -513,7 +513,7 @@ function Thread({ uid, chat, msgs, notes, panel, presets, warehouses, canDraft, 
           </div>
         </div>
       </section>
-      <aside className="flex min-h-0 flex-col gap-4 overflow-y-auto border-gray-200 p-4 max-lg:border-t lg:w-[320px] lg:border-l">
+      <aside className="flex min-h-0 flex-col gap-4 overflow-y-auto border-gray-200 p-4 max-lg:border-t lg:w-[320px] lg:border-l xl:w-[clamp(380px,32vw,520px)]">
         {panel && <Customer chat={chat} panel={panel} run={run} busy={busy} say={closed ? null : put} />}
         {canRemind && <Remind chat={chat} busy={busy} save={(o) => run(() => remindChat(chat.id, o))} />}
         <Notes notes={notes} busy={busy} save={(t) => run(() => noteChat(chat.id, t))} />
@@ -688,6 +688,8 @@ function Order({ chat, panel, warehouses, canSend, picked, onPick, onDone }: { c
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [made, setMade] = useState(0);
+  // যে দামে অর্ডারে বসবে (ওয়েবসাইটের দাম); একবার আনা দাম আবার আনতে হয় না
+  const [cost, setCost] = useState<Record<string, { mrp: number; price: number }>>({});
   const c = panel?.customer;
   // কাস্টমারের তথ্য জানা থাকলে নিজে বসে, হাতে লিখলে আর বদলায় না
   const name = to.name ?? (c?.name || chat.name || ""), phone = to.phone ?? (c?.phone || panel?.phone || ""), address = to.address ?? (c?.address || "");
@@ -700,6 +702,26 @@ function Order({ chat, panel, warehouses, canSend, picked, onPick, onDone }: { c
     }, 220);
     return () => { on = false; clearTimeout(t); };
   }, [q, wh]);
+  const custId = chat.customer_id;
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    // কাস্টমার বদলালে, ওয়েবসাইটে নেই এমন বইয়ের দাম বদলাতে পারে
+    asked.current.clear();
+    setCost({});
+  }, [custId]);
+  useEffect(() => {
+    const need = [...hits.map((h) => ({ itemId: h.id, barcode: h.barcode })), ...lines].filter((x) => !asked.current.has(`${x.itemId}:${x.barcode}`)).map(({ itemId, barcode }) => ({ itemId, barcode }));
+    if (!need.length) return;
+    for (const x of need) asked.current.add(`${x.itemId}:${x.barcode}`);
+    chatPrices(chat.id, need)
+      .then((r) => setCost((o) => ({ ...o, ...Object.fromEntries(r.map((x) => [x.k, x])) })))
+      .catch(() => need.forEach((x) => asked.current.delete(`${x.itemId}:${x.barcode}`)));
+  }, [hits, lines, chat.id, custId]);
+  const priceTag = (k: string, mrp: number) => {
+    const p = cost[k];
+    return p && p.price < p.mrp ? <><b>{tk(p.price)}</b> <s className="text-xs text-gray-500">{tk(p.mrp)}</s></> : <b>{tk(p?.price ?? mrp)}</b>;
+  };
+  const sum = Math.floor(Math.round(lines.reduce((a, l) => a + l.qty * (cost[`${l.itemId}:${l.barcode}`]?.price ?? l.price), 0) * 100) / 100);
   const add = (h: ItemHit) => {
     setMade(0);
     setLines((ls) => (ls.some((l) => l.itemId === h.id && l.barcode === h.barcode) ? ls.map((l) => (l.itemId === h.id && l.barcode === h.barcode ? { ...l, qty: l.qty + 1 } : l)) : [...ls, { itemId: h.id, barcode: h.barcode, name: h.nameBn || h.name, price: Number(h.salePrice), stock: h.stock === null ? null : Number(h.stock), qty: 1 }]));
@@ -725,20 +747,21 @@ function Order({ chat, panel, warehouses, canSend, picked, onPick, onDone }: { c
       <div className="flex items-center justify-between gap-2"><h2 className="text-base font-semibold">{L("বই পাঠান বা অর্ডার নিন", "Send books or take an order")}</h2>{warehouses.length > 1 && <select value={wh} onChange={(e) => { setWh(Number(e.target.value)); setLines((ls) => ls.map((l) => ({ ...l, stock: null }))); }} className="input w-auto max-w-40" aria-label={L("কোন গুদামের স্টক", "Stock from warehouse")}>{warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select>}</div>
       {made > 0 && <p className="rounded-lg bg-green-50 p-3 text-green-900">{L(`ড্রাফট D-${made} তৈরি। উত্তরের ঘরে লেখা বসানো আছে, দেখে পাঠান।`, `Draft D-${made} created. A reply is ready in the box, check and send it.`)} <Link href={`/sales/new?draft=${made}`} className="font-semibold underline">{L("ড্রাফট খুলে বিক্রি করুন", "Open draft")}</Link></p>}
       <input value={q} onChange={(e) => setQ(e.target.value)} className="input" placeholder={L("বইয়ের নাম, কোড বা বারকোড", "Book name, code or barcode")} aria-label={L("বই খুঁজুন", "Find book")} />
-      {hits.length > 0 && <div className="max-h-64 overflow-y-auto rounded-lg border border-gray-200">{hits.map((h) => <div key={`${h.id}:${h.barcode}`} className="border-b border-gray-100 last:border-0"><button type="button" onClick={() => add(h)} className="flex w-full justify-between gap-2 px-3 py-2 text-left hover:bg-gray-50"><span>{h.nameBn || h.name}<span className="block text-xs text-gray-600">{h.publisher}</span></span><span className="shrink-0 text-right">{tk(Number(h.salePrice))}<span className={`block text-xs ${h.stock !== null && Number(h.stock) <= 0 ? "font-semibold text-red-700" : "text-gray-600"}`}>{h.stock === null ? "" : `${L("স্টক", "Stock")} ${bn(Number(h.stock))}`}</span></span></button><div className="flex gap-2 px-3 pb-2"><button type="button" onClick={() => add(h)} className="btn-outline min-h-9 text-sm">{L("+ অর্ডারে", "+ Add to order")}</button>{canSend && <button type="button" aria-pressed={picked.includes(h.id)} onClick={() => void onPick(h.id)} className={`${picked.includes(h.id) ? "btn-primary" : "btn-outline"} min-h-9 text-sm`}>{picked.includes(h.id) ? L("✓ কার্ড নেওয়া", "✓ Card added") : L("কার্ড পাঠান", "Send card")}</button>}</div></div>)}</div>}
+      {hits.length > 0 && <div className="max-h-64 overflow-y-auto rounded-lg border border-gray-200">{hits.map((h) => <div key={`${h.id}:${h.barcode}`} className="border-b border-gray-100 last:border-0"><button type="button" onClick={() => add(h)} className="flex w-full justify-between gap-2 px-3 py-2 text-left hover:bg-gray-50"><span>{h.nameBn || h.name}<span className="block text-xs text-gray-600">{h.publisher}</span></span><span className="shrink-0 text-right">{priceTag(`${h.id}:${h.barcode}`, Number(h.salePrice))}<span className={`block text-xs ${h.stock !== null && Number(h.stock) <= 0 ? "font-semibold text-red-700" : "text-gray-600"}`}>{h.stock === null ? "" : `${L("স্টক", "Stock")} ${bn(Number(h.stock))}`}</span></span></button><div className="flex gap-2 px-3 pb-2"><button type="button" onClick={() => add(h)} className="btn-outline min-h-9 text-sm">{L("+ অর্ডারে", "+ Add to order")}</button>{canSend && <button type="button" aria-pressed={picked.includes(h.id)} onClick={() => void onPick(h.id)} className={`${picked.includes(h.id) ? "btn-primary" : "btn-outline"} min-h-9 text-sm`}>{picked.includes(h.id) ? L("✓ কার্ড নেওয়া", "✓ Card added") : L("কার্ড পাঠান", "Send card")}</button>}</div></div>)}</div>}
       {lines.map((l, i) => (
         <div key={`${l.itemId}:${l.barcode}`} className="flex items-center gap-2 border-t border-gray-100 pt-2">
-          <div className="min-w-0 flex-1">{l.name}<div className="text-xs text-gray-600">{tk(l.price)}{l.stock !== null && l.qty > l.stock && <b className="text-red-700">{L(", স্টকে", ", in stock")} {bn(l.stock)}</b>}</div></div>
+          <div className="min-w-0 flex-1">{l.name}<div className="text-xs text-gray-600">{priceTag(`${l.itemId}:${l.barcode}`, l.price)}{l.stock !== null && l.qty > l.stock && <b className="text-red-700">{L(", স্টকে", ", in stock")} {bn(l.stock)}</b>}</div></div>
           <input type="number" min={1} value={l.qty || ""} onChange={(e) => setLines(lines.map((x, k) => (k === i ? { ...x, qty: Math.max(0, Math.floor(Number(e.target.value))) } : x)))} className="input w-16 text-center" aria-label={`${l.name}: ${L("কত কপি", "copies")}`} />
           <button type="button" onClick={() => setLines(lines.filter((_, k) => k !== i))} className="h-10 w-8 text-red-700" aria-label={`${L("বাদ দিন", "Remove")}: ${l.name}`}>✕</button>
         </div>
       ))}
       {lines.length > 0 && (
         <>
+          <div className="flex justify-between border-t border-gray-200 pt-2 font-semibold"><span>{L("মোট (ডেলিভারি ছাড়া)", "Total (without delivery)")}</span><span className="tabular-nums">{tk(sum)}</span></div>
           <input value={name} onChange={(e) => setTo({ ...to, name: e.target.value })} className="input" placeholder={L("প্রাপকের নাম", "Recipient name")} aria-label={L("প্রাপকের নাম", "Recipient name")} />
           <input value={phone} onChange={(e) => setTo({ ...to, phone: e.target.value })} className="input" placeholder={L("মোবাইল", "Phone")} aria-label={L("মোবাইল", "Phone")} inputMode="tel" />
           <textarea value={address} onChange={(e) => setTo({ ...to, address: e.target.value })} className="input" rows={2} placeholder={L("ঠিকানা (পরে বিলেও লেখা যাবে)", "Address (can also be added on the bill)")} aria-label={L("ঠিকানা", "Address")} />
-          <p className="text-xs text-gray-600">{L("ওয়েবসাইটের দাম ড্রাফটে নিজে বসবে। কম দিতে চাইলে ড্রাফট খুলে ছাড় বদলান।", "The website price is applied. To give a lower price, open the draft and change the discount.")}</p>
+          <p className="text-xs text-gray-600">{L("এখানে ওয়েবসাইটের দাম দেখানো, ড্রাফটেও এটাই বসবে। কম দিতে চাইলে ড্রাফট খুলে ছাড় বদলান।", "The website price is applied. To give a lower price, open the draft and change the discount.")}</p>
           <button type="button" onClick={make} disabled={busy || lines.some((l) => !(l.qty > 0))} className="btn-primary min-h-11 w-full justify-center disabled:opacity-50">{busy ? L("হচ্ছে…", "Working…") : L("ড্রাফট অর্ডার বানান", "Create draft order")}</button>
         </>
       )}

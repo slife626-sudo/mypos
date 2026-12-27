@@ -11,7 +11,7 @@ import { unreadChanged } from "@/lib/chat-unread";
 import { bookCards } from "@/lib/chat-cards";
 import { type Att, type BookCard, MAX_TEXT, seesCustomers, windowOf } from "@/lib/chat-shared";
 import { markExpired, pageToken } from "@/lib/channels";
-import { getProduct } from "@/lib/shop";
+import { webPrices } from "@/lib/shop";
 import { sendCards, sendFile, sendText } from "@/lib/messenger";
 import { canCarousel, waCard, waCarousel, waFile, waText } from "@/lib/whatsapp";
 import { EMPTY_SHIP } from "@/lib/shipping";
@@ -176,6 +176,51 @@ export async function findCustomers(q: string): Promise<{ id: number; name: stri
   return r.rows as { id: number; name: string; phone: string | null; address: string | null }[];
 }
 
+/** চ্যাটের অর্ডারে বইয়ের দাম: পর্দায় দেখানো আর ড্রাফটে বসানো, দুই জায়গাতেই এই একই হিসাব */
+async function prices(ls: { itemId: number; barcode: string | null }[], customerId: number | null) {
+  const ids = [...new Set(ls.map((l) => l.itemId))];
+  const [ir, vr, kr, web] = await Promise.all([
+    db.execute(sql`select i.id, i.sku, i.barcode, i.name, coalesce(nullif(i.name_bn, ''), i.name) as bn, i.unit, i.sale_price::float as price, i.price_tiers as tiers from items i where i.active and i.id in (${sql.join(ids.map((x) => sql`${x}`), sql`, `)})`),
+    db.execute(sql`select id, item_id, barcode, price::float as price, tiers from item_variants where status <> 'CLOSED' and item_id in (${sql.join(ids.map((x) => sql`${x}`), sql`, `)})`),
+    customerId ? db.execute(sql`select price_tier from customers where id = ${customerId}`) : null,
+    // সবার জন্য ওয়েবসাইটের দাম, কার্ড ও লিংকে যা দেখেছেন। কাউকে কম দিতে হলে বিক্রির পাতায় হাতে।
+    // বইটা ওয়েবসাইটে না থাকলে তবেই কাস্টমারের কমিশন
+    webPrices(ids),
+  ]);
+  type It = { id: number; sku: string; barcode: string | null; name: string; bn: string; unit: string | null; price: number; tiers: Record<string, number> | null };
+  const items = new Map((ir.rows as It[]).map((x) => [Number(x.id), x]));
+  const vars = vr.rows as { id: number; item_id: number; barcode: string; price: number | null; tiers: Record<string, number> | null }[];
+  const tier = String((kr?.rows[0] as { price_tier: string | null } | undefined)?.price_tier ?? "");
+  const key = TIER_KEYS.includes(tier) ? tier : "";
+  const of = (it: It, l: { itemId: number; barcode: string | null }) => {
+    const v = l.barcode ? vars.find((x) => Number(x.item_id) === l.itemId && x.barcode === l.barcode) : undefined;
+    const price = Number(v?.price) || Number(it.price) || 0;
+    const tiers = v?.tiers && Object.keys(v.tiers).length ? v.tiers : it.tiers;
+    const w = web.get(l.itemId);
+    const lk = w ? "" : key;
+    const pct = lk ? Number(tiers?.[key] ?? TIERS.find((x) => x.key === key)?.def ?? 0) : 0;
+    const site = Number((v && w?.variants.get(Number(v.id))) ?? w?.price ?? price);
+    const rate = site > 0 && site < price ? site : null;
+    return { price, tiers, lk, pct, rate };
+  };
+  return { items, key, of };
+}
+
+/** খোঁজা বইগুলোর দাম: mrp আর যে দামে অর্ডারে বসবে */
+export async function chatPrices(id: number, ls: { itemId: number; barcode: string | null }[]): Promise<{ k: string; mrp: number; price: number }[]> {
+  await requirePerm("sales.create");
+  const { c } = await load(id);
+  const list = (Array.isArray(ls) ? ls : []).slice(0, 40).map((l) => ({ itemId: Number(l?.itemId), barcode: l?.barcode ? String(l.barcode).slice(0, 64) : null })).filter((l) => Number.isInteger(l.itemId) && l.itemId > 0 && l.itemId <= 2147483647);
+  if (!c || !list.length) return [];
+  const { items, of } = await prices(list, c.customer_id);
+  return list.flatMap((l) => {
+    const it = items.get(l.itemId);
+    if (!it) return [];
+    const x = of(it, l);
+    return [{ k: `${l.itemId}:${l.barcode}`, mrp: x.price, price: x.rate ?? Math.round(x.price * (100 - x.pct)) / 100 }];
+  });
+}
+
 /** চ্যাট থেকে অর্ডারের ড্রাফট। দাম ও ছাড় সার্ভারে, কাস্টমারের দামের ক্যাটাগরি ধরে */
 export async function chatDraft(id: number, o: { lines: { itemId: number; barcode: string | null; qty: number }[]; name: string; phone: string; address: string }): Promise<{ ok: true; draftId: number; reply: string } | { ok: false; error: string }> {
   await requirePerm("sales.create");
@@ -184,33 +229,13 @@ export async function chatDraft(id: number, o: { lines: { itemId: number; barcod
   const ls = (Array.isArray(o.lines) ? o.lines : []).slice(0, 200).map((l) => ({ itemId: Number(l.itemId), barcode: l.barcode ? String(l.barcode).slice(0, 64) : null, qty: Math.floor(Number(l.qty)) }));
   if (!ls.length) return { ok: false, error: "অন্তত একটা বই যোগ করুন" };
   if (ls.some((l) => !Number.isInteger(l.itemId) || l.itemId <= 0 || !(l.qty > 0) || l.qty > 100000)) return { ok: false, error: "বইয়ের সংখ্যা ঠিক নেই" };
-  const ids = [...new Set(ls.map((l) => l.itemId))];
-  const [ir, vr, kr] = await Promise.all([
-    db.execute(sql`select i.id, i.sku, i.barcode, i.name, coalesce(nullif(i.name_bn, ''), i.name) as bn, i.unit, i.sale_price::float as price, i.price_tiers as tiers from items i where i.active and i.id in (${sql.join(ids.map((x) => sql`${x}`), sql`, `)})`),
-    db.execute(sql`select id, item_id, barcode, price::float as price, tiers from item_variants where status <> 'CLOSED' and item_id in (${sql.join(ids.map((x) => sql`${x}`), sql`, `)})`),
-    c.customer_id ? db.execute(sql`select price_tier from customers where id = ${c.customer_id}`) : null,
-  ]);
-  type It = { id: number; sku: string; barcode: string | null; name: string; bn: string; unit: string | null; price: number; tiers: Record<string, number> | null };
-  const items = new Map((ir.rows as It[]).map((x) => [Number(x.id), x]));
-  const vars = vr.rows as { id: number; item_id: number; barcode: string; price: number | null; tiers: Record<string, number> | null }[];
-  const tier = String((kr?.rows[0] as { price_tier: string | null } | undefined)?.price_tier ?? "");
-  const key = TIER_KEYS.includes(tier) ? tier : "";
-  // সবার জন্য ওয়েবসাইটের দাম, কার্ড ও লিংকে যা দেখেছেন। কাউকে কম দিতে হলে বিক্রির পাতায় হাতে।
-  // বইটা ওয়েবসাইটে না থাকলে তবেই কাস্টমারের কমিশন
-  const web = new Map(await Promise.all(ids.map(async (x) => [x, await getProduct(x)] as const)));
+  const { items, key, of } = await prices(ls, c.customer_id);
   let total = 0;
   const lines = [];
   for (const l of ls) {
     const it = items.get(l.itemId);
     if (!it) return { ok: false, error: "তালিকার একটা বই এখন আর নেই, বাদ দিয়ে আবার চেষ্টা করুন" };
-    const v = l.barcode ? vars.find((x) => Number(x.item_id) === l.itemId && x.barcode === l.barcode) : undefined;
-    const price = Number(v?.price) || Number(it.price) || 0;
-    const tiers = v?.tiers && Object.keys(v.tiers).length ? v.tiers : it.tiers;
-    const w = web.get(l.itemId);
-    const lk = w ? "" : key;
-    const pct = lk ? Number(tiers?.[key] ?? TIERS.find((x) => x.key === key)?.def ?? 0) : 0;
-    const site = Number((v && w?.variants.find((x) => x.id === Number(v.id))?.price) ?? w?.price ?? price);
-    const rate = site > 0 && site < price ? site : null;
+    const { price, tiers, lk, pct, rate } = of(it, l);
     const disc = rate !== null ? l.qty * (price - rate) : Math.round(l.qty * price * pct) / 100;
     total += l.qty * price - disc;
     lines.push({ itemId: l.itemId, sku: it.sku, name: it.name, unit: it.unit || "pcs", qty: String(l.qty), price: String(price), discount: disc.toFixed(2).replace(/\.00$/, ""), stock: null, base: price, tiers: tiers ?? null, tier: lk, discAuto: Boolean(lk), barcode: l.barcode, mrp: price, bn: it.bn, ...(rate !== null ? { rate: rate.toFixed(2), pct: String(Math.round((1 - rate / price) * 1e6) / 1e4) } : {}) });
